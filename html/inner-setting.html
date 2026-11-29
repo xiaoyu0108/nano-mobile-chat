@@ -708,7 +708,7 @@
         <div class="modal-content cot-modal">
             <div class="modal-header">
                 <div class="modal-title">思维链预设</div>
-                <div style="font-size: 13px; color: var(--text-secondary); margin-top: 5px;">AI 每次回复前会先按此预设思考，再输出对话；思考会以小折叠块显示在气泡上方。</div>
+                <div style="font-size: 13px; color: var(--text-secondary); margin-top: 5px;">AI 每次回复前会先按此预设思考，再输出对话；思考会以小折叠块显示在气泡上方。留空 = 使用内置 1~7 自检清单（全局设置 / 文风 / 世界书 / OOC / 剧情 / 禁词 / 计划与自检）。</div>
             </div>
             <div class="modal-body">
                 <div class="cot-row">
@@ -732,7 +732,7 @@
                     <input type="file" id="cotImportFile" accept=".txt,.docx,.json,text/plain,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document" style="display:none;">
                 </label>
                 <span id="cotImportName" style="font-size:11px;color:#8e8e93;margin-left:6px;"></span>
-                <textarea class="ios-textarea" id="cotInput" placeholder="例如：先判断对方情绪→回忆相关设定→想清楚我此刻的态度→用符合人设的语气回应" style="min-height:140px;"></textarea>
+                <textarea class="ios-textarea" id="cotInput" placeholder="留空使用内置自检；也可以填自定义要求（会自动接在内置 1~7 清单后执行）。示例：1. 全局设置… 2. 文风… 3. 世界书（全局+单人+关键词）… 4. OOC… 5. 剧情… 6. 禁词… 7. 计划与自检…" style="min-height:140px;"></textarea>
             </div>
             <div class="modal-footer">
                 <button class="modal-btn cancel" id="cotCancel" data-close>取消</button>
