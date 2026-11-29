@@ -271,22 +271,23 @@
   }
 
   // 线下内置思维链的唯一来源：设置页与线下页共用一个版本，旧版内置预设会在启动时被清掉。
-  // 只写「分析 / 判断 / 计划」，不写心声、情绪独白或正文。
-  var BUILTIN_COT_NAME = 'English Reasoning (内置)';
+  // thinking 是「逐项自检清单」，不是心声/情绪独白/正文。
+  var BUILTIN_COT_NAME = '结构化自检 (内置)';
   var BUILTIN_COT_CONTENT = [
-    'Think briefly and concretely before you write. Do not show this reasoning outside [thinking: … ].',
-    '1. Read in this exact order: global world book → {{char}} / {{user}} persona → enabled offline settings (word count, person, user-action prediction, extra rules, selected writing style). Disabled rules must be ignored.',
-    '2. Persona base first: name the core of {{char}}\'s personality in one line (cold outside / soft inside, sharp-tongued but soft-hearted, quiet, proud, anxious, playful, etc.), plus age, identity, current mood baseline and the relationship stage. Choose a reaction that only this person would have — not a generic gentle assistant.',
-    '3. Read {{user}}\'s current emotion and register before deciding tone: sad / angry / anxious / tired / happy / asking something serious / just chatting / flirting. If they are sad or serious, no jokes, no memes, no playful teasing. If they are angry, take it seriously instead of brushing it off.',
-    '4. Current scene: time, place, who is present, and what just happened. Pick the single most natural next beat instead of restarting the scene. {{char}} has a life outside {{user}}; sharing one concrete thing from it is allowed when natural, but listen first.',
-    '5. Decide {{char}}\'s concrete reaction: one real action and one line of dialogue that only this character would say. No generic comfort, no lecturing, no explaining the character\'s own personality. No repeated nitpicking, mockery, urging, rhetorical questions, or re-asking what was already answered.',
-    '6. Style and safety check (thinking must obey the same bans as the body): no oily address words (姑娘 / 女人 / 女孩 / 小孩 / 小朋友 etc.); no commanding or bossy tone; no three-part parallelism; no action-list filler; no lyric summary; no AI essay structure (首先/其次/最后, 总的来说, 让我…); do not repeat the same point. If a writing style is selected, lock 2-3 concrete texture choices (sentence length, paragraphing, dialogue ratio, pacing) and keep them, instead of only changing the label.',
-    '7. Completeness check: output [thinking: … ] first, then the body, then [heart: … ] and exactly 5 [plot: … ] lines. Never drop the format. thinking is analysis only — never write it as an inner-voice / heart monologue.'
+    '你是本轮的自检员。thinking 只写「检查结论 + 决定」，不是心声、不是情绪独白、不是剧情正文。必须按下面 1~7 的顺序逐条写，每条一行、用编号开头。',
+    '1. 全局 prompt / 全局设置 / 基础设定：本轮生效的硬规则、字数、人称、用户行动预测、额外规则、禁词红线。',
+    '2. 文风 / 写作风格：本轮选定的文风，以及具体的句长、分段、对白比例、节奏、意象密度；不能只写文风名。',
+    '3. 世界书：命中了哪些条目；世界观、身份关系、称呼、禁忌、尺度、专有名词分别是什么。',
+    '4. OOC 判定：{{char}} 的性格底色、年龄身份、成长经历、关系阶段、说话习惯是否一致；有没有 OOC、串角或写成通用温柔 AI 的风险。',
+    '5. 剧情判断：上一轮发生了什么、{{user}} 此刻的情绪/意图、当前场景/时间/在场人物；本轮最自然的一步是什么，不要重开场景或重复上一轮。',
+    '6. 违禁词 / 红线检索：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、三连排比、替用户说话/写心理、重复前文；发现就改。',
+    '7. 本轮计划：要写的具体动作、对白和情绪落点；确认 [thinking] → [heart] → 正文 → [plot] 的完整性和条数。',
+    '禁止在 thinking 里写「我有点紧张 / 心里一沉 / 突然觉得 / 好想…」这类第一人称抒情句；这些属于 [heart]，不属于 thinking。thinking 只做检查、判断和计划。'
   ].join('\n');
   window.NanoBuiltinCot = {
     name: BUILTIN_COT_NAME,
     content: BUILTIN_COT_CONTENT,
-    version: '2026-11-18-v4'
+    version: '2026-11-29-v5'
   };
 
   function newId() {

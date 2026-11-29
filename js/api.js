@@ -157,7 +157,9 @@
         if (!statusEl) return;
         var url = (document.getElementById(urlId) || {}).value || '';
         var key = (document.getElementById(keyId) || {}).value || '';
-        var model = (document.getElementById(modelId) || {}).value || '';
+        var model = modelId === 'ttsModelSelect'
+            ? getTtsModelValue()
+            : ((document.getElementById(modelId) || {}).value || '');
         if (url || key || model) {
             statusEl.innerHTML =
                 '<div><span class="label">地址：</span><span class="value">' + (url || '未配置') + '</span></div>' +
@@ -220,6 +222,15 @@
     // ===== 配置存取（按 tab 存） =====
     function normUrl(v) { return String(v || '').trim().replace(/\/+$/, ''); }
 
+    // TTS 模型：手填优先，其次才是下拉选择。这样官方出了新模型不用改代码。
+    function getTtsModelValue() {
+        var custom = document.getElementById('ttsModelCustom');
+        var typed = custom ? String(custom.value || '').trim() : '';
+        if (typed) return typed;
+        var sel = document.getElementById('ttsModelSelect');
+        return sel ? String(sel.value || '').trim() : '';
+    }
+
     async function saveAllToStorage() {
         var data = {
             mainUrl: normUrl((document.getElementById('mainUrl') || {}).value),
@@ -242,7 +253,7 @@
             ttsVoice: (document.getElementById('ttsVoice') || {}).value || '',
             ttsType: (document.getElementById('ttsType') || {}).value || 'openai',
             ttsPreset: (document.getElementById('ttsPreset') || {}).value || '',
-            ttsModel: (document.getElementById('ttsModelSelect') || {}).value || '',
+            ttsModel: getTtsModelValue(),
             activeTab: (document.querySelector('.tab-item.active') || {}).dataset ? document.querySelector('.tab-item.active').dataset.tab : 'chat'
         };
         await setData(CONFIG_KEY, data);
@@ -318,6 +329,12 @@
         setVal('ttsMinimaxRegion', data.ttsMinimaxRegion || 'auto');
         setVal('ttsVoice', data.ttsVoice);
         setVal('ttsType', data.ttsType); setVal('ttsPreset', data.ttsPreset); setVal('ttsModelSelect', data.ttsModel);
+        // 保存的是自定义模型、但下拉里没有这一项时，恢复到「自定义模型」输入框。
+        var ttsSelEl = document.getElementById('ttsModelSelect');
+        var ttsCustomEl = document.getElementById('ttsModelCustom');
+        if (ttsCustomEl) {
+            ttsCustomEl.value = (data.ttsModel && (!ttsSelEl || ttsSelEl.value !== data.ttsModel)) ? data.ttsModel : '';
+        }
 
         // 按接口类型应用默认地址 / 显隐 GroupId / 拉取按钮文案
         applyTtsTypeUI(data.ttsType || 'openai', false);
@@ -403,6 +420,12 @@
             modelSelect.appendChild(opt);
             modelSelect.value = opt.value;
             await saveModelList(modelSelectId);
+        }
+
+        // 切换 TTS 预设时以预设里的模型为准，清掉手填的自定义模型，避免旧值覆盖新预设。
+        if (modelSelectId === 'ttsModelSelect') {
+            var ttsCustomPresetEl = document.getElementById('ttsModelCustom');
+            if (ttsCustomPresetEl) ttsCustomPresetEl.value = '';
         }
 
         updateConnectionStatus(statusIdMap[modelSelectId], urlId, keyId, modelSelectId);
@@ -607,10 +630,10 @@
             { id: 's1', name: 'S1' }
         ],
         minimax: [
+            { id: 'speech-2.8-hd', name: 'Speech 2.8 HD（最新）' },
+            { id: 'speech-2.8-turbo', name: 'Speech 2.8 Turbo（最新）' },
             { id: 'speech-2.6-hd', name: 'Speech 2.6 HD' },
             { id: 'speech-2.6-turbo', name: 'Speech 2.6 Turbo' },
-            { id: 'speech-2.5-hd-preview', name: 'Speech 2.5 HD Preview' },
-            { id: 'speech-2.5-turbo-preview', name: 'Speech 2.5 Turbo Preview' },
             { id: 'speech-02-hd', name: 'Speech 02 HD' },
             { id: 'speech-02-turbo', name: 'Speech 02 Turbo' },
             { id: 'speech-01-hd', name: 'Speech 01 HD' },
@@ -627,6 +650,88 @@
         return (TTS_BUILTIN_MODELS[type] || []).map(function (m) { return { id: m.id, name: m.name }; });
     }
 
+    // 带超时的 JSON 请求：服务商/中转没有列表接口时快速失败，回退内置列表。
+    async function ttsJson(url, opts, ms) {
+        var ctrl = null, timer = null;
+        try {
+            if (typeof AbortController !== 'undefined') {
+                ctrl = new AbortController();
+                timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms || 10000);
+            }
+        } catch (e) {}
+        try {
+            var res = await fetch(url, Object.assign({ cache: 'no-store' }, opts || {}, ctrl ? { signal: ctrl.signal } : {}));
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return await res.json();
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    // 先尝试从服务商/中转真实拉取 TTS 模型；MiniMax / Fish 没有模型列表接口时回退内置。
+    // Fish 的免费模型 s2.1-pro-free 永远排第一并保留，避免被付费模型覆盖。
+    async function pullTtsModelList(baseUrl, key, type) {
+        var typeL = String(type || '').toLowerCase();
+        var dynamic = [];
+        try {
+            if (typeL === 'elevenlabs' || typeL === 'eleven') {
+                var origin = new URL(baseUrl).origin;
+                var elData = await ttsJson(origin + '/v1/models', { headers: { 'xi-api-key': key } });
+                var elArr = Array.isArray(elData) ? elData : ((elData && (elData.models || elData.data)) || []);
+                elArr.forEach(function (m) {
+                    if (!m || m.can_do_text_to_speech === false) return;
+                    var id = m.model_id || m.id || m.name;
+                    if (id) dynamic.push({ id: String(id), name: String(m.name || id) });
+                });
+            } else if (typeL === 'minimax') {
+                var mmData = await ttsJson(baseUrl + '/models', { headers: { 'Authorization': 'Bearer ' + key } });
+                var mmArr = (mmData && (mmData.data || mmData.models)) || [];
+                mmArr.forEach(function (m) {
+                    var id = String((m && (m.id || m.name)) || m || '');
+                    // 中转可能把聊天模型也列出来，这里只认语音模型。
+                    if (/^speech-/i.test(id)) dynamic.push({ id: id, name: id });
+                });
+            } else if (typeL.indexOf('fish') === 0) {
+                var fishData = await ttsJson(baseUrl + '/models', { headers: { 'Authorization': 'Bearer ' + key } });
+                var fishArr = (fishData && (fishData.data || fishData.models || fishData.items)) || [];
+                fishArr.forEach(function (m) {
+                    var id = String((m && (m.id || m._id || m.name)) || m || '');
+                    // Fish 的 /models 往往返回音色；只收像 TTS 引擎名的项。
+                    if (/^(?:s\d|speech-)/i.test(id)) dynamic.push({ id: id, name: String((m && (m.title || m.name)) || id) });
+                });
+            }
+        } catch (e) {}
+
+        var out = [], seen = {};
+        function add(m) {
+            if (!m || !m.id) return;
+            var id = String(m.id).trim();
+            if (!id || seen[id]) return;
+            seen[id] = 1;
+            out.push({ id: id, name: String(m.name || id) });
+        }
+        if (typeL.indexOf('fish') === 0) {
+            // 免费模型优先，且无论接口返回什么都保留。
+            add({ id: 's2.1-pro-free', name: 'S2.1 Pro Free（免费）' });
+        }
+        dynamic.forEach(add);
+        builtinTtsModels(type).forEach(add);
+        if (typeL === 'minimax') {
+            function mmVer(id) {
+                var m = /speech-([\d.]+)/i.exec(String(id));
+                return m ? parseFloat(m[1]) : 0;
+            }
+            out.sort(function (a, b) {
+                var d = mmVer(b.id) - mmVer(a.id);
+                if (d) return d;
+                var ah = /hd$/i.test(a.id) ? 1 : 0;
+                var bh = /hd$/i.test(b.id) ? 1 : 0;
+                return bh - ah;
+            });
+        }
+        return { list: out, fromApi: dynamic.length > 0 };
+    }
+
     // ===== 拉取 =====
     async function fetchModels(url, key, modelSelectId, statusId, wrapId, extra) {
         extra = extra || {};
@@ -635,6 +740,8 @@
         var select = document.getElementById(modelSelectId);
         var cleanUrlStr = cleanUrl(url);
         var cleanKeyStr = cleanKey(key);
+        // 拉取前记住当前模型；失败或列表里仍存在时不要强行改掉用户的选择。
+        var prevModelValue = String(select.value || '');
 
         select.innerHTML = '<option value="">加载中...</option>';
         select.disabled = true;
@@ -649,10 +756,14 @@
             }
 
             var models = [];
+            var isTtsType = (extra.type === 'minimax' || extra.type === 'fishaudio' || extra.type === 'elevenlabs');
+            var ttsFromApi = false;
 
-            if (extra.type === 'minimax' || extra.type === 'fishaudio' || extra.type === 'elevenlabs') {
-                // TTS：拉取的是语音模型（不是用户音色）；音色 ID 在下面手动填写
-                models = builtinTtsModels(extra.type);
+            if (isTtsType) {
+                // TTS：先真实请求服务商/中转的模型列表；没有列表接口时回退内置（Fish 免费模型置顶）。
+                var ttsPulled = await pullTtsModelList(baseUrl, cleanKeyStr, extra.type);
+                models = ttsPulled.list;
+                ttsFromApi = ttsPulled.fromApi;
             } else {
             // 通用 /models
             var modelHeaders = extra.anthropic
@@ -685,16 +796,22 @@
                 select.appendChild(opt);
                 modelList.push({ value: m.id, text: m.name });
             });
-            // 语音模型直接默认选中第一个（例如 Fish Audio S2.1 Pro Free），避免拉取后仍是空模型
-            if ((extra.type === 'minimax' || extra.type === 'fishaudio' || extra.type === 'elevenlabs') && models.length) {
-                select.value = models[0].id;
+            // 语音模型：保留用户原来的选择；没有或不在新列表里时默认第一个
+            // （Fish Audio 的第一个固定是免费的 s2.1-pro-free）。
+            if (isTtsType && models.length) {
+                var keep = prevModelValue && models.some(function (m) { return m.id === prevModelValue; }) ? prevModelValue : '';
+                // Fish Audio 免费模型 s2.1-pro-free 固定第一；每次拉取默认回到免费模型。
+                if (extra.type === 'fishaudio') keep = '';
+                select.value = keep || models[0].id;
+                var customEl = document.getElementById('ttsModelCustom');
+                if (customEl) customEl.value = '';
             }
             select.disabled = false;
             await saveFullModelList(modelSelectId, modelList);
             await saveModelList(modelSelectId);
             status.className = 'status-msg success';
-            status.textContent = (extra.type === 'minimax' || extra.type === 'fishaudio' || extra.type === 'elevenlabs')
-                ? ('拉取成功！共 ' + models.length + ' 个语音模型（音色 ID 请手动填写）')
+            status.textContent = isTtsType
+                ? ('拉取成功！共 ' + models.length + ' 个语音模型' + (ttsFromApi ? '（已从接口读取）' : '（服务商未提供模型列表，已使用内置列表）') + '；音色 ID 请手动填写')
                 : ('拉取成功！共 ' + models.length + ' 项');
             await saveAllToStorage();
             updateConnectionStatus(statusIdMap[modelSelectId], urlMap[modelSelectId], keyMap[modelSelectId], modelSelectId);
@@ -738,6 +855,18 @@
     }
 
     // ===== 保存预设 =====
+    // 读取当前模型（TTS 支持手填自定义模型，优先于下拉）。
+    function getModelForConfig(modelSelectId) {
+        var sel = document.getElementById(modelSelectId);
+        var opt = sel ? sel.options[sel.selectedIndex] : null;
+        var custom = modelSelectId === 'ttsModelSelect' ? document.getElementById('ttsModelCustom') : null;
+        var typed = custom ? String(custom.value || '').trim() : '';
+        if (typed) return { value: typed, text: typed };
+        return {
+            value: sel ? String(sel.value || '') : '',
+            text: opt ? String(opt.text || '') : ''
+        };
+    }
     function setupSavePreset(prefix, btnId, nameId, presetId, urlId, keyId, modelSelectId, extraGetter) {
         document.getElementById(btnId).addEventListener('click', function () {
             var name = document.getElementById(nameId).value.trim();
@@ -746,13 +875,12 @@
             var existing = Array.from(preset.options).some(function (o) { return o.value === name; });
             if (existing) { showModal('预设 "' + name + '" 已存在'); return; }
 
-            var modelSelect = document.getElementById(modelSelectId);
-            var selectedOption = modelSelect.options[modelSelect.selectedIndex];
+            var picked = getModelForConfig(modelSelectId);
             var config = {
                 url: document.getElementById(urlId).value,
                 key: document.getElementById(keyId).value,
-                modelValue: modelSelect.value || '',
-                modelText: selectedOption ? selectedOption.text : ''
+                modelValue: picked.value || '',
+                modelText: picked.text || ''
             };
             if (!config.modelValue && config.modelText) config.modelValue = config.modelText;
             if (extraGetter) Object.assign(config, extraGetter());
@@ -776,13 +904,12 @@
         document.getElementById(btnId).addEventListener('click', function () {
             var preset = document.getElementById(presetId);
             if (preset && preset.value) {
-                var modelSelect = document.getElementById(modelSelectId);
-                var selectedOption = modelSelect ? modelSelect.options[modelSelect.selectedIndex] : null;
+                var picked = getModelForConfig(modelSelectId);
                 var config = {
                     url: document.getElementById(urlId) ? document.getElementById(urlId).value : '',
                     key: document.getElementById(keyId) ? document.getElementById(keyId).value : '',
-                    modelValue: modelSelect ? modelSelect.value : '',
-                    modelText: selectedOption ? selectedOption.text : ''
+                    modelValue: picked.value || '',
+                    modelText: picked.text || ''
                 };
                 if (extraGetter) Object.assign(config, extraGetter());
                 savePresetConfig(prefix, preset.value, config);
@@ -942,13 +1069,22 @@
             return { type: document.getElementById('ttsType').value, groupId: document.getElementById('ttsGroupId').value };
         });
 
+        // TTS 模型允许手填：官方/中转出了新模型不用等 App 更新。
+        var ttsModelCustomEl = document.getElementById('ttsModelCustom');
+        if (ttsModelCustomEl) {
+            ttsModelCustomEl.addEventListener('change', function () {
+                saveAllToStorage();
+                updateConnectionStatus('ttsStatus', 'ttsUrl', 'ttsKey', 'ttsModelSelect');
+            });
+        }
+
         // TTS 音色：ElevenLabs 可以直接从账号拉取 voice 列表；Fish Audio 拉取公开模型/音色。
         // 旧版本「拉取模型」只填了模型名，用户以为音色也拉到了，结果 TTS 请求里 voice 为空。
         function currentTtsConfig() {
             return {
                 ttsUrl: (document.getElementById('ttsUrl') || {}).value || '',
                 ttsKey: (document.getElementById('ttsKey') || {}).value || '',
-                ttsModel: (document.getElementById('ttsModelSelect') || {}).value || '',
+            ttsModel: getTtsModelValue(),
                 ttsType: (document.getElementById('ttsType') || {}).value || 'openai',
                 ttsGroupId: (document.getElementById('ttsGroupId') || {}).value || '',
                 ttsVoice: (document.getElementById('ttsVoice') || {}).value || ''

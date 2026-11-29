@@ -129,14 +129,17 @@ function makeGodGroup() {
 
 // ===== 内置思维链预设（唯一来源：js/nano-prompts.js 的 NanoBuiltinCot）=====
 // 旧版内置思维链会在加载时统一清理，只保留这一版。
-const BUILTIN_COT_NAME = (window.NanoBuiltinCot && window.NanoBuiltinCot.name) || 'English Reasoning (内置)';
+const BUILTIN_COT_NAME = (window.NanoBuiltinCot && window.NanoBuiltinCot.name) || '结构化自检 (内置)';
 const BUILTIN_COT_CONTENT = (window.NanoBuiltinCot && window.NanoBuiltinCot.content) || [
-  'Think briefly and concretely before you write. Do not show this reasoning outside [thinking: … ].',
-  '1. Read in this exact order: global world book → {{char}} / {{user}} persona → enabled offline settings.',
-  '2. Current scene: time, place, who is present, and what just happened. Pick the single most natural next beat.',
-  '3. Decide {{char}}\'s concrete reaction: one real action and one line of dialogue that only this character would say.',
-  '4. Style check: no oily address words; no commanding tone; no parallelism; no filler; do not repeat.',
-  '5. Completeness check: [thinking] → body → [heart] → exactly 5 [plot] lines. thinking is analysis only, never a heart monologue.'
+  '你是本轮的自检员。thinking 只写检查结论和决定，不是心声、不是情绪独白、不是正文。按 1~7 逐条写：',
+  '1. 全局 prompt / 全局设置 / 基础设定（字数、人称、用户行动预测、额外规则、禁词）。',
+  '2. 文风 / 写作风格（句长、分段、对白比例、节奏）。',
+  '3. 世界书（世界观、关系、称呼、禁忌、尺度）。',
+  '4. OOC 判定（人设底色、身份、关系阶段、说话习惯）。',
+  '5. 剧情判断（上一轮发生了什么、对方情绪/意图、本轮最自然的一步）。',
+  '6. 违禁词 / 红线检索（称呼、油腻词、命令/催办、AI 腔、排比、替用户说话）。',
+  '7. 本轮计划（具体动作/对白/情绪落点，确认 thinking→heart→正文→plot 完整）。',
+  '禁止写“我有点…/心里…/突然觉得…”这类第一人称抒情句，这些属于 [heart]。'
 ].join('\n');
 
 async function loadAllData() {
@@ -287,7 +290,7 @@ async function loadAllData() {
 
     // 内置思维链：清理所有旧版内置预设，只保留当前这一版；用户自建预设不动。
     try {
-      if (localStorage.getItem('nano_offline_cot_v3') !== '1') {
+      if (localStorage.getItem('nano_offline_cot_v4') !== '1') {
         const OLD_BUILTIN_RE = /Reason step by step before you write|Who are \{\{user\}\} and \{\{char\}\} right now|Read in this exact order|Style check: no oily address|Completeness check/i;
         const isOldBuiltin = function (p) {
           if (!p) return true;
@@ -307,7 +310,7 @@ async function loadAllData() {
           try { await saveSettings(); } catch (e) {}
         }
         await saveCotPresets();
-        localStorage.setItem('nano_offline_cot_v3', '1');
+        localStorage.setItem('nano_offline_cot_v4', '1');
       }
     } catch (e) {}
 

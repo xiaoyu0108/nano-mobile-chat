@@ -41,10 +41,10 @@
             { value: 's1', text: 'S1' }
         ],
         minimax: [
+            { value: 'speech-2.8-hd', text: 'Speech 2.8 HD（最新）' },
+            { value: 'speech-2.8-turbo', text: 'Speech 2.8 Turbo（最新）' },
             { value: 'speech-2.6-hd', text: 'Speech 2.6 HD' },
             { value: 'speech-2.6-turbo', text: 'Speech 2.6 Turbo' },
-            { value: 'speech-2.5-hd-preview', text: 'Speech 2.5 HD Preview' },
-            { value: 'speech-2.5-turbo-preview', text: 'Speech 2.5 Turbo Preview' },
             { value: 'speech-02-hd', text: 'Speech 02 HD' },
             { value: 'speech-02-turbo', text: 'Speech 02 Turbo' },
             { value: 'speech-01-hd', text: 'Speech 01 HD' },
@@ -53,6 +53,85 @@
     };
 
     var DEFAULT_SETTINGS = { enabled: true, size: 52, icon: 'classic', x: null, y: null };
+
+    // 带超时的 JSON 请求；拉不到列表就回退内置模型。
+    function ttsJson(url, opts, ms) {
+        var ctrl = null, timer = null;
+        try {
+            if (typeof AbortController !== 'undefined') {
+                ctrl = new AbortController();
+                timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms || 10000);
+            }
+        } catch (e) {}
+        return fetch(url, Object.assign({ cache: 'no-store' }, opts || {}, ctrl ? { signal: ctrl.signal } : {}))
+            .then(function (res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            })
+            .finally(function () { if (timer) clearTimeout(timer); });
+    }
+
+    // TTS 模型：优先真实拉取；MiniMax / Fish 没有列表接口时回退内置。
+    // Fish 的免费模型 s2.1-pro-free 永远排第一。
+    function pullTtsModels(type, baseUrl, key) {
+        var typeL = String(type || '').toLowerCase();
+        var dynamic = [];
+        var chain = Promise.resolve();
+        if (typeL === 'elevenlabs' || typeL === 'eleven') {
+            var origin = '';
+            try { origin = new URL(baseUrl).origin; } catch (e) { origin = ''; }
+            chain = origin ? ttsJson(origin + '/v1/models', { headers: { 'xi-api-key': key } }).then(function (d) {
+                var arr = Array.isArray(d) ? d : ((d && (d.models || d.data)) || []);
+                arr.forEach(function (m) {
+                    if (!m || m.can_do_text_to_speech === false) return;
+                    var id = m.model_id || m.id || m.name;
+                    if (id) dynamic.push({ value: String(id), text: String(m.name || id) });
+                });
+            }) : chain;
+        } else if (typeL === 'minimax') {
+            chain = ttsJson(baseUrl + '/models', { headers: { 'Authorization': 'Bearer ' + key } }).then(function (d) {
+                var arr = (d && (d.data || d.models)) || [];
+                arr.forEach(function (m) {
+                    var id = String((m && (m.id || m.name)) || m || '');
+                    if (/^speech-/i.test(id)) dynamic.push({ value: id, text: id });
+                });
+            });
+        } else if (typeL.indexOf('fish') === 0) {
+            chain = ttsJson(baseUrl + '/models', { headers: { 'Authorization': 'Bearer ' + key } }).then(function (d) {
+                var arr = (d && (d.data || d.models || d.items)) || [];
+                arr.forEach(function (m) {
+                    var id = String((m && (m.id || m._id || m.name)) || m || '');
+                    if (/^(?:s\d|speech-)/i.test(id)) dynamic.push({ value: id, text: String((m && (m.title || m.name)) || id) });
+                });
+            });
+        }
+        return chain.catch(function () {}).then(function () {
+            var out = [], seen = {};
+            function add(value, text) {
+                var v = String(value || '').trim();
+                if (!v || seen[v]) return;
+                seen[v] = 1;
+                out.push({ value: v, text: String(text || v) });
+            }
+            if (typeL.indexOf('fish') === 0) add('s2.1-pro-free', 'S2.1 Pro Free（免费）');
+            dynamic.forEach(function (m) { add(m.value, m.text); });
+            (TTS_MODELS[typeL] || []).forEach(function (m) { add(m.value, m.text); });
+            if (typeL === 'minimax') {
+                function mmVer(id) {
+                    var m = /speech-([\d.]+)/i.exec(String(id));
+                    return m ? parseFloat(m[1]) : 0;
+                }
+                out.sort(function (a, b) {
+                    var d = mmVer(b.value) - mmVer(a.value);
+                    if (d) return d;
+                    var ah = /hd$/i.test(a.value) ? 1 : 0;
+                    var bh = /hd$/i.test(b.value) ? 1 : 0;
+                    return bh - ah;
+                });
+            }
+            return { list: out, fromApi: dynamic.length > 0 };
+        });
+    }
 
     // ---------- IndexedDB（与 api.js 同库同表） ----------
     function openDB() {
@@ -814,10 +893,13 @@
         idbGet(CONFIG_KEY).then(function (cfg) {
             cfg = cfg || {};
             var type = activeCat === 'tts' ? (cfg.ttsType || 'openai') : '';
-            if (type === 'minimax' || type === 'fishaudio') {
-                var builtin = (TTS_MODELS[type] || []).slice();
-                if (!builtin.length) throw new Error('没有可用的语音模型');
-                return saveModels(builtin);
+            if (activeCat === 'tts' && (type === 'minimax' || type === 'fishaudio' || type === 'elevenlabs')) {
+                return pullTtsModels(type, baseV1(url), key).then(function (res) {
+                    if (!res.list.length) throw new Error('没有可用的语音模型');
+                    // Fish Audio 默认使用免费模型 s2.1-pro-free（列表第一项）。
+                    if (type === 'fishaudio') working.model = '';
+                    return saveModels(res.list);
+                });
             }
             var p = fetch(baseV1(url) + '/models', { headers: { 'Authorization': 'Bearer ' + key } });
             return p.then(function (resp) {

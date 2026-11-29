@@ -3612,7 +3612,7 @@
     // ========== 图片弹窗 ==========
     function openImagePopup(){
         openActionPopup({
-            title: '发送图片', subtitle: '选择相册或输入文字生成图片',
+            title: '发送图片', subtitle: '选择相册，或输入文字生成文字图',
             body:
                 '<div class="file-pick-row" id="ipPickRow">' +
                     '<span class="fp-label">从相册选择</span>' +
@@ -3623,7 +3623,7 @@
                 '</div>' +
                 '<div style="display:flex;align-items:center;padding:12px 14px;background:#fff;border-radius:12px;">' +
                     '<span style="font-size:15px;font-weight:500;color:#1c1c1e;width:70px;">文字图片</span>' +
-                    '<input id="ipText" type="text" maxlength="50" placeholder="输入文字自动生成图片..." style="flex:1;border:none;outline:none;text-align:right;font-size:15px;">' +
+                    '<input id="ipText" type="text" maxlength="50" placeholder="输入文字，生成文字图..." style="flex:1;border:none;outline:none;text-align:right;font-size:15px;">' +
                 '</div>' +
                 '<input type="file" id="ipFile" accept="image/*" style="display:none;">',
             onOpen: function(){

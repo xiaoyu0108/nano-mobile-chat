@@ -325,6 +325,10 @@
                                 </div>
                                 <select class="form-control model-select" id="ttsModelSelect"><option value="">请先拉取...</option></select>
                             </div>
+                            <div class="form-group" style="margin-top:10px;">
+                                <label class="form-label">自定义模型 ID <span class="hint">(可选，优先于上方选择；例如 speech-2.8-hd / s2.1-pro-free)</span></label>
+                                <input class="form-control" id="ttsModelCustom" placeholder="留空则使用上方选择的模型" autocomplete="off" spellcheck="false" />
+                            </div>
                             <div class="connection-status" id="ttsStatus"></div>
                         </div>
                     </div>
@@ -348,7 +352,7 @@
     </div>
 
     <script defer src="../js/nano-tts.js?v=20261111a"></script>
-    <script defer src="../js/api.js?v=20261119a"></script>
+    <script defer src="../js/api.js?v=20261129b"></script>
 <script defer src="../js/nano-own-back.js"></script>
 </body>
 </html>
