@@ -337,6 +337,44 @@ body {
     color: #8E8E93;
     text-align: center;
 }
+.file-item.wb-off .file-icon {
+    opacity: 0.42;
+    filter: grayscale(0.55);
+}
+.file-item.wb-off .file-name {
+    color: #A1A1A6;
+}
+.file-toggle {
+    position: absolute;
+    top: -4px;
+    right: -2px;
+    width: 30px;
+    height: 18px;
+    border: 0;
+    border-radius: 999px;
+    background: #D9D9DE;
+    padding: 0;
+    cursor: pointer;
+    transition: background 0.16s;
+    z-index: 2;
+}
+.file-toggle .thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+    transition: transform 0.16s;
+}
+.file-toggle.active {
+    background: #34C759;
+}
+.file-toggle.active .thumb {
+    transform: translateX(12px);
+}
 
 /* 注释已清理（原文件编码损坏） */
 .file-item.multi .check,
@@ -524,6 +562,30 @@ body {
 }
 .inner-top-form .form-group:last-child {
     margin-bottom: 0;
+}
+.inner-top-form .form-group label.wb-enable-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #F2F2F7;
+    color: #1C1C1E;
+    font-size: 14px;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0;
+    cursor: pointer;
+}
+.inner-top-form .form-group label.wb-enable-row input {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    margin: 0;
+    flex: none;
+    accent-color: #34C759;
 }
 .inner-top-form .form-group label {
     font-size: 12px;

@@ -173,6 +173,20 @@ button:active{opacity:.55}
 /* 自定义栏里塞进来的图片 / 表格别撑破卡片 */
 .nano-status-body img{max-width:100%;height:auto}
 .nano-status-body table{max-width:100%}
+/* 酒馆正则状态栏 → Nano 适配后的列表（不用酒馆原 CSS / 定位，避免撑破屏幕） */
+.tavern-bar-list{display:flex;flex-direction:column;gap:4px;max-width:100%;min-width:0;white-space:normal}
+.tavern-bar-row{display:flex;gap:8px;align-items:baseline;max-width:100%;min-width:0;padding:3px 0;border-bottom:1px dotted rgba(150,130,135,.22)}
+.tavern-bar-row:last-child{border-bottom:0}
+.tavern-bar-row-plain{display:block}
+.tavern-bar-k{flex:none;max-width:44%;min-width:0;font-weight:700;font-size:11.5px;line-height:1.5;overflow-wrap:anywhere;word-break:break-word;color:inherit;opacity:.78}
+.tavern-bar-v{flex:1;min-width:0;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:inherit}
+.tavern-bar-text{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:12px;line-height:1.6;color:inherit}
+.tavern-bar-media{display:block;max-width:100%;margin-top:6px}
+.tavern-bar-media img{display:block;max-width:100%;height:auto;border-radius:8px;margin:4px 0}
+/* 酒馆原始状态栏：独立 iframe，原格式不动 */
+.tavern-frame-wrap{margin:9px 18px 0;max-width:calc(100% - 36px);box-sizing:border-box}
+.tavern-frame-wrap iframe{display:block;width:100%;height:120px;border:0;border-radius:12px;background:transparent;overflow:auto;transition:height .15s ease}
+.tavern-frame-wrap + .tavern-frame-wrap{margin-top:8px}
 .nano-status[data-status="心声"] .nano-status-title{color:#c58ea0}
 .nano-status[data-kind="plot"] .nano-status-body{white-space:normal;padding:8px 12px 12px}
 /* 剧情推荐栏与卡片底部那排按钮之间留一点空隙 */
@@ -519,6 +533,42 @@ html, body, .app{background:var(--page,#f5f0f0)}
 .op-actions2{margin-top:10px}
 .op-actions2 .tp-cancel{flex:1;text-align:center}
 .op-list[hidden],.op-actions[hidden],.op-actions2[hidden],.op-new-wrap[hidden]{display:none!important}
+
+/* ===== 单人在线 · 酒馆角色页（进入线下 / 换开场白） ===== */
+.tv-mask{position:fixed;inset:0;z-index:135;background:var(--bg,#f7f2f3);display:flex;justify-content:center;animation:tpUp .2s ease}
+.tv-page{width:100%;max-width:520px;height:100%;display:flex;flex-direction:column;background:var(--bg,#f7f2f3);color:var(--ink,#3d3536);overflow:hidden}
+.tv-top{display:flex;align-items:center;gap:8px;padding:calc(12px + max(var(--nano-safe-top,0px),env(safe-area-inset-top,0px))) 16px 10px;border-bottom:.5px solid var(--line,#efe3e5);background:var(--bg,#f7f2f3)}
+.tv-back{width:32px;height:32px;border:0;border-radius:10px;background:var(--fill,#f3eaeb);display:flex;align-items:center;justify-content:center;color:var(--ink,#3d3536);flex:none;cursor:pointer}
+.tv-back svg{width:20px;height:20px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tv-top-main{min-width:0;flex:1}
+.tv-top-title{font-size:16px;font-weight:700;letter-spacing:.02em}
+.tv-top-sub{font-size:11px;color:var(--muted,#a99b9c);margin-top:2px;line-height:1.4}
+.tv-scroll{flex:1;overflow-y:auto;padding:16px 16px 24px;display:flex;flex-direction:column;gap:14px;scrollbar-width:none}
+.tv-scroll::-webkit-scrollbar{display:none}
+.tv-hero{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:18px;background:var(--card,#fffdfe);box-shadow:0 4px 16px rgba(90,60,65,.06)}
+.tv-avatar{width:58px;height:58px;border-radius:18px;overflow:hidden;flex:none;background:var(--fill,#f3eaeb);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:var(--pink-deep,#bca8ab)}
+.tv-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.tv-hero-main{min-width:0;flex:1}
+.tv-hero-name{font-size:18px;font-weight:750;letter-spacing:-.01em;line-height:1.25;word-break:break-word}
+.tv-hero-meta{font-size:11px;color:var(--muted,#a99b9c);margin-top:3px}
+.tv-hero-desc{font-size:12px;line-height:1.55;color:var(--ink-2,#6a5d5f);margin-top:7px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.tv-section{padding:14px;border-radius:18px;background:var(--card,#fffdfe);box-shadow:0 4px 16px rgba(90,60,65,.05)}
+.tv-sec-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.tv-sec-head>span:first-child{font-size:13px;font-weight:700;letter-spacing:.02em}
+.tv-count{font-size:10px;font-weight:700;color:var(--muted,#a99b9c);background:var(--fill,#f3eaeb);border-radius:999px;padding:3px 8px}
+.tv-opening-list{max-height:none;margin-top:0}
+.tv-add{width:100%;margin-top:10px;border:1px dashed var(--line-strong,#ead9dc);background:transparent;color:var(--pink-deep,#bca8ab);border-radius:14px;padding:11px 0;font-size:13px;font-weight:650;font-family:inherit;cursor:pointer}
+.tv-empty{font-size:11.5px;line-height:1.6;color:var(--muted,#a99b9c);padding:8px 2px}
+.tv-toggle-list{display:flex;flex-direction:column;gap:6px}
+.tv-toggle-row{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:12px;background:var(--fill,#f8f1f2);cursor:pointer}
+.tv-toggle-row.off{opacity:.55}
+.tv-toggle-row.tv-master-row{background:var(--fill-2,#f2e7e9);margin-bottom:7px}
+.tv-toggle-row input{width:17px;height:17px;flex:none;margin:0;accent-color:var(--pink-deep,#bca8ab);cursor:pointer}
+.tv-toggle-main{display:flex;flex-direction:column;min-width:0;gap:2px}
+.tv-toggle-name{font-size:12.5px;font-weight:650;color:var(--ink,#3d3536);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-toggle-sub{font-size:10px;color:var(--muted,#a99b9c);line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-foot{display:flex;gap:10px;padding:12px 16px calc(12px + max(var(--nano-safe-bottom,0px),env(safe-area-inset-bottom,0px)));border-top:.5px solid var(--line,#efe3e5);background:var(--bg,#f7f2f3)}
+.tv-foot .tp-cancel{flex:1;text-align:center}
 
 /* ===== 输入框圆形头像按钮 ===== */
 .composer .avatar-btn{

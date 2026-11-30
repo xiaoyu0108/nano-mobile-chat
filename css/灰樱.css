@@ -195,6 +195,20 @@ button:active{opacity:.55}
 .nano-status.collapsed .nano-status-body{display:none}
 .nano-status-body img{max-width:100%;height:auto}
 .nano-status-body table{max-width:100%}
+/* 酒馆正则状态栏 → Nano 适配后的列表 */
+.tavern-bar-list{display:flex;flex-direction:column;gap:4px;max-width:100%;min-width:0;white-space:normal}
+.tavern-bar-row{display:flex;gap:8px;align-items:baseline;max-width:100%;min-width:0;padding:3px 0;border-bottom:1px dotted rgba(140,135,145,.22)}
+.tavern-bar-row:last-child{border-bottom:0}
+.tavern-bar-row-plain{display:block}
+.tavern-bar-k{flex:none;max-width:44%;min-width:0;font-weight:700;font-size:11.5px;line-height:1.5;overflow-wrap:anywhere;word-break:break-word;color:inherit;opacity:.78}
+.tavern-bar-v{flex:1;min-width:0;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:inherit}
+.tavern-bar-text{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:12px;line-height:1.6;color:inherit}
+.tavern-bar-media{display:block;max-width:100%;margin-top:6px}
+.tavern-bar-media img{display:block;max-width:100%;height:auto;border-radius:8px;margin:4px 0}
+/* 酒馆原始状态栏：独立 iframe */
+.tavern-frame-wrap{margin:9px 18px 0;max-width:calc(100% - 36px);box-sizing:border-box}
+.tavern-frame-wrap iframe{display:block;width:100%;height:120px;border:0;border-radius:12px;background:transparent;overflow:auto;transition:height .15s ease}
+.tavern-frame-wrap + .tavern-frame-wrap{margin-top:8px}
 .nano-status[data-status="心声"] .nano-status-title::before{content:"♡ ";letter-spacing:0}
 .nano-status[data-status="心声"] .nano-status-title{color:var(--pink-ink)}
 .nano-status[data-status="心声"]{border-color:var(--pink)}

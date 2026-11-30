@@ -567,39 +567,89 @@
     }
     function updateCotPreview() { applyPreview(getSetting('cotPrompt', '')); }
 
+    function matchCotPresetIndex(presets, content, name) {
+        var want = String(content || '').trim();
+        var wantName = String(name || '').trim();
+        if (want) {
+            for (var i = 0; i < presets.length; i++) {
+                if (String((presets[i] && presets[i].content) || '').trim() === want) return i;
+            }
+        }
+        if (wantName) {
+            for (var j = 0; j < presets.length; j++) {
+                if (String((presets[j] && presets[j].name) || '').trim() === wantName) return j;
+            }
+        }
+        return -1;
+    }
+
+    function applyCotPresetSelection(idx) {
+        if (!cotPresetSelect) return;
+        var presets = readCotPresets();
+        var p = presets[idx];
+        if (!p) {
+            cotPresetSelect.value = '';
+            cotPresetName.value = '';
+            return;
+        }
+        cotPresetSelect.value = String(idx);
+        cotPresetName.value = p.name || '';
+        cotInput.value = p.content || '';
+    }
+
+    function persistActiveCot(val, name) {
+        val = String(val == null ? '' : val).trim();
+        name = String(name == null ? '' : name).trim();
+        setSetting('cotPrompt', val);
+        setSetting('cotPresetName', name);
+        applyPreview(val);
+        if (window.parent !== window) {
+            window.parent.postMessage({ type: 'cotChanged', chatId: chatId, cotPrompt: val }, '*');
+        }
+    }
+
     function openCotModal() {
-        cotInput.value = getSetting('cotPrompt', '') || '';
         populateCotPresets();
+        var cur = getSetting('cotPrompt', '') || '';
+        cotInput.value = cur;
         cotPresetName.value = '';
         if (cotImportName) cotImportName.textContent = '';
+        var idx = matchCotPresetIndex(readCotPresets(), cur, getSetting('cotPresetName', ''));
+        if (idx >= 0) {
+            cotPresetSelect.value = String(idx);
+            cotPresetName.value = readCotPresets()[idx].name || '';
+        } else if (cotPresetSelect) {
+            cotPresetSelect.value = '';
+        }
         cotModal.classList.add('active');
         setTimeout(function() { cotInput.focus(); }, 150);
     }
 
     function saveCot() {
         var val = cotInput.value.trim();
-        // 选中内置预设时不需要把整段内容存进角色设置：留空即可使用内置自检，
-        // 避免和聊天页内置的 1~7 清单重复一遍。
-        if (val === BUILTIN_COT.content) val = '';
-        setSetting('cotPrompt', val);
-        applyPreview(val);
-        if (window.parent !== window) {
-            window.parent.postMessage({ type: 'cotChanged', chatId: chatId, cotPrompt: val }, '*');
-        }
+        // 内置预设也把内容存下来：下次打开设置必须能回显选中的是哪一个，
+        // 不能因为“内置”就清空，否则用户会看到空白并以为没保存。
+        persistActiveCot(val, cotPresetName.value);
         cotModal.classList.remove('active');
     }
 
     if (cotPresetSave) {
         cotPresetSave.addEventListener('click', function() {
             var name = cotPresetName.value.trim();
+            var content = cotInput.value.trim();
             if (!name) { alert('请输入预设名称'); return; }
+            if (!content) { alert('请先填写思维链内容'); return; }
             if (name === BUILTIN_COT.name) { alert('这是内置预设名称，请换一个名字'); return; }
             var arr = readCotPresets();
-            arr.push({ name: name, content: cotInput.value.trim() });
+            arr.push({ name: name, content: content });
             writeCotPresets(arr);
+            var saved = readCotPresets();
+            var idx = matchCotPresetIndex(saved, content, name);
             populateCotPresets();
-            cotPresetSelect.value = String(arr.length - 1);
-            alert('预设已保存');
+            if (idx >= 0) applyCotPresetSelection(idx);
+            // 另存预设的同时把它设为当前生效的思维链，避免“存了预设但下次打开是空白”。
+            persistActiveCot(content, name);
+            alert('预设已保存并设为当前思维链');
         });
     }
     if (cotPresetUpdate) {
@@ -608,27 +658,36 @@
             if (idx === '') { alert('请先选择一个预设'); return; }
             if (isBuiltinCot(readCotPresets()[parseInt(idx)])) { alert('内置思维链预设不可修改'); return; }
             var name = cotPresetName.value.trim();
+            var content = cotInput.value.trim();
             if (!name) { alert('请输入预设名称'); return; }
+            if (!content) { alert('请先填写思维链内容'); return; }
             if (name === BUILTIN_COT.name) { alert('这是内置预设名称，请换一个名字'); return; }
             var arr = readCotPresets();
-            arr[parseInt(idx)] = { name: name, content: cotInput.value.trim() };
+            arr[parseInt(idx)] = { name: name, content: content };
             writeCotPresets(arr);
             populateCotPresets();
             cotPresetSelect.value = idx;
-            alert('预设已更新');
+            persistActiveCot(content, name);
+            alert('预设已更新并设为当前思维链');
         });
     }
     if (cotPresetDelete) {
         cotPresetDelete.addEventListener('click', function() {
             var idx = cotPresetSelect.value;
             if (idx === '') { alert('请先选择一个预设'); return; }
-            if (isBuiltinCot(readCotPresets()[parseInt(idx)])) { alert('内置思维链预设不能删除'); return; }
+            var presets = readCotPresets();
+            var target = presets[parseInt(idx)];
+            if (isBuiltinCot(target)) { alert('内置思维链预设不能删除'); return; }
             if (!confirm('删除此思维链预设？')) return;
-            var arr = readCotPresets();
+            var arr = presets.slice();
             arr.splice(parseInt(idx), 1);
             writeCotPresets(arr);
             populateCotPresets();
             cotPresetName.value = '';
+            // 删掉的正好是当前生效的预设时，把生效内容清空，回到内置 1~7 清单。
+            if (target && String(getSetting('cotPrompt', '')).trim() === String(target.content || '').trim()) {
+                persistActiveCot('', '');
+            }
             alert('已删除');
         });
     }

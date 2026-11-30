@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>储存</title>
-    <link rel="stylesheet" href="../css/storage.css?v=20261017a">
+    <link rel="stylesheet" href="../css/storage.css?v=20261130a">
     <link rel="stylesheet" href="../css/panel-ui.css?v=20261130a">
 <script defer src="../js/appearance.js?v=20261126e"></script>
 </head>
@@ -83,6 +83,21 @@
         <div class="sheet-grid no-scrollbar" id="clearSheetGrid"></div>
     </div>
 
+    <!-- 全局清空进度 -->
+    <div class="clear-progress-overlay" id="clearProgressOverlay">
+        <div class="clear-progress-card">
+            <div class="clear-progress-title" id="clearProgressTitle">正在清空全局数据</div>
+            <div class="clear-progress-stage" id="clearProgressStage">准备中…</div>
+            <div class="clear-progress-track">
+                <div class="clear-progress-fill" id="clearProgressFill"></div>
+            </div>
+            <div class="clear-progress-foot">
+                <span class="clear-progress-note">登录状态会保留，无需重新登录</span>
+                <span class="clear-progress-percent" id="clearProgressPercent">0%</span>
+            </div>
+        </div>
+    </div>
+
     <!-- iOS Alert -->
     <div class="alert-overlay" id="iosAlert">
         <div class="alert-box">
@@ -97,7 +112,8 @@
         </div>
     </div>
 
-    <script defer src="../js/storage.js?v=20261124b"></script>
+    <script defer src="../js/localforage.min.js?v=20261027a"></script>
+    <script defer src="../js/storage.js?v=20261130a"></script>
 <script defer src="../js/api-float.js"></script>
 </body>
 </html>

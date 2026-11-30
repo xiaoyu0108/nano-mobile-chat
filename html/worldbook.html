@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>世界书</title>
-    <link rel="stylesheet" href="../css/worldbook.css?v=20261126e">
+    <link rel="stylesheet" href="../css/worldbook.css?v=20261130b">
     <link rel="stylesheet" href="../css/account.css?v=20261126e">
     <script defer src="../js/appearance.js?v=20261126e"></script>
 </head>
@@ -74,6 +74,15 @@
                     </div>
                 </div>
 
+                <div class="form-group">
+                    <label>启用状态</label>
+                    <label class="wb-enable-row">
+                        <input type="checkbox" id="fileEnabledToggle" checked>
+                        <span>启用这个世界书</span>
+                    </label>
+                    <div class="hint-text">关闭后这本世界书暂时不会被发现、也不会被调用；重新开启立即恢复。</div>
+                </div>
+
                 <!-- ⭐ 整本绑定范围（全局/线上/单人） -->
                 <div class="form-group" id="fileScopeGroup">
                     <label>绑定范围</label>
@@ -127,7 +136,7 @@
 
     <script defer src="../js/builtin-worldbook.js?v=20261025b"></script>
     <script defer src="../js/nano-png-json.js?v=20261025a"></script>
-<script defer src="../js/worldbook.js?v=20261102a"></script>
+    <script defer src="../js/worldbook.js?v=20261130b"></script>
     
 
 <script defer src="../js/api-float.js"></script>

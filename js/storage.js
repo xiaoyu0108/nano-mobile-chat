@@ -1036,28 +1036,110 @@ async function handleCompressImages() {
 function openGlobalClearAlert() {
     openiOSAlert(
         '清空全局数据',
-        '此操作将清除所有的应用缓存及聊天记录，且不可恢复。<br>是否继续？',
+        '此操作将清除所有的应用缓存及聊天记录，且不可恢复。<br>登录状态会保留，清空后无需重新登录。<br>是否继续？',
         '确认清空',
         executeGlobalClear,
         true
     );
 }
 
-function executeGlobalClear() {
-    closeiOSAlert();
-    setTimeout(async () => {
-        showBusy();
+// 清空全局数据时保留登录态：账号 token / 设备标识 / 本地模式。
+// 其余 localStorage、sessionStorage 与 IndexedDB 全部清掉，效果等同于首次安装。
+const AUTH_KEEP_RE = /^nano_account_/;
+function keepStorageKey(key) {
+    if (typeof key !== 'string') return false;
+    if (AUTH_KEEP_RE.test(key)) return true;
+    return key === 'nano_device_id' || key === 'nano_local_mode';
+}
+
+function nextPaint(ms) {
+    return new Promise((resolve) => setTimeout(resolve, typeof ms === 'number' ? ms : 16));
+}
+
+function setClearProgress(ratio, stage) {
+    const pct = Math.max(0, Math.min(1, Number(ratio) || 0)) * 100;
+    const fill = $('clearProgressFill');
+    const percent = $('clearProgressPercent');
+    const stageEl = $('clearProgressStage');
+    if (fill) fill.style.width = pct.toFixed(1) + '%';
+    if (percent) percent.textContent = Math.round(pct) + '%';
+    if (stageEl && stage) stageEl.textContent = stage;
+}
+
+function finishGlobalClearAndReload() {
+    // 数据已经清空，回到初始桌面；只保留登录态，所以不需要重新登录。
+    setClearProgress(1, '完成，正在回到初始状态…');
+    setTimeout(() => {
         try {
-            try { localStorage.clear(); } catch (e) {}
-            try { sessionStorage.clear(); } catch (e) {}
-            const dbs = await listDbInfos();
-            await Promise.all(dbs.map((info) => (info.name ? deleteDb(info.name) : Promise.resolve())));
-        } finally {
-            hideBusy();
-            await updateStorageUI();
-            setTimeout(() => alert('全局数据已清空。'), 120);
+            const homeUrl = new URL('home.html', location.href).href;
+            if (window.top && window.top !== window) window.top.location.replace(homeUrl);
+            else location.replace(homeUrl);
+        } catch (e) {
+            try { location.reload(); } catch (e2) {
+                const el = $('clearProgressOverlay');
+                if (el) el.classList.remove('active');
+            }
         }
-    }, 300);
+    }, 700);
+}
+
+async function executeGlobalClear() {
+    closeiOSAlert();
+    const overlayEl = $('clearProgressOverlay');
+    if (overlayEl) overlayEl.classList.add('active');
+    setClearProgress(0, '正在清理本地缓存…');
+    await nextPaint(80);
+
+    try {
+        const lsKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k != null && !keepStorageKey(k)) lsKeys.push(k);
+        }
+        const ssKeys = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const k = sessionStorage.key(i);
+            if (k != null) ssKeys.push(k);
+        }
+        const dbs = (await listDbInfos()).filter((info) => info && info.name);
+        const hasLocalforage = typeof localforage !== 'undefined' && localforage &&
+            typeof localforage.clear === 'function';
+
+        const total = Math.max(1, lsKeys.length + ssKeys.length + dbs.length + (hasLocalforage ? 1 : 0));
+        let done = 0;
+        const tick = async (stage, forcePaint) => {
+            done++;
+            setClearProgress(done / total, stage);
+            if (forcePaint || done % 12 === 0) await nextPaint(10);
+        };
+
+        for (let i = 0; i < lsKeys.length; i++) {
+            try { localStorage.removeItem(lsKeys[i]); } catch (e) {}
+            await tick('正在清理本地缓存…', i === lsKeys.length - 1);
+        }
+        for (let i = 0; i < ssKeys.length; i++) {
+            try { sessionStorage.removeItem(ssKeys[i]); } catch (e) {}
+            await tick('正在清理会话缓存…', i === ssKeys.length - 1);
+        }
+        if (hasLocalforage) {
+            // 聊天记录等大对象优先用 localforage 存；先按它自己的接口清空，
+            // 即使别的页面还占着数据库连接，也能把内容真正删掉。
+            setClearProgress(done / total, '正在清理聊天与图片缓存…');
+            try { await localforage.clear(); } catch (e) {}
+            await tick('正在清理聊天缓存…', true);
+        }
+        for (let i = 0; i < dbs.length; i++) {
+            const name = dbs[i].name;
+            setClearProgress(done / total, '正在清理 ' + name + '…');
+            await deleteDb(name);
+            await tick('正在清理数据库…', true);
+        }
+
+        setClearProgress(1, '清理完成');
+        await nextPaint(160);
+    } finally {
+        finishGlobalClearAndReload();
+    }
 }
 
 // ========== 初始化 ==========

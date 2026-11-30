@@ -433,6 +433,87 @@ body {
     padding: 24px 0;
 }
 
+/* ===== 全局清空进度 ===== */
+.clear-progress-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.46);
+    z-index: 400;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.2s ease;
+}
+
+.clear-progress-overlay.active { opacity: 1; visibility: visible; }
+
+.clear-progress-card {
+    width: 280px;
+    padding: 22px 20px 18px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.97);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+    transform: scale(1.05);
+    transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.clear-progress-overlay.active .clear-progress-card { transform: scale(1); }
+
+.clear-progress-title {
+    font-size: 17px;
+    font-weight: 600;
+    text-align: center;
+    color: var(--text);
+}
+
+.clear-progress-stage {
+    margin-top: 8px;
+    min-height: 18px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+}
+
+.clear-progress-track {
+    margin-top: 16px;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--fill);
+}
+
+.clear-progress-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 4px;
+    background: linear-gradient(90deg, #5ac8fa, #007aff);
+    transition: width 0.18s ease;
+}
+
+.clear-progress-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 9px;
+}
+
+.clear-progress-note {
+    font-size: 11px;
+    color: var(--text-3);
+}
+
+.clear-progress-percent {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--blue);
+    font-variant-numeric: tabular-nums;
+}
+
 /* ===== iOS Alert ===== */
 .alert-overlay {
     position: fixed;

@@ -374,6 +374,58 @@ let groupMemberList = [];
 let groupMemberMap = {};
 let groupCharData = {};
 let offlineCharRecord = null;   // 线下单聊：当前角色的数据库记录（用于判断外国人/母语）
+// 酒馆角色卡内嵌正则：只在线下单人时启用，群聊 / 多人 / 线上都不参与。
+let activeCharRegexScripts = [];
+let activeCharRegexEnabled = true;
+let offlineCharMode = 'nano';
+
+function refreshOfflineCharMode() {
+    const rec = offlineCharRecord || charRecordCache || null;
+    let mode = rec && rec.charMode;
+    if (!mode && rec && rec.tavernCard) mode = 'tavern';
+    offlineCharMode = mode === 'tavern' ? 'tavern' : 'nano';
+}
+
+function isTavernMode() {
+    return !offlineIsGroup && !(typeof offlineInvitedChars !== 'undefined' && offlineInvitedChars && offlineInvitedChars.length) && offlineCharMode === 'tavern';
+}
+
+function refreshActiveCharRegex() {
+    refreshOfflineCharMode();
+    activeCharRegexScripts = [];
+    activeCharRegexEnabled = true;
+    if (offlineIsGroup || (typeof offlineInvitedChars !== 'undefined' && offlineInvitedChars && offlineInvitedChars.length)) return;
+    var rec = offlineCharRecord || charRecordCache || null;
+    if (!rec) return;
+    activeCharRegexEnabled = rec.regexEnabled !== false;
+    activeCharRegexScripts = Array.isArray(rec.regexScripts)
+        ? rec.regexScripts.filter(function (s) { return s && s.enabled !== false; })
+        : [];
+}
+
+function applyActiveCharRegex(text, placement) {
+    try {
+        if (offlineIsGroup || (typeof offlineInvitedChars !== 'undefined' && offlineInvitedChars && offlineInvitedChars.length)) return text;
+        if (!activeCharRegexEnabled) return text;
+        if (!activeCharRegexScripts.length) return text;
+        if (!window.NanoTavernRegex || !NanoTavernRegex.apply) return text;
+        return NanoTavernRegex.apply(text, activeCharRegexScripts, placement, {
+            charName: settings.charName || '',
+            userName: settings.userName || ''
+        });
+    } catch (e) { return text; }
+}
+
+function charRegexPromptBlock() {
+    try {
+        if (offlineIsGroup || (typeof offlineInvitedChars !== 'undefined' && offlineInvitedChars && offlineInvitedChars.length)) return '';
+        if (!activeCharRegexEnabled || !activeCharRegexScripts.length) return '';
+        if (!window.NanoTavernRegex || !NanoTavernRegex.placeholderPrompt) return '';
+        var list = NanoTavernRegex.placeholderPrompt(activeCharRegexScripts) || [];
+        if (!list.length) return '';
+        return '【角色卡正则 · 输出占位符】本轮必须原样保留下面的占位符（不要替换成实际内容，不要放进 thinking / heart / 代码块），系统会用它渲染状态栏：\n' + list.join('\n');
+    } catch (e) { return ''; }
+}
 let settings = { userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', wordCount: '', person: 'auto', predictUser: 'forbid', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false, statusBars: [] };
 let selectMode = false;
 let deleteTarget = null;
@@ -583,6 +635,7 @@ function appendOpeningToStory(content) {
   const text = String(content || '').trim();
   if (!text) return;
   const scene = isStoryScene(offlineScene) ? offlineScene : 'story';
+  const f = buildCharMessageFields(text, {});
   messages.push({
     id: Date.now() + '-' + Math.random().toString(36).slice(2, 6),
     chatId: offlineChatId || '',
@@ -590,13 +643,15 @@ function appendOpeningToStory(content) {
     role: 'assistant',
     name: settings.charName,
     avatar: settings.charAvatar,
-    content: text,
-    heart: '',
-    thinking: '',
-    plots: [],
+    content: f.content,
+    heart: f.heart,
+    thinking: f.thinking,
+    plots: f.plots,
+    bars: f.bars,
+    body: f.body,
     isOpening: true,
     showHeart: false,
-    showThinking: false,
+    showThinking: !!f.thinking,
     selected: false
   });
   saveMessages(messages);
@@ -629,14 +684,18 @@ function switchStoryOpening(text) {
     getMessages().then(function (ms) { messages = ms || []; switchStoryOpening(text); });
     return;
   }
+  const f = buildCharMessageFields(content, {});
   let idx = -1;
   for (let i = 0; i < messages.length; i++) { if (messages[i] && messages[i].isOpening) { idx = i; break; } }
   if (idx >= 0) {
-    messages[idx].content = content;
+    messages[idx].content = f.content;
     messages[idx].isOpening = true;
-    messages[idx].heart = '';
-    messages[idx].thinking = '';
-    messages[idx].plots = [];
+    messages[idx].heart = f.heart;
+    messages[idx].thinking = f.thinking;
+    messages[idx].plots = f.plots;
+    messages[idx].bars = f.bars;
+    messages[idx].body = f.body;
+    messages[idx].showThinking = !!f.thinking;
   } else {
     messages.unshift({
       id: Date.now() + '-' + Math.random().toString(36).slice(2, 6),
@@ -645,13 +704,15 @@ function switchStoryOpening(text) {
       role: 'assistant',
       name: settings.charName,
       avatar: settings.charAvatar,
-      content: content,
-      heart: '',
-      thinking: '',
-      plots: [],
+      content: f.content,
+      heart: f.heart,
+      thinking: f.thinking,
+      plots: f.plots,
+      bars: f.bars,
+      body: f.body,
       isOpening: true,
       showHeart: false,
-      showThinking: false,
+      showThinking: !!f.thinking,
       selected: false
     });
   }
@@ -758,7 +819,7 @@ function offNormalizeWorldbook(f) {
     list = [{ title: f.name || '', keywords: '', keywordEnabled: false, permanent: true, content: content, position: (f.position === 'front' ? 'before_char' : (f.position === 'back' ? 'after_chat' : 'after_char')) }];
   }
   if (!list.length) return null;
-  return { id: f.id, name: f.name || '未命名', group: f.group || '', scope: (f.scope === 'offline' ? 'global' : (f.scope || 'global')), boundCharacters: Array.isArray(f.boundCharacters) ? f.boundCharacters : [], entries: list };
+  return { id: f.id, name: f.name || '未命名', group: f.group || '', scope: (f.scope === 'offline' ? 'global' : (f.scope || 'global')), boundCharacters: Array.isArray(f.boundCharacters) ? f.boundCharacters : [], enabled: f.enabled !== false, entries: list };
 }
 function offLoadWorldbooks() {
   return new Promise(function (resolve) {
@@ -850,6 +911,7 @@ function offGetWorldbookText(extraIds) {
   const front = [], middle = [], back = [];
   offWorldbooks.forEach(function (w) {
     if (!w) return;
+    if (w.enabled === false) return;   // 整个世界书被「暂不启用」：不发现、不注入
     const scope = w.scope || 'global';
     if (scope === 'online') return;   // 线上专用，线下不读
     if (scope === 'local') {
@@ -2168,6 +2230,76 @@ function ensureBarDataStatus(html, name) {
   } catch (e) { return String(html == null ? '' : html); }
 }
 // 自定义状态栏（模板 @status-bars 或「线下设置 → 状态栏」里配置；AI 每轮输出 [bar:名称]…[/bar] 跟随正文更新）
+function decodeTavernB64(b64) {
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch (e) {
+    try { return decodeURIComponent(escape(atob(b64))); } catch (e2) { return ''; }
+  }
+}
+
+let __tavernFrameSeq = 0;
+function prepareTavernFrameDoc(raw) {
+  try {
+    const doc = new DOMParser().parseFromString(String(raw == null ? '' : raw), 'text/html');
+    doc.querySelectorAll('script,iframe,object,embed,meta[http-equiv="refresh" i]').forEach(function (n) {
+      try { n.remove(); } catch (e) {}
+    });
+    doc.querySelectorAll('*').forEach(function (el) {
+      Array.prototype.slice.call(el.attributes || []).forEach(function (a) {
+        const n = String(a.name || '').toLowerCase();
+        const v = String(a.value || '');
+        if (n.indexOf('on') === 0 || /^\s*javascript:/i.test(v)) {
+          try { el.removeAttribute(a.name); } catch (e) {}
+        }
+      });
+    });
+    const head = doc.head ? doc.head.innerHTML : '';
+    const body = doc.body ? doc.body.innerHTML : doc.documentElement.innerHTML;
+    const id = 'nano-tavern-frame-' + (++__tavernFrameSeq) + '-' + Date.now();
+    const measure = '<script>(function(){function h(){try{var b=document.body,e=document.documentElement,m=Math.max(b.scrollHeight,b.offsetHeight,e.scrollHeight,e.offsetHeight);for(var i=0;i<b.children.length;i++){try{var r=b.children[i].getBoundingClientRect();m=Math.max(m,r.bottom+(window.scrollY||0))}catch(x){}}return Math.ceil(m)}catch(x){return 0}}function s(){try{parent.postMessage({type:"nano-tavern-frame-height",id:"' + id + '",height:h()},"*")}catch(e){}}s();window.addEventListener("load",s);setTimeout(s,120);setTimeout(s,600);setTimeout(s,1500);if(window.ResizeObserver){try{new ResizeObserver(s).observe(document.body)}catch(e){}}})();<\/script>';
+    const html = '<!doctype html><html><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<style>html,body{margin:0;padding:0;background:transparent;}html{overflow:auto;}body{min-height:1px;}</style>' +
+      head + '</head><body>' + body + measure + '</body></html>';
+    return { id: id, doc: html };
+  } catch (e) { return null; }
+}
+
+function renderTavernFrameBars(content) {
+  const re = /\[\[\s*nano-tavern-raw\s*:\s*([A-Za-z0-9+/=]+)\s*\]\]/g;
+  let out = '';
+  let m;
+  while ((m = re.exec(String(content == null ? '' : content)))) {
+    const raw = decodeTavernB64(m[1]);
+    if (!raw) continue;
+    const frame = prepareTavernFrameDoc(raw);
+    if (!frame) continue;
+    out += '<div class="tavern-frame-wrap"><iframe id="' + frame.id + '" sandbox="allow-scripts" srcdoc="' +
+      escapeHTML(frame.doc) + '" scrolling="auto"></iframe></div>';
+  }
+  return out;
+}
+
+function bindTavernFrameHeight() {
+  if (window.__nanoTavernFrameHeightBound) return;
+  window.__nanoTavernFrameHeightBound = true;
+  window.addEventListener('message', function (e) {
+    const d = e && e.data;
+    if (!d || d.type !== 'nano-tavern-frame-height' || !d.id) return;
+    const f = document.getElementById(d.id);
+    if (!f || String(f.tagName || '').toUpperCase() !== 'IFRAME') return;
+    const h = Number(d.height) || 0;
+    if (h <= 0) return;
+    const max = Math.max(180, Math.round(window.innerHeight * 0.8));
+    f.style.height = Math.min(Math.max(h, 40), max) + 'px';
+  });
+}
+bindTavernFrameHeight();
+
 function renderCustomBars(m, pos) {
   pos = pos || 'after';
   const bars = Array.isArray(m && m.bars) ? m.bars : [];
@@ -2179,7 +2311,18 @@ function renderCustomBars(m, pos) {
     const barPos = (found && found.pos) ? found.pos : 'after';
     if (barPos !== pos) return '';
     const name = b.name;
-    const content = String(b.content == null ? '' : b.content);
+    if (/\[\[\s*nano-tavern-raw\s*:/.test(String(b.content == null ? '' : b.content))) {
+      return renderTavernFrameBars(b.content);
+    }
+    let content = String(b.content == null ? '' : b.content);
+    // 收集这条状态栏的自定义样式：内容 / 模板里内嵌的 <style> + 单独的「CSS」字段，统一做作用域
+    const styleBlocks = [];
+    if (looksLikeMarkup(content)) {
+      content = content.replace(/<style[^>]*>([\s\S]*?)<\/style>/gi, function (mm, css) {
+        styleBlocks.push(css);
+        return '';
+      });
+    }
     // 内容里带 HTML 标签时按 HTML 渲染（先清洗），否则按纯文本转义。
     // 这样「用 HTML 做的状态栏」会渲染成美化后的格式，而不是把 <div> 当代码显示在正文里。
     const contentIsHtml = looksLikeMarkup(content);
@@ -2187,8 +2330,6 @@ function renderCustomBars(m, pos) {
     const contentInline = contentIsHtml ? sanitizeBarHtml(content) : escapeHTML(content);
     // 用于「默认外壳」的内容：交给 NanoStatusBar 决定是否转义（纯文本只转义一次，避免二次转义）
     const contentBody = contentIsHtml ? sanitizeBarHtml(content) : content;
-    // 收集这条状态栏的自定义样式：HTML 里内嵌的 <style> + 单独的「CSS」字段，统一做作用域
-    const styleBlocks = [];
     let raw = '';
     if (found && found.html && String(found.html).trim()) {
       raw = String(found.html);
@@ -2221,6 +2362,9 @@ function renderCustomBars(m, pos) {
         const bodyHtml = needsContent ? (rendered + contentInline) : rendered;
         wrapped = statusBarHTML({ name: name, title: name, bodyHtml: true, body: bodyHtml, defaultCollapsed: found.collapsed === true });
       }
+    } else if (contentIsHtml && hasNanoStatusRoot(contentInline)) {
+      // 酒馆正则直接输出完整 .nano-status 结构：保留它自己的结构，不再套一层默认外壳。
+      wrapped = ensureBarDataStatus(contentInline, name);
     } else {
       wrapped = statusBarHTML({
         name: name,
@@ -2375,6 +2519,65 @@ function scrubForbiddenAddress(text, userName, mode) {
   return scrubInner(s);
 }
 
+function autoWrapHtmlStatusBar(text) {
+  const s = String(text == null ? '' : text);
+  if (!s || /\[\s*bar\s*[:：]/i.test(s)) return s;
+  if (!/<\s*(?:div|section|article|table|ul|ol|details|style|header|footer|aside|p)\b/i.test(s) &&
+      !/<[a-z][^>]*(?:class|style)\s*=/i.test(s)) return s;
+  try {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = s;
+    const blocks = Array.prototype.slice.call(tmp.children).filter(function (el) {
+      const outer = el.outerHTML || '';
+      if (outer.length <= 20) return false;
+      if (/^(DIV|SECTION|ARTICLE|TABLE|UL|OL|DETAILS|STYLE|HEADER|FOOTER|ASIDE)$/.test(el.tagName)) return true;
+      return outer.length > 60 && !!(el.getAttribute('class') || el.getAttribute('style'));
+    });
+    if (!blocks.length) return s;
+    let html = '';
+    blocks.forEach(function (el) { html += el.outerHTML; el.remove(); });
+    if (!html) return s;
+    const rest = tmp.textContent.replace(/[ \t]+\n/g, '\n').trim();
+    const marker = (window.NanoTavernRegex && NanoTavernRegex.rawBarMarker)
+      ? NanoTavernRegex.rawBarMarker(html)
+      : '';
+    if (!marker) return s;
+    return (rest ? rest + '\n\n' : '') + '[bar:状态栏]\n' + marker + '\n[/bar]\n';
+  } catch (e) { return s; }
+}
+
+// AI 输出统一入口：先跑角色卡正则（含状态栏美化），再拆字段。开场白也必须走这里。
+function buildCharMessageFields(content, extra) {
+  extra = extra || {};
+  let cleanContent = String(content == null ? '' : content);
+  try {
+    if (activeCharRegexEnabled && activeCharRegexScripts.length && window.NanoTavernRegex && NanoTavernRegex.ensurePlaceholders) {
+      cleanContent = NanoTavernRegex.ensurePlaceholders(cleanContent, activeCharRegexScripts);
+    }
+  } catch (e) {}
+  cleanContent = applyActiveCharRegex(cleanContent, 'AI_OUTPUT');
+  cleanContent = autoWrapHtmlStatusBar(cleanContent);
+  if (isTavernMode()) {
+    const bars = [];
+    const barRe = /\[bar:([^\]\n]+)\]\s*(\[\[\s*nano-tavern-raw\s*:[A-Za-z0-9+/=]+\s*\]\])\s*\[\/bar\]/gi;
+    const text = cleanContent.replace(barRe, function (m, name, marker) {
+      bars.push({ name: name, content: marker });
+      return '';
+    });
+    return { content: text.trim(), heart: '', thinking: '', plots: [], bars: bars, body: [] };
+  }
+  const meta = extractMeta(cleanContent);
+  cleanContent = scrubForbiddenAddress(scrubForbiddenAddress(meta.text, settings.userName, 'dialogue'), settings.userName, 'body');
+  return {
+    content: cleanContent,
+    heart: extra.heart ? extra.heart : scrubForbiddenAddress(meta.heart, settings.userName, 'all'),
+    thinking: extra.thinking ? extra.thinking : scrubForbiddenAddress(meta.thinking, settings.userName, 'all'),
+    plots: (meta.plots || []).map(function (p) { return scrubForbiddenAddress(p, settings.userName, 'all'); }),
+    bars: meta.bars || [],
+    body: meta.body || []
+  };
+}
+
 function addMessage(role, content, extra = {}) {
   const name = extra.name || (role === 'user' ? settings.userName : settings.charName);
   const avatar = extra.avatar || (role === 'user' ? settings.userAvatar : settings.charAvatar);
@@ -2384,14 +2587,15 @@ function addMessage(role, content, extra = {}) {
   let plots = [];
   let bars = [];
   let body = [];
+  // 酒馆角色卡正则：只在线下单人时执行；AI 输出 / 用户输入分开走 placement。
   if (role === 'assistant' || role === 'char') {
-    const meta = extractMeta(cleanContent);
-    cleanContent = scrubForbiddenAddress(scrubForbiddenAddress(meta.text, settings.userName, 'dialogue'), settings.userName, 'body');
-    if (!heart) heart = scrubForbiddenAddress(meta.heart, settings.userName, 'all');
-    if (!thinking) thinking = scrubForbiddenAddress(meta.thinking, settings.userName, 'all');
-    plots = (meta.plots || []).map(function (p) { return scrubForbiddenAddress(p, settings.userName, 'all'); });
-    bars = meta.bars || [];
-    body = meta.body || [];
+    const f = buildCharMessageFields(cleanContent, extra);
+    cleanContent = f.content;
+    heart = f.heart;
+    thinking = f.thinking;
+    plots = f.plots;
+    bars = f.bars;
+    body = f.body;
   }
   messages.push({
     id: Date.now() + '-' + Math.random().toString(36).slice(2, 6),
@@ -2454,7 +2658,13 @@ async function requestReply(opts) {
   try {
     try { localStorage.setItem(PENDING_KEY, String(Date.now())); } catch (e) {}
     sendBtn.style.opacity = '.55';
-    const history = messages.map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content, name: m.name, ts: Number(m.ts) || Number(String(m.id || '').split('-')[0]) || 0 }));
+    const history = messages.map(m => ({
+      role: m.role === 'user' ? 'user' : 'assistant',
+      // 酒馆 USER_INPUT 正则只改发送给模型的文本，不改聊天记录里显示的原话。
+      content: m.role === 'user' ? applyActiveCharRegex(m.content, 'USER_INPUT') : m.content,
+      name: m.name,
+      ts: Number(m.ts) || Number(String(m.id || '').split('-')[0]) || 0
+    }));
     // 续写：不新增存档消息，只在本次请求末尾临时加一条「继续」，让模型接着上一张卡片往下写
     if (continueMode) history.push({ role: 'user', content: '（继续）' });
     let result;
@@ -2558,7 +2768,43 @@ function buildOfflineForeignInstruction() {
     + '翻译要有温度、贴合 {{char}} 的性格与当下情绪，口语化、自然，不要官腔、不要生硬直译（撒娇就翻得娇、冷淡就翻得淡、调侃就翻得俏皮、认真就翻得恳切）。\n'
     + '旁白、动作、环境与心理描写仍用中文书写；只有 {{char}} 的台词写成「母语（中文翻译）」这种形式。';
 }
+function buildTavernSystemPrompt(wb, charSetting) {
+  const rec = offlineCharRecord || {};
+  const t = rec.tavernCard || {};
+  const name = settings.charName || t.name || '角色';
+  const user = settings.userName || '用户';
+  const description = String(t.description || charSetting || '').trim();
+  const personality = String(t.personality || '').trim();
+  const scenario = String(t.scenario || '').trim();
+  const mesExample = String(t.mes_example || '').trim();
+  const system = String(t.system_prompt || '').trim();
+  const post = String(t.post_history_instructions || '').trim();
+  const persona = String(settings.userPersona || '').trim();
+  const wbText = [wb && wb.front, wb && wb.middle, wb && wb.back].filter(Boolean).join('\n').trim();
+  const parts = [];
+  parts.push(system || ('Write ' + name + "'s next reply in a fictional chat between " + name + ' and ' + user +
+    '. Write 1 reply only in internet RP style, italicize actions, and avoid quotation marks. Use markdown. ' +
+    'Be proactive, creative, and drive the plot and conversation forward. Write at least 1 paragraph, up to 4. ' +
+    'Always stay in character and avoid repetition.'));
+  if (description) parts.push('[Character: ' + name + ']\n' + description);
+  if (personality) parts.push('[Personality: ' + name + ']\n' + personality);
+  if (scenario) parts.push('[Scenario]\n' + scenario);
+  if (mesExample) parts.push('[Example messages]\n' + mesExample);
+  if (wbText) parts.push('[World info]\n' + wbText);
+  if (persona) parts.push('[User persona: ' + user + ']\n' + persona);
+  if (post) parts.push(post);
+  const macros = {
+    char: name, user: user, description: description, personality: personality,
+    scenario: scenario, persona: persona, mesexamples: mesExample, mes_example: mesExample
+  };
+  return parts.join('\n\n').replace(/\{\{\s*(char|user|description|personality|scenario|persona|mes_?examples?)\s*\}\}/gi, function (m, k) {
+    const key = String(k || '').toLowerCase();
+    return macros[key] != null ? macros[key] : m;
+  });
+}
+
 async function callMainAPI(history, opts) {
+  const __tavernMode = isTavernMode();
   const rules = await loadRulesFromDB();
   const personMap = { auto: '由模型根据上下文自然决定', first: '第一人称', second: '第二人称', third: '第三人称' };
 
@@ -2682,6 +2928,7 @@ ${offlineStyleLibrary()}
     builtinPrompt,
     statusBarsPromptBlock(),
     bodyStatusPromptBlock(),
+    charRegexPromptBlock(),
     buildOfflineForeignInstruction(),
     styleInstruction,
     cotInstruction,
@@ -2730,12 +2977,14 @@ ${offlineStyleLibrary()}
     // 其余历史保持原样（正常对话首条是 user，这段逻辑不产生任何改动）。
     let leadingOpening = '';
     let firstUserIdx = 0;
-    while (firstUserIdx < history.length && history[firstUserIdx].role !== 'user') {
-      const c = String(history[firstUserIdx].content || '').trim();
-      if (c) leadingOpening += (leadingOpening ? '\n\n' : '') + c;
-      firstUserIdx++;
+    if (!__tavernMode) {
+      while (firstUserIdx < history.length && history[firstUserIdx].role !== 'user') {
+        const c = String(history[firstUserIdx].content || '').trim();
+        if (c) leadingOpening += (leadingOpening ? '\n\n' : '') + c;
+        firstUserIdx++;
+      }
+      if (firstUserIdx > 0) history = history.slice(firstUserIdx);
     }
-    if (firstUserIdx > 0) history = history.slice(firstUserIdx);
 
     const userMessages = history.filter(m => m.role === 'user').map(m => m.content);
     const lastUserMsg = userMessages[userMessages.length - 1] || '';
@@ -2876,6 +3125,7 @@ ${offlineStyleLibrary()}
         + '\n【差异要求】必须用可观察的文字质感把这种文风写出来：句子长短、分段方式、叙述距离、用词、对白与描写的比例、节奏、意象密度。不能只换文风名，正文还是上一套腔调；同一段剧情换一种文风，读起来必须明显不同。'
         + '\n本轮只能使用这一种文风；不要混用其它文风、不要套用群像小说模板或默认写作习惯。正文、对白、心理、动作描写都必须体现这种文风。';
     }
+    if (__tavernMode) finalSystemPrompt = buildTavernSystemPrompt(wb, String((offlineCharRecord && (offlineCharRecord.setting || offlineCharRecord.desc || offlineCharRecord.persona)) || ''));
     const promptStr = finalSystemPrompt + '\n\n' + chatText;
 
     // 线下长文按「目标字数」估算输出 token：中文约 1.8 token/字，再加思维链/心声/剧情选项的余量。
@@ -3800,12 +4050,14 @@ async function init() {
       const chars = await loadCharsFromDB();
       offlineCharRecord = chars.find(c => c && (String(c.id) === String(offlineChatId) || c.name === settings.charName)) || null;
     } catch (e) { offlineCharRecord = null; }
+    refreshActiveCharRegex();
   }
   const dbSettings = await loadSettingsFromDB();
   settings = { ...dbSettings, userName: settings.userName || dbSettings.userName, charName: settings.charName || dbSettings.charName, userAvatar: settings.userAvatar || dbSettings.userAvatar, charAvatar: settings.charAvatar || dbSettings.charAvatar };
   try { applyBackgroundImage(settings.bgImage); } catch (e) {}
   try { await loadCharGreetings(); } catch (e) { charGreetings = []; }
   try { await offLoadWorldbooks(); } catch (e) { offWorldbooks = []; }
+  refreshActiveCharRegex();
 
   let stored = await getMessages();
   if ((!stored || !stored.length) && offlineScene === 'story') {
@@ -3921,6 +4173,14 @@ async function reloadSettings() {
     }
     runOfflineJs(settings.customCSS || '');
     try { applyBackgroundImage(settings.bgImage); } catch (e) {}
+    try { await offLoadWorldbooks(); } catch (e) {}
+    if (!offlineIsGroup && offlineChatId) {
+      try {
+        const chars = await loadCharsFromDB();
+        offlineCharRecord = chars.find(c => c && (String(c.id) === String(offlineChatId) || c.name === settings.charName)) || offlineCharRecord;
+      } catch (e) {}
+      refreshActiveCharRegex();
+    }
     render();
     try { omUpdateAvatar(); } catch (e) {}
     try { applySceneLabels(); } catch (e) {}

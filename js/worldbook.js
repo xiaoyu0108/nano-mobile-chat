@@ -442,6 +442,7 @@
     var editPage = document.getElementById('editPage');
     var editTitle = document.getElementById('editTitle');
     var wbTitle = document.getElementById('wbTitle');
+    var fileEnabledToggle = document.getElementById('fileEnabledToggle');
     var wbGroup = document.getElementById('wbGroup');
     var fileScopeRadios = document.getElementById('fileScopeRadios');
     var fileScopeHint = document.getElementById('fileScopeHint');
@@ -679,6 +680,7 @@
         if (!target || !Array.isArray(target.files)) return;
         target.files.forEach(function(f) {
             if (!Array.isArray(f.entries)) f.entries = [];
+            if (f.enabled === undefined) f.enabled = true;   // 世界书级总开关：关闭后暂不发现/不调用
             if (f.scope === 'offline') f.scope = 'global';   // 旧的「线下」已取消，回退为全局
             if (f.scope === undefined) {
                 var hasLocal = f.entries.some(function(e) { return (e.scope || 'global') === 'local'; });
@@ -1119,7 +1121,7 @@
 
         displayFiles.forEach(function(f) {
             var ext = f.ext || getFileExt(f.name);
-            items.push({ type: 'file', id: f.id, name: f.name, size: f.size || '0KB', ext: ext });
+            items.push({ type: 'file', id: f.id, name: f.name, size: f.size || '0KB', ext: ext, enabled: f.enabled !== false });
         });
 
         items.sort(function(a, b) {
@@ -1155,14 +1157,15 @@
                 var sel2 = selected.has(item.id) ? ' selected' : '';
                 var extLabel = getExtLabel(item.ext);
                 var extClass = item.ext === 'json' ? 'json' : (item.ext === 'docx' || item.ext === 'doc') ? 'docx' : 'txt';
-                html += '<div class="file-item' + (multiMode ? ' multi' : '') + sel2 + '" data-id="' + item.id + '" data-type="file">' +
+                html += '<div class="file-item' + (multiMode ? ' multi' : '') + sel2 + (item.enabled === false ? ' wb-off' : '') + '" data-id="' + item.id + '" data-type="file">' +
                     '<div class="check"></div>' +
                     '<div class="file-icon">' +
                     '<div class="lines"><span></span><span></span><span></span></div>' +
                     '<span class="ext-label ' + extClass + '">' + extLabel + '</span>' +
                     '</div>' +
                     '<div class="file-name">' + item.name + '</div>' +
-                    '<div class="file-size">' + item.size + '</div>' +
+                    '<div class="file-size">' + item.size + (item.enabled === false ? ' · 已停用' : '') + '</div>' +
+                    (multiMode ? '' : '<button class="file-toggle' + (item.enabled !== false ? ' active' : '') + '" data-wb-toggle="' + item.id + '" type="button" aria-label="启用/停用世界书"><span class="thumb"></span></button>') +
                     '</div>';
             }
         });
@@ -1225,6 +1228,18 @@
         // 文件点击
         grid.querySelectorAll('.file-item').forEach(function(el) {
             var id = el.dataset.id;
+            var wbToggle = el.querySelector('.file-toggle');
+            if (wbToggle) {
+                wbToggle.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    if (multiMode) return;
+                    var f = data.files.find(function(x) { return x && x.id === id; });
+                    if (!f) return;
+                    f.enabled = f.enabled === false;   // 默认启用；点一下切换
+                    saveData(data);
+                    render();
+                });
+            }
             el.addEventListener('click', function() {
                 if (multiMode) {
                     toggleSelect(id);
@@ -1419,6 +1434,7 @@
             wbGroup.value = file.group || '';
             file.scope = file.scope || 'global';
             if (!Array.isArray(file.boundCharacters)) file.boundCharacters = [];
+            if (fileEnabledToggle) fileEnabledToggle.checked = file.enabled !== false;
         } else {
             var newFile = {
                 id: 'f_' + Date.now(),
@@ -1437,6 +1453,7 @@
             editTitle.textContent = '新建世界书';
             wbTitle.value = '';
             wbGroup.value = '';
+            if (fileEnabledToggle) fileEnabledToggle.checked = true;
         }
         populateGroupSelect();
         setFileScopeRadios((data.files.find(function(f) { return f.id === currentFileId; }) || {}).scope || 'global');
@@ -1455,6 +1472,7 @@
             file.entries = entries;
             file.scope = file.scope || 'global';
             if (!Array.isArray(file.boundCharacters)) file.boundCharacters = [];
+            if (fileEnabledToggle) file.enabled = !!fileEnabledToggle.checked;
             saveData(data);
             // 同步整本绑定到角色快照
             if (file.scope === 'local') {
@@ -1825,6 +1843,7 @@
             file.entries = entries;
             file.scope = file.scope || 'global';
             if (!Array.isArray(file.boundCharacters)) file.boundCharacters = [];
+            if (fileEnabledToggle) file.enabled = !!fileEnabledToggle.checked;
             saveData(data);
             // 整本绑定 → 同步角色快照
             if (file.scope === 'local') {

@@ -252,6 +252,7 @@
             group: f.group || '',
             scope: scope,
             boundCharacters: boundCharacters,
+            enabled: f.enabled !== false,
             entries: list
         };
     }
@@ -402,6 +403,7 @@
         }
         function wbEligible(w) {
             if (!w) return false;
+            if (w.enabled === false) return false;   // 世界书级总开关：关闭后不发现、不注入
             const scope = w.scope || 'global';
             const boundList = Array.isArray(w.boundCharacters) ? w.boundCharacters : [];
             if (scope === 'local') return wbBoundHit(w);                       // 单人：必须命中绑定角色
@@ -1795,11 +1797,20 @@
         const cotSaved = getChatSetting('cotEnabled', null);
         const cotOn = (cotSaved === null || cotSaved === undefined) ? !!cotPrompt : !!cotSaved;
         if (cotOn) {
-            prompt += '\n【思维链 · 已开启（每一轮都必须做）】\n';
+            prompt += '\n【思维链 · 已开启（每一轮都必须做，哪怕只回一句话）】\n';
             prompt += '你本轮回复的**第一个字符必须是 [think]**，先完成思考，再用 [/think] 收尾，思考必须独占在正文之前。\n';
             prompt += '格式固定为 [think]...[/think]，只允许出现这一组；不要用 <think>、【思考】、（）或其它写法。\n';
             if (cotPrompt) {
-                prompt += '严格按下面的思维链预设进行推理：\n' + cotPrompt + '\n';
+                const __builtinCotText = (window.NanoBuiltinCot && window.NanoBuiltinCot.content) || '';
+                const __builtinCotName = (window.NanoBuiltinCot && window.NanoBuiltinCot.name) || '';
+                const __cotSavedName = String(getChatSetting('cotPresetName', '') || '').trim();
+                const __isBuiltinCot = (!!__builtinCotText &&
+                    String(cotPrompt).trim() === String(__builtinCotText).trim()) ||
+                    (!!__builtinCotName && __cotSavedName === __builtinCotName) ||
+                    /你是本轮的自检员/.test(String(cotPrompt));
+                if (!__isBuiltinCot) {
+                    prompt += '严格按下面的思维链预设进行推理：\n' + cotPrompt + '\n';
+                }
             }
             // 不管有没有自定义预设，thinking 都必须是一份逐项自检清单，而不是心声。
             prompt += 'thinking 必须按 1~7 的顺序逐条写「检查结论 + 决定」，每条一行、用编号开头：\n';
@@ -1810,9 +1821,13 @@
             prompt += '5. 剧情判断：上一轮发生了什么、对方此刻的情绪/意图、本轮最自然的一步是什么；不要重开话题或重复上一轮。\n';
             prompt += '6. 禁词 / 红线检索：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、三连排比、替对方说话/写心理、重复前文；发现就改。\n';
             prompt += '7. 本轮计划与自检：要发的具体气泡、语气、动作/卡片和情绪落点；最后确认 1~6 都检查过，thinking 只写结论不写心声，格式完整。\n';
-            prompt += 'thinking 只写分析、判断、计划和下一步，不要写成心声、情绪独白或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想…」这类句子。thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
+            prompt += '必须严格套用下面的骨架，只把冒号后的内容换成你本轮的检查结论：\n';
+            prompt += '[think]\n1. 全局检查：…\n2. 文风：…\n3. 世界书：…\n4. OOC：…\n5. 剧情：…\n6. 禁词/红线：…\n7. 本轮计划：…\n[/think]\n';
+            prompt += '如果某一项没有可检查的内容，就写「无 / 未触发」，但 1~7 的编号一个都不能少、不能合并。\n';
+            prompt += 'thinking 只写分析、判断、计划和下一步，绝对不要写成心声、情绪独白、身体感受或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想… / 看着他…」这类句子。\n';
+            prompt += 'thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
             prompt += '[/think] 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
-            prompt += '顺序只能是「先 [think]…[/think]，后正文」：绝对禁止把 [think] 或思考内容放到正文后面 / 结尾，也绝对禁止重复输出 [think]。\n';
+            prompt += '顺序只能是「先 [think]…[/think]，后正文」：绝对禁止把 [think] 或思考内容放到正文后面 / 结尾，也绝对禁止重复输出 [think]；缺少 [think] 视为本轮不合格。\n';
         } else {
             // 思维链关闭：明确禁止任何思考标记，避免模型把 [think] 当作口头禅漏进正文
             prompt += '\n【禁止思考链】本轮不要输出任何思维链 / 思考标签：严禁出现 [think]、[/think]、<think>、<thinking>、[thinking]、[思考]、[思维链]、[thought]、[reasoning]、[analysis]、[cot] 等任何形式的思考标记或思考内容，请直接输出正文。\n';
@@ -1975,6 +1990,9 @@
         } catch (e) {}
 
         prompt += '\n\n【输出前最终自检 · 最高优先级】把下面几项过一遍再输出：①语气像普通人，没有命令、油腻称呼（女人/姑娘/女孩/丫头/低吼/揉碎/下巴抵在头顶/乖/听话）；②没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；③没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；④没有“这就够了/我接住你/你不一样”这类套话；⑤没有替用户做决定。' + (__vFreq !== 'off' ? ' 语音必须用 [voice:秒数|内容] 标签，严禁写成“对方发了一条语音（时长x秒），内容是：…”这种描述句。' : ' 本轮语音气泡已关闭，不要输出 [voice:…]。') + ' 发现任何一条就删掉重写。';
+        if (cotOn) {
+            prompt += '\n【思维链格式铁律 · 最优先】本轮输出的第一个字符必须是 [think]，按 1~7 编号逐条写检查结论，全部写完后再输出 [/think]，然后才是正文。thinking 只写检查、判断、决定和计划，绝不能写成心声、情绪独白、身体感受或剧情；缺 [think] 或写成心声都算本轮不合格。';
+        }
         return prompt;
     }
 
@@ -8160,6 +8178,8 @@
             body = body.replace(new RegExp('\\[\\s*(?:' + THINK_W + ')\\s*\\]([\\s\\S]*?)\\[\\s*\\/\\s*(?:' + THINK_W + ')\\s*\\]', 'gi'), function (m, inner) { if (!think && inner && String(inner).trim()) think = String(inner).trim(); return ' '; });
             body = body.replace(new RegExp('\\[\\s*(?:' + THINK_W + ')\\s*\\]([\\s\\S]*)$', 'i'), function (m, inner) { if (!think && inner && String(inner).trim()) think = String(inner).trim(); return ' '; });
             body = body.replace(new RegExp('\\[\\s*\\/?\\s*(?:' + THINK_W + ')\\s*\\]', 'gi'), ' ');
+            if (cotOn && !think && lastReplyReasoning) think = lastReplyReasoning;
+            lastReplyReasoning = '';
             // 提取心声
             let heart = null;
             const hm = body.match(/\[(?:heart|心声)\s*:\s*([\s\S]*?)\]/i);
@@ -11338,6 +11358,9 @@
         };
     }
     let lastEmptyReplyInfo = '';
+    // 推理模型会把思考放在 reasoning_content 而不是正文里：上一轮返回的思考先留在这里，
+    // 思维链开启时由 processReply 兜底展示，避免“已经开启了却完全不出思维链”。
+    let lastReplyReasoning = '';
 
     // 兼容中转站忽略 stream:false 直接返回 SSE 的情况，否则正文会被当成 JSON 解析失败。
     function parseChatPayload(rawText) {
@@ -11461,6 +11484,7 @@
         }
         try {
             lastEmptyReplyInfo = '';
+            lastReplyReasoning = '';
             let baseUrl = toV1Base(resolveApiHost(config.mainUrl));
             const key = config.mainKey.trim();
             const model = config.mainModel;
@@ -11859,6 +11883,7 @@
             }
             const picked = extractChoiceReply(data);
             lastFinishReason = picked.finish || '';
+            lastReplyReasoning = String(picked.reasoning || '').trim();
             let content = String(picked.text || '').trim();
             // 正文为空但模型把内容写进了思维链：至少别让用户只看到“没返回内容”。
             if (!content && picked.reasoning.trim()) content = picked.reasoning.trim();
@@ -13032,7 +13057,9 @@
         const cotPromptP = getChatSetting('cotPrompt', '');
         const cotSavedP = getChatSetting('cotEnabled', null);
         const cotOnP = (cotSavedP === null || cotSavedP === undefined) ? !!cotPromptP : !!cotSavedP;
-        pendingTurnThink = cotOnP ? (roundThink || '') : '';
+        // 正文里没有思考标签时，用接口单独返回的 reasoning_content 兜底（推理模型常见）。
+        pendingTurnThink = cotOnP ? (roundThink || lastReplyReasoning || '') : '';
+        lastReplyReasoning = '';
 
         // 二次清理：防止未闭合 / 多余的思维链标记漏进正文气泡
         replyBody = replyBody
@@ -14311,6 +14338,7 @@
             try {
                 const data = parseChatPayload(result.text);
                 const picked = extractChoiceReply(data);
+                lastReplyReasoning = String(picked.reasoning || '').trim();
                 content = String(picked.text || '').trim();
                 if (!content && picked.reasoning.trim()) content = picked.reasoning.trim();
                 if (!content) {

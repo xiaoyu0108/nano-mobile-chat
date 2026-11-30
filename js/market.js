@@ -1000,11 +1000,36 @@
     }
     var embedded = d.character_book || (d.extensions && d.extensions.world) || null;
     var embeddedWorldbooks = Array.isArray(nano.worldbooks) ? nano.worldbooks.filter(function (b) { return b && Array.isArray(b.entries) && b.entries.length; }) : [];
+    var regexScripts = [];
+    try {
+      if (window.NanoTavernRegex && NanoTavernRegex.extract) regexScripts = NanoTavernRegex.extract(json) || [];
+    } catch (e) { regexScripts = []; }
+    var isNanoTicket = !!(nano && (nano.format === 'nano_card_v1' || nano.setting));
+    var tavernCard = isNanoTicket ? null : {
+      spec: json.spec || json.spec_version || '',
+      name: d.name || name || '',
+      description: desc || '',
+      personality: personality || '',
+      scenario: scenario || '',
+      first_mes: first || '',
+      mes_example: example || '',
+      system_prompt: d.system_prompt || d.systemPrompt || '',
+      post_history_instructions: d.post_history_instructions || d.postHistoryInstructions || '',
+      alternate_greetings: Array.isArray(alt) ? alt : (alt ? [alt] : []),
+      character_book: (d.character_book && d.character_book.entries) ? d.character_book : (embedded || null),
+      tags: Array.isArray(d.tags) ? d.tags : (Array.isArray(json.tags) ? json.tags : []),
+      creator: d.creator || '',
+      character_version: d.character_version || '',
+      extensions: d.extensions || {}
+    };
     return {
       name: String(name), gender: String(gender), nationality: String(nationality),
       setting: setting.trim(), greetings: greetings,
       embeddedWorldbook: embedded, embeddedWorldbooks: embeddedWorldbooks,
-      nano: nano, isNanoTicket: !!(nano && (nano.format === 'nano_card_v1' || nano.setting))
+      nano: nano, isNanoTicket: isNanoTicket,
+      regexScripts: regexScripts,
+      tavernCard: tavernCard,
+      charMode: isNanoTicket ? 'nano' : 'tavern'
     };
   }
   function currentMaskId() {
@@ -1050,7 +1075,11 @@
       // Nano 票根用票根里记录的 avatar；普通 PNG 角色卡才用文件本体当头像。
       id: 'c' + Date.now(), name: card.name, avatar: card.isNanoTicket ? (card.nano.avatar || '') : (isPngCard ? file.data : ''), gender: card.gender,
       nationality: card.nationality, setting: card.setting, bindUser: currentMaskId(),
-      isNpc: false, nanoAssistant: false, greetings: card.greetings, worldbookBindings: []
+      isNpc: false, nanoAssistant: false, greetings: card.greetings, worldbookBindings: [],
+      regexScripts: Array.isArray(card.regexScripts) ? card.regexScripts : [],
+      regexEnabled: true,
+      tavernCard: card.tavernCard || null,
+      charMode: card.charMode === 'tavern' ? 'tavern' : 'nano'
     };
     await new Promise(function (res, rej) {
       var req = indexedDB.open('nano_characters_db');

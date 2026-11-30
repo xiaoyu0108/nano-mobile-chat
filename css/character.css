@@ -674,6 +674,92 @@ svg {
     appearance: none;
 }
 
+/* ===== 角色内嵌正则 / 状态栏 ===== */
+.regex-hint {
+    float: right;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--gray-2);
+    text-transform: none;
+    letter-spacing: 0;
+}
+.regex-area {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 11px;
+    border-radius: 14px;
+    background: var(--fill);
+}
+.regex-master {
+    display: flex !important;
+    align-items: center;
+    gap: 8px;
+    margin: 0 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: var(--ink-2) !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    cursor: pointer;
+}
+.regex-master input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--ink);
+}
+.regex-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.regex-item {
+    display: flex !important;
+    align-items: center;
+    gap: 8px;
+    margin: 0 !important;
+    padding: 8px 9px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.62);
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+    cursor: pointer;
+}
+.regex-item input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    flex: none;
+    accent-color: var(--ink);
+}
+.regex-item-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 1px;
+}
+.regex-item-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.regex-item-sub {
+    font-size: 10px;
+    color: var(--gray);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.regex-foot {
+    font-size: 10px;
+    line-height: 1.5;
+    color: var(--gray);
+}
+
 /* Nano 票根导出 */
 .ticket-export-btn {
     width: 100%;

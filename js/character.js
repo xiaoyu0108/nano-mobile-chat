@@ -589,6 +589,9 @@
         let nanoWorldbooks = [];
         let nanoKind = '';
         let nanoAvatar = '';
+        let regexScripts = [];
+        let tavernCard = null;
+        let charMode = 'tavern';
         try {
             const dataObj = json.data || json;
             name = dataObj.name || dataObj.nickname || dataObj.char_name || dataObj.character_name || dataObj.characterName || json.name || json.nickname || '';
@@ -622,6 +625,14 @@
             if (bookSrc) {
                 embeddedWorldbook = { name: (bookSrc.name || dataObj.name || '').trim(), entries: bookSrc.entries || [] };
             }
+
+            // ⭐ 酒馆角色卡内嵌正则（extensions.regex_scripts / data.extensions.regex_scripts）
+            // 只绑定到这个角色，仅线下单人生效；这里只解析保存，不执行。
+            try {
+                if (window.NanoTavernRegex && NanoTavernRegex.extract) {
+                    regexScripts = NanoTavernRegex.extract(json) || [];
+                }
+            } catch (err) { regexScripts = []; }
 
             if (!embeddedWorldbook && dataObj.character_book && dataObj.character_book.entries) {
                 dataObj.character_book.entries.forEach(e => {
@@ -661,6 +672,7 @@
                 ? Object.assign({}, nanoExt, nanoRaw) : null;
             if (nano) {
                 nanoKind = nano.kind === 'user' ? 'user' : 'character';
+                charMode = 'nano';
                 if (nano.name) name = String(nano.name);
                 if (nano.gender) gender = String(nano.gender);
                 if (nano.nationality) nationality = String(nano.nationality);
@@ -673,10 +685,30 @@
                 }
                 if (Array.isArray(nano.worldbooks)) nanoWorldbooks = nano.worldbooks;
             }
+            // 酒馆原始资料单独存一份，给「酒馆兼容线」用；Nano 票根不覆盖它。
+            if (charMode !== 'nano') {
+                tavernCard = {
+                    spec: json.spec || json.spec_version || '',
+                    name: dataObj.name || name || '',
+                    description: desc || '',
+                    personality: personality || '',
+                    scenario: scenario || '',
+                    first_mes: firstMsg || '',
+                    mes_example: mesExample || '',
+                    system_prompt: dataObj.system_prompt || dataObj.systemPrompt || '',
+                    post_history_instructions: dataObj.post_history_instructions || dataObj.postHistoryInstructions || '',
+                    alternate_greetings: Array.isArray(altRaw) ? altRaw : (altRaw ? [altRaw] : []),
+                    character_book: (dataObj.character_book && dataObj.character_book.entries) ? dataObj.character_book : (bookSrc || null),
+                    tags: Array.isArray(dataObj.tags) ? dataObj.tags : (Array.isArray(json.tags) ? json.tags : []),
+                    creator: dataObj.creator || '',
+                    character_version: dataObj.character_version || '',
+                    extensions: dataObj.extensions || {}
+                };
+            }
         } catch(e) {
             console.error('Parse error:', e);
         }
-        return { name, gender, nationality, setting, greetings, matchedWorldbooks, embeddedWorldbook, nanoWorldbooks, nanoKind, avatar: nanoAvatar };
+        return { name, gender, nationality, setting, greetings, matchedWorldbooks, embeddedWorldbook, nanoWorldbooks, nanoKind, avatar: nanoAvatar, regexScripts, tavernCard, charMode };
     }
 
     // ===== 酒馆世界书 entries → 本项目 v5 世界书条目 =====
@@ -778,6 +810,10 @@
     let tempAvatar = '';
     let tempGreetings = [];
     let worldbookBindings = [];
+    let tempRegexScripts = [];
+    let tempRegexEnabled = true;
+    let tempTavernCard = null;
+    let tempCharMode = 'nano';
 
     // ===== DOM 引用 =====
     const cardGrid = document.getElementById('cardGrid');
@@ -802,6 +838,10 @@
     const inputSetting = document.getElementById('inputSetting');
     const inputBindUser = document.getElementById('inputBindUser');
     const worldbookList = document.getElementById('worldbookList');
+    const charModeGroup = document.getElementById('charModeGroup');
+    const regexGroup = document.getElementById('regexGroup');
+    const regexMasterToggle = document.getElementById('regexMasterToggle');
+    const regexList = document.getElementById('regexList');
     const worldbookSelect = document.getElementById('worldbookSelect');
     const worldbookGroupSelect = document.getElementById('worldbookGroupSelect');
     const addWorldbookBtn = document.getElementById('addWorldbookBtn');
@@ -957,6 +997,61 @@
         return false;
     };
 
+    function escHtml(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function renderCharMode() {
+        if (!charModeGroup) return;
+        const boxes = charModeGroup.querySelectorAll('input[name="charMode"]');
+        Array.prototype.forEach.call(boxes, function (box) {
+            box.checked = box.value === (tempCharMode || 'nano');
+            box.onchange = function () {
+                if (box.checked) tempCharMode = box.value === 'tavern' ? 'tavern' : 'nano';
+            };
+        });
+    }
+
+    function renderRegexList() {
+        if (!regexGroup || !regexList) return;
+        if (!Array.isArray(tempRegexScripts) || !tempRegexScripts.length) {
+            regexGroup.style.display = 'none';
+            return;
+        }
+        regexGroup.style.display = '';
+        if (regexMasterToggle) {
+            regexMasterToggle.checked = tempRegexEnabled !== false;
+            regexMasterToggle.onchange = function () { tempRegexEnabled = this.checked; };
+        }
+        regexList.innerHTML = tempRegexScripts.map(function (s, i) {
+            s = s || {};
+            var isBar = false;
+            try {
+                isBar = !!(window.NanoTavernRegex && NanoTavernRegex.looksLikeBlockHtml &&
+                    NanoTavernRegex.looksLikeBlockHtml(s.replaceString || ''));
+            } catch (e) {}
+            var meta = [];
+            if (Array.isArray(s.placement) && s.placement.length) meta.push(s.placement.join(' / '));
+            meta.push(isBar ? '状态栏渲染' : '文本替换');
+            return '<label class="regex-item">' +
+                '<input type="checkbox" data-regex-idx="' + i + '"' + (s.enabled !== false ? ' checked' : '') + '>' +
+                '<span class="regex-item-main">' +
+                    '<span class="regex-item-name">' + escHtml(s.name || ('正则 ' + (i + 1))) + '</span>' +
+                    '<span class="regex-item-sub">' + escHtml(meta.join(' · ')) + '</span>' +
+                '</span>' +
+            '</label>';
+        }).join('');
+        Array.prototype.forEach.call(regexList.querySelectorAll('[data-regex-idx]'), function (box) {
+            box.addEventListener('change', function () {
+                var i = parseInt(box.getAttribute('data-regex-idx'), 10);
+                if (tempRegexScripts[i]) tempRegexScripts[i].enabled = !!box.checked;
+            });
+        });
+        if (regexMasterToggle) regexMasterToggle.disabled = false;
+    }
+
     // ===== 编辑弹窗 =====
     function openEditModal(id) {
         const item = id ? data.chars.find(c => c.id === id) : null;
@@ -975,6 +1070,10 @@
             inputBindUser.value = item.bindUser || '';
             worldbookBindings = (item.worldbookBindings || []).map(w => ({ ...w }));
             tempGreetings = Array.isArray(item.greetings) ? item.greetings.slice() : [];
+            tempRegexScripts = Array.isArray(item.regexScripts) ? item.regexScripts.map(s => Object.assign({}, s)) : [];
+            tempRegexEnabled = item.regexEnabled !== false;
+            tempTavernCard = item.tavernCard ? JSON.parse(JSON.stringify(item.tavernCard)) : null;
+            tempCharMode = item.charMode === 'tavern' ? 'tavern' : 'nano';
             editSave.textContent = '保存';
         } else {
             editTitle.textContent = '新增角色';
@@ -988,10 +1087,16 @@
             inputBindUser.value = curUser ? curUser.id : '';
             worldbookBindings = [];
             tempGreetings = [];
+            tempRegexScripts = [];
+            tempRegexEnabled = true;
+            tempTavernCard = null;
+            tempCharMode = 'nano';
             editSave.textContent = '添加';
         }
         updateAvatarPreview();
         renderWorldbookList();
+        renderRegexList();
+        renderCharMode();
         editModal.classList.add('show');
     }
 
@@ -1149,7 +1254,11 @@
             isNpc: existingItem ? !!existingItem.isNpc : false,
             nanoAssistant: existingItem ? !!existingItem.nanoAssistant : false,
             greetings: tempGreetings.slice(),
-            worldbookBindings: worldbookBindings.map(w => ({ ...w }))
+            worldbookBindings: worldbookBindings.map(w => ({ ...w })),
+            regexScripts: (tempRegexScripts || []).map(function (s) { return Object.assign({}, s); }),
+            regexEnabled: tempRegexEnabled !== false,
+            tavernCard: tempTavernCard || null,
+            charMode: tempCharMode === 'tavern' ? 'tavern' : 'nano'
         };
 
         // 双向绑定同步：把该角色写入所绑定的局部世界书 boundCharacters
@@ -1457,8 +1566,14 @@
         if (parsed.nationality) inputNationality.value = parsed.nationality;
         if (parsed.setting) inputSetting.value = parsed.setting;
         tempGreetings = Array.isArray(parsed.greetings) ? parsed.greetings.slice() : [];
+        tempRegexScripts = Array.isArray(parsed.regexScripts) ? parsed.regexScripts.map(function (s) { return Object.assign({}, s); }) : [];
+        tempRegexEnabled = true;
+        tempTavernCard = parsed.tavernCard || null;
+        tempCharMode = parsed.charMode === 'tavern' ? 'tavern' : 'nano';
         tempAvatar = compressedAvatar;
         updateAvatarPreview();
+        renderRegexList();
+        renderCharMode();
 
         // ⭐ 角色卡自带世界书：自动导入世界书页 + 绑定到当前角色
         if (Array.isArray(parsed.nanoWorldbooks) && parsed.nanoWorldbooks.length) {
