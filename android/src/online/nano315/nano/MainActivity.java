@@ -85,9 +85,22 @@ public class MainActivity extends Activity {
             "var a=e.target&&e.target.closest?e.target.closest('a[download]'):null;if(!a)return;" +
             "var href=a.href||'';if(!/^(blob:|data:)/i.test(href))return;" +
             "e.preventDefault();e.stopPropagation();" +
-            "fetch(href).then(function(r){return r.blob();}).then(function(b){var fr=new FileReader();" +
-            "fr.onload=function(){var s=String(fr.result||'');var i=s.indexOf(',');" +
+            "fetch(href).then(function(r){return r.blob();}).then(function(b){" +
             "var n=a.getAttribute('download')||'download';" +
+            "if(window.NanoApp&&NanoApp.beginSave&&NanoApp.appendSave&&NanoApp.endSave){" +
+            "if(!NanoApp.beginSave(n,b.type||'')){return;}" +
+            "var step=1024*1024,off=0;" +
+            "function next(){" +
+            "if(off>=b.size){try{NanoApp.endSave();}catch(e){}return;}" +
+            "var part=b.slice(off,Math.min(off+step,b.size));off+=part.size;" +
+            "var fr=new FileReader();" +
+            "fr.onload=function(){var s=String(fr.result||'');var i=s.indexOf(',');" +
+            "try{NanoApp.appendSave(i>=0?s.slice(i+1):s);}catch(e){}setTimeout(next,0);};" +
+            "fr.onerror=function(){try{NanoApp.endSave();}catch(e){}};" +
+            "fr.readAsDataURL(part);}" +
+            "next();return;}" +
+            "var fr=new FileReader();" +
+            "fr.onload=function(){var s=String(fr.result||'');var i=s.indexOf(',');" +
             "try{NanoApp.saveBase64(n,b.type||'',i>=0?s.slice(i+1):'');}catch(err){}};" +
             "fr.readAsDataURL(b);}).catch(function(){});" +
             "}catch(err){}},true);}catch(err){}}" +
@@ -111,6 +124,11 @@ public class MainActivity extends Activity {
     private String pendingNotificationJson;
     private int lastTopInset;
     private int lastBottomCss;
+    private final Object chunkSaveLock = new Object();
+    private OutputStream chunkSaveOut;
+    private Uri chunkSaveUri;
+    private String chunkSaveName;
+    private boolean chunkSavePending;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -934,6 +952,8 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable ignored) {
         }
+        try { closeChunkedDownload(true); } catch (Throwable ignored) {
+        }
         if (webView != null) {
             try {
                 webView.loadUrl("about:blank");
@@ -950,6 +970,24 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void saveBase64(String name, String mime, String base64) {
             saveBytes(name, mime, base64);
+        }
+
+        // 大文件分块保存：JS 每次只把 1MB 左右的 base64 交给原生，
+        // 原生保持 OutputStream 连续写入，避免一次性把整份备份
+        // 解码进内存导致 WebView / App 被系统杀掉。
+        @JavascriptInterface
+        public boolean beginSave(String name, String mime) {
+            return startChunkedDownload(name, mime);
+        }
+
+        @JavascriptInterface
+        public boolean appendSave(String base64) {
+            return appendChunk(base64);
+        }
+
+        @JavascriptInterface
+        public void endSave() {
+            finishChunkedDownload();
         }
 
         @JavascriptInterface
@@ -1206,6 +1244,114 @@ public class MainActivity extends Activity {
             FloatChatService.stop(MainActivity.this);
             return "stopped";
         }
+    }
+
+    private String safeDownloadName(String name) {
+        String safe = name == null || name.trim().isEmpty() ? "nano-download" : name.trim();
+        safe = safe.replaceAll("[\\\\/:*?\"<>|]", "_");
+        if (safe.length() > 120) safe = safe.substring(0, 120);
+        return safe;
+    }
+
+    private boolean startChunkedDownload(String name, String mime) {
+        synchronized (chunkSaveLock) {
+            closeChunkedDownload(true);
+            String safe = safeDownloadName(name);
+            String type = mime == null || mime.trim().isEmpty()
+                    ? "application/octet-stream" : mime.trim();
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.DISPLAY_NAME, safe);
+                    values.put(MediaStore.Downloads.MIME_TYPE, type);
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    Uri uri = getContentResolver().insert(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new IOException("无法创建下载任务");
+                    OutputStream os = getContentResolver().openOutputStream(uri);
+                    if (os == null) throw new IOException("无法写入下载文件");
+                    chunkSaveOut = os;
+                    chunkSaveUri = uri;
+                } else {
+                    File dir = Environment.getExternalStoragePublicDirectory(
+                            Environment.DIRECTORY_DOWNLOADS);
+                    if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建下载目录");
+                    chunkSaveOut = new FileOutputStream(new File(dir, safe));
+                    chunkSaveUri = null;
+                }
+                chunkSaveName = safe;
+                chunkSavePending = true;
+                return true;
+            } catch (Exception e) {
+                Log.e(TAG, "startChunkedDownload failed", e);
+                closeChunkedDownload(true);
+                toast("保存失败：" + e.getMessage());
+                return false;
+            }
+        }
+    }
+
+    private boolean appendChunk(String base64) {
+        synchronized (chunkSaveLock) {
+            if (chunkSaveOut == null) return false;
+            try {
+                byte[] data = Base64.decode(String.valueOf(base64 == null ? "" : base64), Base64.DEFAULT);
+                if (data.length > 0) chunkSaveOut.write(data);
+                return true;
+            } catch (Exception e) {
+                Log.e(TAG, "appendChunk failed", e);
+                closeChunkedDownload(true);
+                toast("保存失败：" + e.getMessage());
+                return false;
+            }
+        }
+    }
+
+    private void finishChunkedDownload() {
+        synchronized (chunkSaveLock) {
+            try {
+                if (chunkSaveOut != null) chunkSaveOut.close();
+            } catch (Exception ignored) {
+            }
+            if (chunkSavePending) {
+                try {
+                    if (chunkSaveUri != null && Build.VERSION.SDK_INT >= 29) {
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.Downloads.IS_PENDING, 0);
+                        getContentResolver().update(chunkSaveUri, values, null, null);
+                    }
+                    toast("已保存到下载目录：" + chunkSaveName);
+                } catch (Exception e) {
+                    Log.e(TAG, "finishChunkedDownload failed", e);
+                    toast("保存失败：" + e.getMessage());
+                }
+            }
+            chunkSaveOut = null;
+            chunkSaveUri = null;
+            chunkSaveName = null;
+            chunkSavePending = false;
+        }
+    }
+
+    private void closeChunkedDownload(boolean silent) {
+        try {
+            if (chunkSaveOut != null) chunkSaveOut.close();
+        } catch (Exception ignored) {
+        }
+        if (!silent && chunkSavePending) {
+            try {
+                if (chunkSaveUri != null && Build.VERSION.SDK_INT >= 29) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.Downloads.IS_PENDING, 1);
+                    getContentResolver().update(chunkSaveUri, values, null, null);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        chunkSaveOut = null;
+        chunkSaveUri = null;
+        chunkSaveName = null;
+        chunkSavePending = false;
     }
 
     private void saveBytes(String name, String mime, String base64) {

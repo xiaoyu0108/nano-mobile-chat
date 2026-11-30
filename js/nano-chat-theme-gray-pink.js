@@ -207,12 +207,12 @@ body.nano-chat-inner .bubble.other {
 body.nano-chat-inner .bubble.other::after {
   content: "";
   position: absolute;
-  left: 13px;
-  bottom: -6px;
-  width: 14px;
-  height: 9px;
+  left: 12px;
+  bottom: -7px;
+  width: 16px;
+  height: 11px;
   background: #4a4a4a;
-  border-radius: 0 0 0 2px;
+  border-radius: 0 0 0 3px;
   clip-path: polygon(0 0, 100% 0, 0 100%);
   display: block !important;
 }
@@ -226,12 +226,12 @@ body.nano-chat-inner .bubble.me {
 body.nano-chat-inner .bubble.me::after {
   content: "";
   position: absolute;
-  right: 13px;
-  bottom: -6px;
-  width: 14px;
-  height: 9px;
+  right: 12px;
+  bottom: -7px;
+  width: 16px;
+  height: 11px;
   background: #f9d5e0;
-  border-radius: 0 0 2px 0;
+  border-radius: 0 0 3px 0;
   clip-path: polygon(0 0, 100% 0, 100% 100%);
   display: block !important;
 }
@@ -292,12 +292,12 @@ body.nano-groups .bubble.other {
 body.nano-groups .bubble.other::after {
   content: "";
   position: absolute;
-  left: 13px;
-  bottom: -6px;
-  width: 14px;
-  height: 9px;
+  left: 12px;
+  bottom: -7px;
+  width: 16px;
+  height: 11px;
   background: #4a4a4a;
-  border-radius: 0 0 0 2px;
+  border-radius: 0 0 0 3px;
   clip-path: polygon(0 0, 100% 0, 0 100%);
   display: block !important;
 }
@@ -310,12 +310,12 @@ body.nano-groups .bubble.me {
 body.nano-groups .bubble.me::after {
   content: "";
   position: absolute;
-  right: 13px;
-  bottom: -6px;
-  width: 14px;
-  height: 9px;
+  right: 12px;
+  bottom: -7px;
+  width: 16px;
+  height: 11px;
   background: #f9d5e0;
-  border-radius: 0 0 2px 0;
+  border-radius: 0 0 3px 0;
   clip-path: polygon(0 0, 100% 0, 100% 100%);
   display: block !important;
 }

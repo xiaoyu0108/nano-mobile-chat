@@ -164,7 +164,40 @@ function showSaveFileSheet(blob, filename) {
     ov.classList.add('active');
 }
 
+// 旧版 APK 只有 saveBase64（整份文件一次性解码），大文件会把 App 撑爆。
+// 在新 APK 装上之前，先自动把大备份切成多个小分卷分别保存；导入时多选全部分卷即可拼回。
+const LEGACY_ANDROID_PART_BYTES = 16 * 1024 * 1024;
+function isLegacyAndroidBridge() {
+    try {
+        return !!(window.NanoApp &&
+            typeof window.NanoApp.saveBase64 === 'function' &&
+            !hasNativeChunkSave());
+    } catch (e) { return false; }
+}
+async function downloadBlobInParts(blob, filename) {
+    const total = Math.max(1, Math.ceil(blob.size / LEGACY_ANDROID_PART_BYTES));
+    const width = String(total).length;
+    const m = filename.match(/^(.*?)(\.[^.]+)$/);
+    const base = m ? m[1] : filename;
+    const ext = m ? m[2] : '';
+    for (let i = 0; i < total; i++) {
+        const start = i * LEGACY_ANDROID_PART_BYTES;
+        const part = blob.slice(start, Math.min(start + LEGACY_ANDROID_PART_BYTES, blob.size));
+        const idx = String(i + 1).padStart(width, '0');
+        const all = String(total).padStart(width, '0');
+        try { anchorDownload(part, base + '.part' + idx + 'of' + all + ext); } catch (e) {}
+        await new Promise(function (r) { setTimeout(r, 900); });
+    }
+    setTimeout(function () {
+        alert('备份文件较大，已自动分成 ' + total + ' 个分卷保存到下载目录。\n导入时请一次性多选所有分卷（文件名按 part001、part002… 排序）。');
+    }, 300);
+}
+
 function downloadBlob(blob, filename) {
+    // 旧版 APK：大文件走分卷，避免整份 base64 解码导致 App 重启。
+    if (isLegacyAndroidBridge() && blob.size > LEGACY_ANDROID_PART_BYTES) {
+        return downloadBlobInParts(blob, filename);
+    }
     // iOS 独立窗口 / App 内用 <a download> 经常没反应，而且分享必须由点击手势触发。
     // iOS 统一弹保存按钮；安卓 / 桌面直接下载。
     if (isIOSDevice()) {
@@ -351,6 +384,38 @@ function base64ToArrayBuffer(b64) {
     return out.buffer;
 }
 
+/** Android WebView 原生分块保存：大文件不再一次性 base64 解码进内存。 */
+function hasNativeChunkSave() {
+    try {
+        return !!(window.NanoApp &&
+            typeof window.NanoApp.beginSave === 'function' &&
+            typeof window.NanoApp.appendSave === 'function' &&
+            typeof window.NanoApp.endSave === 'function');
+    } catch (e) { return false; }
+}
+function bytesToBase64(bytes) {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+}
+function textToBase64(text) {
+    const s = String(text == null ? '' : text);
+    if (!s) return '';
+    try { return bytesToBase64(new TextEncoder().encode(s)); }
+    catch (e) {
+        // 极老 WebView 没有 TextEncoder / Emoji 边界异常时的兜底
+        const escaped = unescape(encodeURIComponent(s));
+        return btoa(escaped);
+    }
+}
+function nativeSaveAppendBase64(b64) {
+    try { return window.NanoApp.appendSave(b64) !== false; }
+    catch (e) { return false; }
+}
+
 /**
  * 估算所有 IndexedDB 里二进制（图片 / 语音 / Blob）的总字节数。
  * 只读 cursor.value 的 size，不把内容转成 base64，也不会把整库读进数组，
@@ -516,6 +581,452 @@ function backupRecordCount(data) {
     return n;
 }
 
+// ================= 超大备份流式读取（不把整库读进内存） =================
+function binaryValueToBlob(v) {
+    if (v instanceof Blob) return v;
+    if (v instanceof ArrayBuffer) return new Blob([v]);
+    if (ArrayBuffer.isView(v)) return new Blob([v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)]);
+    return new Blob([]);
+}
+// 每次读取 3MB（能被 3 整除，分段 base64 拼接后仍然正确）。
+async function* blobBase64Chunks(blob, chunkSize) {
+    const step = chunkSize || (3 * 1024 * 1024);
+    const size = Number(blob.size) || 0;
+    if (!size) return;
+    for (let off = 0; off < size; off += step) {
+        const part = blob.slice(off, Math.min(off + step, size));
+        const buf = await part.arrayBuffer();
+        yield bytesToBase64(new Uint8Array(buf));
+    }
+}
+
+// 分批读取一个 store：每批最多 40 条 / 约 4MB，避免超长聊天记录一次性进内存。
+function readStoreBatch(db, storeName, lastKey, maxCount, maxBytes) {
+    maxCount = maxCount || 40;
+    maxBytes = maxBytes || (4 * 1024 * 1024);
+    return new Promise(function (resolve) {
+        let tx, req;
+        try {
+            tx = db.transaction(storeName, 'readonly');
+            const store = tx.objectStore(storeName);
+            const range = lastKey === undefined ? null : IDBKeyRange.lowerBound(lastKey, true);
+            req = store.openCursor(range);
+        } catch (e) {
+            resolve({ items: [], lastKey: lastKey, done: true });
+            return;
+        }
+        const items = [];
+        let bytes = 0;
+        let finished = false;
+        function finish(done) {
+            if (finished) return;
+            finished = true;
+            resolve({
+                items: items,
+                lastKey: items.length ? items[items.length - 1].key : lastKey,
+                done: done
+            });
+        }
+        req.onsuccess = function (e) {
+            if (finished) return;
+            const cursor = e.target.result;
+            if (!cursor) { finish(true); return; }
+            const v = cursor.value;
+            let json = null;
+            let size = 0;
+            if (isBinary(v)) {
+                size = Number(v.size || v.byteLength || 0);
+                items.push({ key: cursor.key, value: v, json: null, size: size });
+            } else {
+                try { json = JSON.stringify({ key: cursor.key, value: v }); }
+                catch (err) { json = '{"key":null,"value":null}'; }
+                size = json.length;
+                items.push({ key: cursor.key, value: null, json: json, size: size });
+            }
+            bytes += size + 64;
+            if (items.length >= maxCount || bytes >= maxBytes) { finish(false); return; }
+            try { cursor.continue(); } catch (err) { finish(true); }
+        };
+        req.onerror = function () { finish(true); };
+    });
+}
+
+// 直接从 IndexedDB 逐条生成备份 JSON，结构与传统 JSON 备份完全一致。
+async function* streamBackupJsonChunks(opts, onRecord) {
+    opts = opts || {};
+    const binary = opts.binary !== false;
+    const meta = {
+        type: 'full-site-backup',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        origin: location.origin,
+        binary: binary
+    };
+    yield '{"meta":' + JSON.stringify(meta);
+    yield ',"indexedDB":{';
+    const dbs = await listDatabases();
+    let di = 0;
+    for (const info of dbs) {
+        const name = info.name;
+        const version = info.version;
+        let db;
+        try { db = await openDatabase(name, version); } catch (e) { continue; }
+        const storeNames = Array.from(db.objectStoreNames);
+        if (!storeNames.length) { try { db.close(); } catch (e) {} continue; }
+        const schema = {};
+        for (const storeName of storeNames) {
+            try {
+                const tx = db.transaction(storeName, 'readonly');
+                const st = tx.objectStore(storeName);
+                schema[storeName] = {
+                    keyPath: st.keyPath === undefined ? null : st.keyPath,
+                    autoIncrement: !!st.autoIncrement
+                };
+            } catch (e) {
+                schema[storeName] = { keyPath: null, autoIncrement: false };
+            }
+        }
+        if (di++) yield ',';
+        yield JSON.stringify(name) + ':{"version":' + JSON.stringify(version) + ',"schema":' + JSON.stringify(schema) + ',"stores":{';
+        let si = 0;
+        for (const storeName of storeNames) {
+            if (si++) yield ',';
+            yield JSON.stringify(storeName) + ':[';
+            let lastKey;
+            let first = true;
+            let done = false;
+            while (!done) {
+                const batch = await readStoreBatch(db, storeName, lastKey);
+                done = !!batch.done;
+                for (const it of batch.items) {
+                    if (!first) yield ',';
+                    first = false;
+                    if (it.json != null) {
+                        yield it.json;
+                    } else if (isBinary(it.value)) {
+                        const mime = it.value instanceof Blob ? (it.value.type || '') : '';
+                        if (binary) {
+                            yield '{"key":' + JSON.stringify(it.key) + ',"__binary":true,"mime":' + JSON.stringify(mime) + ',"data":"';
+                            for await (const b64 of blobBase64Chunks(binaryValueToBlob(it.value))) yield b64;
+                            yield '"}';
+                        } else {
+                            yield '{"key":' + JSON.stringify(it.key) + ',"__binarySkipped":true,"mime":' + JSON.stringify(mime) + '}';
+                        }
+                    }
+                    if (typeof onRecord === 'function') onRecord();
+                }
+                if (batch.done) break;
+                lastKey = batch.lastKey;
+            }
+            yield ']';
+        }
+        yield '}}';
+        try { db.close(); } catch (e) {}
+    }
+    yield '}';
+    yield ',"localStorage":' + JSON.stringify(collectStorage(localStorage));
+    try { yield ',"sessionStorage":' + JSON.stringify(collectStorage(sessionStorage)); }
+    catch (e) { yield ',"sessionStorage":{}'; }
+    yield ',"cacheStorage":{}';
+    yield '}';
+}
+
+// 原生分块写入的字节缓冲：攒到约 1.5MB 再交给 Java，避免频繁跨桥。
+class NativeByteSink {
+    constructor() {
+        this.buf = [];
+        this.len = 0;
+        this.offset = 0;
+        this.limit = 1536 * 1024;
+    }
+    write(bytes) {
+        if (!bytes || !bytes.length) return;
+        this.buf.push(bytes);
+        this.len += bytes.length;
+        this.offset += bytes.length;
+        if (this.len >= this.limit) this.flush();
+    }
+    writeString(str) {
+        if (!str) return;
+        this.write(new TextEncoder().encode(String(str)));
+    }
+    flush() {
+        if (!this.len) return;
+        let out = new Uint8Array(this.len);
+        let p = 0;
+        for (const b of this.buf) { out.set(b, p); p += b.length; }
+        this.buf = [];
+        this.len = 0;
+        if (!nativeSaveAppendBase64(bytesToBase64(out))) {
+            throw new Error('写入文件失败，可能是存储空间不足');
+        }
+    }
+}
+
+// ================= 原生流式 ZIP（store 模式，不把压缩包放进内存） =================
+let __nanoCrcTable = null;
+function crc32Update(crc, bytes) {
+    if (!__nanoCrcTable) {
+        __nanoCrcTable = new Uint32Array(256);
+        for (let i = 0; i < 256; i++) {
+            let c = i;
+            for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+            __nanoCrcTable[i] = c >>> 0;
+        }
+    }
+    let c = (crc ^ 0xFFFFFFFF) >>> 0;
+    for (let i = 0; i < bytes.length; i++) {
+        c = (__nanoCrcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8)) >>> 0;
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function zipDosTime(d) {
+    d = d || new Date();
+    const time = ((d.getHours() & 31) << 11) | ((d.getMinutes() & 63) << 5) | ((d.getSeconds() >> 1) & 31);
+    const date = (((d.getFullYear() - 1980) & 127) << 9) | (((d.getMonth() + 1) & 15) << 5) | (d.getDate() & 31);
+    return { time: time, date: date };
+}
+function zipPush16(arr, n) { arr.push(n & 255, (n >>> 8) & 255); }
+function zipPush32(arr, n) { arr.push(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255); }
+class ZipWriter {
+    constructor(sink) {
+        this.sink = sink;
+        this.entries = [];
+        const t = zipDosTime();
+        this.time = t.time;
+        this.date = t.date;
+    }
+    beginEntry(name) {
+        const nameBytes = new TextEncoder().encode(String(name));
+        const offset = this.sink.offset;
+        const h = [];
+        zipPush32(h, 0x04034b50);
+        zipPush16(h, 20);
+        zipPush16(h, 0x0808); // bit 3 data descriptor + UTF-8 filename
+        zipPush16(h, 0);      // STORE
+        zipPush16(h, this.time);
+        zipPush16(h, this.date);
+        zipPush32(h, 0);
+        zipPush32(h, 0);
+        zipPush32(h, 0);
+        zipPush16(h, nameBytes.length);
+        zipPush16(h, 0);
+        this.sink.write(new Uint8Array(h));
+        this.sink.write(nameBytes);
+        const self = this;
+        const entry = {
+            nameBytes: nameBytes,
+            offset: offset,
+            crc: 0,
+            size: 0,
+            ended: false,
+            write: function (bytes) {
+                if (!bytes || !bytes.length) return;
+                entry.crc = crc32Update(entry.crc, bytes);
+                entry.size += bytes.length;
+                self.sink.write(bytes);
+            },
+            writeString: function (str) {
+                if (!str) return;
+                entry.write(new TextEncoder().encode(String(str)));
+            },
+            end: function () {
+                if (entry.ended) return;
+                entry.ended = true;
+                const d = [];
+                zipPush32(d, 0x08074b50);
+                zipPush32(d, entry.crc >>> 0);
+                zipPush32(d, entry.size);
+                zipPush32(d, entry.size);
+                self.sink.write(new Uint8Array(d));
+                self.entries.push({
+                    nameBytes: entry.nameBytes,
+                    offset: entry.offset,
+                    crc: entry.crc >>> 0,
+                    size: entry.size,
+                    time: self.time,
+                    date: self.date
+                });
+            }
+        };
+        return entry;
+    }
+    addFile(name, data) {
+        const e = this.beginEntry(name);
+        if (data instanceof Uint8Array) e.write(data);
+        else e.writeString(String(data == null ? '' : data));
+        e.end();
+    }
+    finish() {
+        const cdStart = this.sink.offset;
+        for (const e of this.entries) {
+            const h = [];
+            zipPush32(h, 0x02014b50);
+            zipPush16(h, 20);
+            zipPush16(h, 20);
+            zipPush16(h, 0x0808);
+            zipPush16(h, 0);
+            zipPush16(h, e.time);
+            zipPush16(h, e.date);
+            zipPush32(h, e.crc);
+            zipPush32(h, e.size);
+            zipPush32(h, e.size);
+            zipPush16(h, e.nameBytes.length);
+            zipPush16(h, 0);
+            zipPush16(h, 0);
+            zipPush16(h, 0);
+            zipPush16(h, 0);
+            zipPush32(h, 0);
+            zipPush32(h, e.offset);
+            this.sink.write(new Uint8Array(h));
+            this.sink.write(e.nameBytes);
+        }
+        const cdSize = this.sink.offset - cdStart;
+        const eocd = [];
+        zipPush32(eocd, 0x06054b50);
+        zipPush16(eocd, 0);
+        zipPush16(eocd, 0);
+        zipPush16(eocd, this.entries.length);
+        zipPush16(eocd, this.entries.length);
+        zipPush32(eocd, cdSize);
+        zipPush32(eocd, cdStart);
+        zipPush16(eocd, 0);
+        this.sink.write(new Uint8Array(eocd));
+        this.sink.flush();
+    }
+}
+async function writeBlobToZipEntry(entry, blob) {
+    const size = Number(blob.size) || 0;
+    const step = 3 * 1024 * 1024;
+    for (let off = 0; off < size; off += step) {
+        const part = blob.slice(off, Math.min(off + step, size));
+        const buf = await part.arrayBuffer();
+        entry.write(new Uint8Array(buf));
+    }
+}
+async function streamZipToNative(opts, filename, onProgress) {
+    opts = opts || {};
+    const binary = opts.binary !== false;
+    if (!window.NanoApp.beginSave(filename, 'application/zip')) {
+        throw new Error('无法创建下载文件，请检查存储权限或剩余空间');
+    }
+    const sink = new NativeByteSink();
+    const zip = new ZipWriter(sink);
+    const meta = {
+        type: 'full-site-backup',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        origin: location.origin,
+        format: 'zip',
+        binary: binary
+    };
+    try {
+        zip.addFile('meta.json', JSON.stringify(meta));
+        const dbs = await listDatabases();
+        for (const info of dbs) {
+            const name = info.name;
+            const version = info.version;
+            let db;
+            try { db = await openDatabase(name, version); } catch (e) { continue; }
+            const storeNames = Array.from(db.objectStoreNames);
+            if (!storeNames.length) { try { db.close(); } catch (e) {} continue; }
+            const schemaOut = {};
+            for (const storeName of storeNames) {
+                const recordsEntry = zip.beginEntry('indexedDB/' + safeName(name) + '/' + safeName(storeName) + '/records.json');
+                recordsEntry.writeString('[');
+                let first = true;
+                let cursorError = null;
+                const binaries = [];
+                let binIndex = 0;
+                await new Promise(function (resolve) {
+                    let tx, req;
+                    try {
+                        tx = db.transaction(storeName, 'readonly');
+                        const store = tx.objectStore(storeName);
+                        schemaOut[storeName] = {
+                            keyPath: store.keyPath === undefined ? null : store.keyPath,
+                            autoIncrement: !!store.autoIncrement
+                        };
+                        req = store.openCursor();
+                    } catch (e) {
+                        resolve();
+                        return;
+                    }
+                    function finish() { try { resolve(); } catch (e) {} }
+                    req.onsuccess = function (e) {
+                        const cursor = e.target.result;
+                        if (!cursor) { finish(); return; }
+                        try {
+                            const keyInfo = encodeKey(cursor.key);
+                            const value = cursor.value;
+                            if (isBinary(value)) {
+                                const mime = value instanceof Blob ? (value.type || '') : '';
+                                if (!binary) {
+                                    recordsEntry.writeString((first ? '' : ',') + JSON.stringify({ key: keyInfo, __binarySkipped: true, mime: mime }));
+                                } else {
+                                    const binName = 'bin_' + (binIndex++) + '.bin';
+                                    recordsEntry.writeString((first ? '' : ',') + JSON.stringify({ key: keyInfo, __binaryFile: binName, mime: mime }));
+                                    binaries.push({ name: binName, blob: binaryValueToBlob(value) });
+                                }
+                            } else {
+                                recordsEntry.writeString((first ? '' : ',') + JSON.stringify({ key: keyInfo, value: value }));
+                            }
+                            first = false;
+                        } catch (err) {
+                            cursorError = err;
+                            finish();
+                            return;
+                        }
+                        try { cursor.continue(); } catch (err) { finish(); }
+                    };
+                    req.onerror = function () { finish(); };
+                });
+                recordsEntry.writeString(']');
+                recordsEntry.end();
+                if (cursorError) throw cursorError;
+                for (const b of binaries) {
+                    const be = zip.beginEntry('indexedDB/' + safeName(name) + '/' + safeName(storeName) + '/' + b.name);
+                    await writeBlobToZipEntry(be, b.blob);
+                    be.end();
+                }
+                if (typeof onProgress === 'function') onProgress(sink.offset);
+            }
+            zip.addFile('indexedDB/' + safeName(name) + '/__schema__.json', JSON.stringify(schemaOut));
+            zip.addFile('indexedDB/' + safeName(name) + '/__meta__.json', JSON.stringify({ version: version }));
+            try { db.close(); } catch (e) {}
+        }
+        zip.addFile('localStorage.json', JSON.stringify(collectStorage(localStorage)));
+        try { zip.addFile('sessionStorage.json', JSON.stringify(collectStorage(sessionStorage))); }
+        catch (e) { zip.addFile('sessionStorage.json', '{}'); }
+        zip.finish();
+    } catch (e) {
+        try { zip.finish(); } catch (e2) {}
+        try { window.NanoApp.endSave(); } catch (e2) {}
+        throw e;
+    }
+    try { window.NanoApp.endSave(); } catch (e) {}
+}
+
+async function jsonStreamToNative(opts, filename, onProgress) {
+    if (!window.NanoApp.beginSave(filename, 'application/json')) {
+        throw new Error('无法创建下载文件，请检查存储权限或剩余空间');
+    }
+    const sink = new NativeByteSink();
+    let records = 0;
+    try {
+        for await (const part of streamBackupJsonChunks(opts, function () { records++; })) {
+            sink.writeString(part);
+            if (typeof onProgress === 'function' && (records % 25 === 0)) onProgress(records, sink.offset);
+        }
+        sink.flush();
+    } catch (e) {
+        try { sink.flush(); } catch (e2) {}
+        try { window.NanoApp.endSave(); } catch (e2) {}
+        throw e;
+    }
+    try { window.NanoApp.endSave(); } catch (e) {}
+}
+
 // 逐段序列化：不再对整份备份对象做一次 JSON.stringify（会同时占用
 // 「整份数据 + 整段 JSON 字符串」两份内存，手机很容易直接闪退）。
 // 每条记录写入后立刻置空，峰值只多出当前这一条记录。
@@ -578,31 +1089,63 @@ async function jsonDataToBlob(data, onPct) {
     return new Blob(parts, { type: 'application/json' });
 }
 
+// Android：边序列化边写盘，不生成完整 JSON 字符串 / Blob。
+async function jsonDataToNative(data, filename, onPct) {
+    if (!window.NanoApp.beginSave(filename, 'application/json')) {
+        throw new Error('无法创建下载文件，请检查存储权限或剩余空间');
+    }
+    const total = backupRecordCount(data);
+    let done = 0;
+    try {
+        for (const part of backupJsonChunks(data, function () {
+            done++;
+            if (typeof onPct === 'function' && (done % 25 === 0 || done === total)) {
+                onPct(total ? Math.min(1, done / total) : 0);
+            }
+        })) {
+            if (!nativeSaveAppendBase64(textToBase64(part))) {
+                throw new Error('写入文件失败，可能是存储空间不足');
+            }
+        }
+    } catch (e) {
+        try { window.NanoApp.endSave(); } catch (e2) {}
+        throw e;
+    }
+    try { window.NanoApp.endSave(); } catch (e) {}
+}
+
 /** 导出为 JSON（binary=false 时跳过图片/语音，做轻量备份） */
 async function exportJson(opts) {
     opts = opts || {};
     const binary = opts.binary !== false;
     showProgress(binary ? '正在导出 JSON（含图片/语音）' : '正在导出 JSON（轻量）');
     try {
-        if (binary) {
-            setProgress(1, '检查数据体积…');
-            const bytes = await estimateBinaryBytes().catch(function () { return 0; });
-            // JSON 要把二进制转成 base64，内存占用约为原数据的数倍；
-            // 超过安全线时直接提示改用 ZIP / 轻量，避免手机闪退后什么也没留下。
-            const limitMb = isIOSDevice() ? 150 : 800;
-            if (bytes / 1048576 >= limitMb) {
-                throw new Error('图片 / 语音约 ' + fmtBytes(bytes) +
-                    '，JSON 导出需要额外数倍内存，无法在本机安全完成。\n请改用「导出为 ZIP」，或取消勾选「包含图片 / 语音」做轻量备份。');
-            }
-        }
         setProgress(2, '读取数据库…');
-        const data = await collectAllData({ binary: binary });
-        setProgress(40, '整理 JSON…');
-        const blob = await jsonDataToBlob(data, function (p) {
-            setProgress(40 + p * 55, '序列化 ' + Math.round(p * 100) + '%');
-        });
-        setProgress(97, '准备保存…');
-        downloadBlob(blob, timestampName('Nano', 'json'));
+        const name = timestampName('Nano', 'json');
+        if (hasNativeChunkSave()) {
+            // APK：从 IndexedDB 逐条读取、逐条写盘，200MB+ 也不会把整库 / 整段 JSON 堆进内存。
+            setProgress(30, '流式写入…');
+            await jsonStreamToNative({ binary: binary }, name, function (records, bytes) {
+                setProgress(50, '已写入 ' + records + ' 条 · ' + fmtBytes(bytes));
+            });
+        } else {
+            if (binary) {
+                setProgress(1, '检查数据体积…');
+                const bytes = await estimateBinaryBytes().catch(function () { return 0; });
+                const limitMb = isIOSDevice() ? 150 : 800;
+                if (bytes / 1048576 >= limitMb) {
+                    throw new Error('图片 / 语音约 ' + fmtBytes(bytes) +
+                        '，浏览器内 JSON 导出需要额外数倍内存，无法在本机安全完成。\n请改用「导出为 ZIP」，或取消勾选「包含图片 / 语音」做轻量备份。');
+                }
+            }
+            const data = await collectAllData({ binary: binary });
+            setProgress(40, '整理 JSON…');
+            const blob = await jsonDataToBlob(data, function (p) {
+                setProgress(40 + p * 55, '序列化 ' + Math.round(p * 100) + '%');
+            });
+            setProgress(97, '准备保存…');
+            await downloadBlob(blob, name);
+        }
         setProgress(100, '完成');
     } finally {
         setTimeout(hideProgress, 900);
@@ -632,12 +1175,64 @@ function generateZipBlob(zip, onPct) {
     });
 }
 
+// Android：ZIP 流每生成一块就交给原生写盘，不在 JS 里累计完整压缩包。
+function generateZipToNative(zip, filename, onPct) {
+    return new Promise(function (resolve, reject) {
+        if (!window.NanoApp.beginSave(filename, 'application/zip')) {
+            reject(new Error('无法创建下载文件，请检查存储权限或剩余空间'));
+            return;
+        }
+        let stream;
+        let failed = null;
+        try {
+            stream = zip.generateInternalStream({
+                type: 'uint8array',
+                compression: 'DEFLATE',
+                compressionOptions: { level: 6 },
+                streamFiles: true
+            });
+        } catch (e) {
+            try { window.NanoApp.endSave(); } catch (e2) {}
+            reject(e);
+            return;
+        }
+        stream.on('data', function (chunk, meta) {
+            if (failed || !chunk || !chunk.length) return;
+            if (!nativeSaveAppendBase64(bytesToBase64(chunk))) failed = new Error('写入文件失败，可能是存储空间不足');
+            if (typeof onPct === 'function' && meta && typeof meta.percent === 'number') onPct(meta.percent / 100);
+        });
+        stream.on('error', function (err) {
+            failed = err || new Error('ZIP 生成失败');
+        });
+        stream.on('end', function () {
+            try { window.NanoApp.endSave(); } catch (e) {}
+            if (failed) reject(failed);
+            else resolve();
+        });
+        try { stream.resume(); } catch (e) {
+            try { window.NanoApp.endSave(); } catch (e2) {}
+            reject(e);
+        }
+    });
+}
+
 /** 导出为 ZIP（binary=false 时跳过图片/语音） */
 async function exportZip(opts) {
     opts = opts || {};
     const binary = opts.binary !== false;
     showProgress(binary ? '正在导出 ZIP（含图片/语音）' : '正在导出 ZIP（轻量）');
     try {
+        if (hasNativeChunkSave()) {
+            // APK：自己写 ZIP 流，逐条读 IndexedDB、逐条写盘；
+            // 不再把 JSZip 对象和整个压缩包留在内存里。
+            setProgress(30, '流式打包…');
+            const name = timestampName('Nano', 'zip');
+            await streamZipToNative({ binary: binary }, name, function (bytes) {
+                setProgress(50, '已写入 ' + fmtBytes(bytes));
+            });
+            setProgress(100, '完成');
+            return;
+        }
         setProgress(1, '加载压缩组件…');
         await ensureJSZip();
 
@@ -740,11 +1335,12 @@ async function exportZip(opts) {
         zip.file('meta.json', JSON.stringify(meta));
 
         setProgress(30, '打包 ZIP…');
+        const name = timestampName('Nano', 'zip');
         const blob = await generateZipBlob(zip, function (p) {
             setProgress(30 + p * 65, '压缩 ' + Math.round(p * 100) + '%');
         });
         setProgress(97, '准备保存…');
-        downloadBlob(blob, timestampName('Nano', 'zip'));
+        await downloadBlob(blob, name);
         setProgress(100, '完成');
     } finally {
         setTimeout(hideProgress, 900);
@@ -1345,10 +1941,30 @@ function triggerFileInput() {
 }
 
 function handleFileSelect(event) {
-    const file = event.target.files[0];
-    if (!file) return;
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+    let file = files[0];
+    if (files.length > 1) {
+        // 分卷导入：把 part001、part002… 按文件名顺序拼接回一个完整备份。
+        if (!files.every(function (f) { return /\.part\d+of\d+/i.test(f.name || ''); })) {
+            alert('请选择同一个备份的全部分卷（文件名应包含 part001of…）；不要只选单个分卷。');
+            return;
+        }
+        const sorted = files.slice().sort(function (a, b) {
+            return String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
+        });
+        const firstName = String(sorted[0].name || 'backup');
+        const mergedName = firstName.replace(/\.part\d+of\d+(\.[^.]+)$/i, '$1');
+        const type = sorted[0].type || (/\.zip$/i.test(firstName) ? 'application/zip' : 'application/json');
+        try {
+            file = new File(sorted, mergedName, { type: type });
+        } catch (e) {
+            file = new Blob(sorted, { type: type });
+            try { file.name = mergedName; } catch (e2) {}
+        }
+    }
     pendingFile = file;
-    openAlert('importConfirm', file.name);
+    openAlert('importConfirm', files.length > 1 ? (files.length + ' 个分卷') : file.name);
     // 注意：这里不要清空 event.target.value。
     // iOS 上清空后 File 句柄会失效，后续 JSZip.loadAsync / file.text() 会一直挂起（一直转）。
     // 统一在导入结束后（executeAction）再清空。

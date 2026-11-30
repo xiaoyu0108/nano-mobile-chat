@@ -1523,7 +1523,7 @@ async function applyRefreshRaw(raw, picks, altId) {
 async function proactiveCharText(ch, isBlocked, msgs) {
   const userName = (readCurrentUser() || {}).name || '用户';
   const ctx = await charContextText(ch, msgs || []);
-  let sys = '你是「' + ch.name + '」。用 iMessage 主动给「' + userName + '」发 1-2 条短消息（主动找 TA，不要等 TA 先说），每条独立一行，每条约 5-25 字，不要标签旁白。\n';
+  let sys = '你是「' + ch.name + '」。用 iMessage 主动给「' + userName + '」发 1-2 条短消息（主动找 TA，不要等 TA 先说），每条独立一行，每条约 5-25 字，不要标签旁白。优先分享自己今天/此刻的一件具体日常或心情，不要只问“在吗/吃了吗/睡了吗”。\n';
   sys += ctx;
   const charBlocked = getSetting(ch.id, 'charBlocked', false);
   if (isBlocked || charBlocked) {
@@ -1541,13 +1541,21 @@ function autoMsgOnChar(c) {
 }
 
 async function buildRefreshReq() {
-  // 只让开启了「主动消息」的角色参与刷新；没勾选的 char/NPC/小号一律不生成。
-  const pool = state.chars.filter(c => c && !/^alt_/.test(c.id) && !c.isAltProbe && !isAssistantChar(c) && autoMsgOnChar(c));
-  // 被拉黑的角色优先；最多 2 个角色。角色消息和陌生人消息在同一次 API 里生成。
-  const blocked = pool.filter(c => getSetting(c.id, 'blocked', false));
-  const others = shuffle(pool.filter(c => !getSetting(c.id, 'blocked', false)));
-  const picks = blocked.concat(others).slice(0, 2).map(c => ({ id: c.id, name: c.name, blocked: getSetting(c.id, 'blocked', false) }));
-  const strangersCount = Math.max(1, 5 - picks.length);
+  // 开启了「主动消息」的角色参与刷新；被用户拉黑 / 角色拉黑用户的角色即使关掉了
+  // 主动消息，也必须参与刷新——现实里被拉黑的人反而更可能主动发短信挽回。
+  const pool = state.chars.filter(c => c && !/^alt_/.test(c.id) && !c.isAltProbe && !isAssistantChar(c) &&
+    (autoMsgOnChar(c) || getSetting(c.id, 'blocked', false) || getSetting(c.id, 'charBlocked', false)));
+  // 被拉黑的角色优先；最多 3 个角色。角色消息和陌生人消息在同一次 API 里生成。
+  const blocked = pool.filter(c => getSetting(c.id, 'blocked', false) || getSetting(c.id, 'charBlocked', false));
+  const others = shuffle(pool.filter(c => !getSetting(c.id, 'blocked', false) && !getSetting(c.id, 'charBlocked', false)));
+  const picks = blocked.concat(others).slice(0, blocked.length ? 3 : 2).map(c => ({
+    id: c.id,
+    name: c.name,
+    blocked: getSetting(c.id, 'blocked', false),
+    charBlocked: getSetting(c.id, 'charBlocked', false)
+  }));
+  // 有拉黑角色时少生成陌生人垃圾短信，别让 5 条全是推销/诈骗。
+  const strangersCount = blocked.length ? 1 : Math.max(1, 5 - picks.length);
   const u = readCurrentUser() || {};
   const userName = u.name || '用户';
   const uSetting = String(u.setting || u.persona || '').replace(/\s+/g, ' ').slice(0, 300);
@@ -1561,24 +1569,26 @@ async function buildRefreshReq() {
     let ctx = '';
     try { ctx = await charContextText(c, oldChat.history || []); } catch (e) {}
     charBlocks += '\n【角色：' + c.name + '】\n' + String(ctx || '').slice(0, 2200) +
-      (pc.blocked ? '\n状态：用户刚刚把你拉黑了，你只能通过短信联系 TA，消息要围绕被拉黑/被冷落/想挽回或质问展开。' : '') +
-      (pc.blocked ? '\n如果文字已经说不通、你真的很想当面把话说清楚，可以在这一行的短信内容最后单独写 [强制线下:一句自然的理由]，系统会把你带到 TA 面前；少用。' : '') +
+      (pc.blocked ? '\n状态：用户刚刚在线上把你拉黑了，你只能通过短信联系 TA，消息要围绕被拉黑/被冷落/想挽回或质问展开；不要只认错，要给出实际行动或下一步。' : '') +
+      (pc.charBlocked ? '\n状态：你之前关掉了和用户的线上聊天（拉黑了用户），现在只能在短信里联系 TA；可以决定是否加回。' : '') +
+      ((pc.blocked || pc.charBlocked) ? '\n如果文字已经说不通、你真的很想当面把话说清楚，可以在这一行的短信内容最后单独写 [强制线下:一句自然的理由]，系统会把你带到 TA 面前；少用。' : '') +
       (recent ? ('\n最近短信：\n' + recent) : '') + '\n';
   }
   // 角色小号：同样并入这一次刷新，不额外调用 API；每天最多一个，同一角色 14 天一次
   let altPick = null;
   try {
     if (localStorage.getItem('nano_imessage_altprobe_' + currentNs()) !== '0') {
-      const _d = new Date();
-      const dayKey = _d.getFullYear() + '-' + (_d.getMonth() + 1) + '-' + _d.getDate();
-      if (localStorage.getItem('nano_imessage_altprobe_day_' + currentNs()) !== dayKey) {
-        const pickedIds = new Set(picks.map(p => String(p.id)));
-        const altPool = pool.filter(c => !pickedIds.has(String(c.id))).filter(c => {
-          const lastChar = parseInt(localStorage.getItem('nano_imessage_altprobe_char_' + currentNs() + '_' + c.id) || '0', 10) || 0;
-          return Date.now() - lastChar >= 14 * 24 * 3600 * 1000;
-        });
-        if (altPool.length && Math.random() <= 0.4) altPick = altPool[Math.floor(Math.random() * altPool.length)];
-      }
+      // 有拉黑角色时，优先让被拉黑的角色伪装成小号接近用户；
+      // 平时从「当前人设绑定的所有角色」里选，不受主动消息开关限制；
+      // 同一个角色 3 天内不重复用小号，但不再限制“每天只能一次”。
+      const blockedPool = pool.filter(c => getSetting(c.id, 'blocked', false) || getSetting(c.id, 'charBlocked', false));
+      const boundPool = state.chars.filter(c => c && !/^alt_/.test(c.id) && !c.isAltProbe && !isAssistantChar(c));
+      const altSource = blockedPool.length ? blockedPool : boundPool;
+      const altPool = altSource.filter(c => {
+        const lastChar = parseInt(localStorage.getItem('nano_imessage_altprobe_char_' + currentNs() + '_' + c.id) || '0', 10) || 0;
+        return Date.now() - lastChar >= 3 * 24 * 3600 * 1000;
+      });
+      if (altPool.length && Math.random() <= (blockedPool.length ? 0.9 : 0.65)) altPick = altPool[Math.floor(Math.random() * altPool.length)];
     }
   } catch (e) {}
   let altBlock = '';
@@ -1595,7 +1605,7 @@ async function buildRefreshReq() {
     + '陌生人短信格式：S|发件人|身份或意图|短信内容\n'
     + '请生成 ' + strangersCount + ' 条 S 行（场景：发错号码、电话推销、App订阅扣费、快递、诈骗、验证码、外卖等）。\n'
     + (picks.length ? ('角色短信格式：C|角色名|回复对象|短信内容\n' +
-        '请为下面每个角色各生成 1~2 条 C 行，角色名必须原样照抄；每条 5~30 字，主动找用户说话，贴合人设和最近短信，不要标签旁白；外国角色每条写成「外语原文||中文翻译」。\n' +
+        '请为下面每个角色各生成 1~2 条 C 行，角色名必须原样照抄；每条 5~30 字，主动找用户说话，贴合人设和最近短信，不要标签旁白；优先分享自己今天/此刻的一件具体日常（开心、难过、购物、吃饭、朋友、路上看到的），不要只会问“在吗/吃了吗/睡了吗”；外国角色每条写成「外语原文||中文翻译」。\n' +
         charBlocks + '\n') : '')
     + (altPick ? ('小号短信格式：A|角色名|网名|公开简介|短信内容\n' +
         '请生成 1~2 条 A 行，角色名、网名、公开简介保持一致；外国角色每条写成「外语原文||中文翻译」。\n' +

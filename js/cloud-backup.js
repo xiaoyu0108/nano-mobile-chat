@@ -12,8 +12,8 @@
     var GH_FILE = 'nano-backup.json';
     var GH_TAG = 'Nano 云端备份';
     // Gist 超过 10MB 的文件无法通过 raw_url 直接下载（官方要求 clone），
-    // 所以分片必须小于 10MB：这里用 8MB。应用层不再限制总大小；
-    // 实际上限由 GitHub Gist（最多 300 个文件）和手机内存决定。
+    // 所以分片必须小于 10MB：这里用 8MB。应用层不限制总大小；
+    // 一个 Gist 满 300 个文件后会自动创建续传 Gist 继续上传。
     var CHUNK_BYTES = 8 * 1024 * 1024;
     // 不设应用层大小上限：无论多少数据都允许走云端。
     // 通过流式压缩 + 逐片上传降低内存峰值，避免大备份把页面撑到被系统重启。
@@ -225,24 +225,42 @@
         }
         try { localStorage.setItem(BACKUP_LOCK_KEY, String(Date.now())); } catch (e) {}
         try {
-            if (typeof collectAllData !== 'function') throw new Error('备份模块未加载，请刷新页面');
+            if (typeof collectAllData !== 'function' && typeof streamBackupJsonChunks !== 'function') {
+                throw new Error('备份模块未加载，请刷新页面');
+            }
             setProgress(4, useBinary ? '读取数据库…' : '读取数据库（轻量备份：跳过图片 / 语音）…');
-            var data = await collectAllData({ binary: useBinary });
-            stripCloudSecrets(data);
+            var canCompress = typeof CompressionStream !== 'undefined';
+            // 新版本支持直接从 IndexedDB 逐条生成 JSON：不先 collectAllData，
+            // 200MB+ 的云端备份也不会因为“整库 + 整段 JSON”同时进内存而重启。
+            var directStream = canCompress && typeof streamBackupJsonChunks === 'function';
+            var data = null;
+            if (!directStream) {
+                data = await collectAllData({ binary: useBinary });
+                stripCloudSecrets(data);
+            }
             setProgress(20, '序列化并压缩数据…');
-            if (typeof CompressionStream !== 'undefined') {
-                // 逐段序列化 → 逐段压缩：峰值只需要「已读取的数据 + 当前一段 JSON」。
+            if (canCompress) {
+                // 逐段序列化 → 逐段压缩：峰值只需要「当前一段 JSON」。
                 var encoder = new TextEncoder();
                 var totalBytes = 0;
                 var cs = new CompressionStream('gzip');
                 var writer = cs.writable.getWriter();
                 var reader = cs.readable.getReader();
                 var writePromise = (async function () {
-                    for (var part of backupJsonChunks(data)) {
-                        var enc = encoder.encode(part);
-                        totalBytes += enc.length;
-                        await writer.write(enc);
-                        if (onProgress) onProgress(totalBytes, 0);
+                    if (directStream) {
+                        for await (var part of streamBackupJsonChunks({ binary: useBinary })) {
+                            var enc = encoder.encode(part);
+                            totalBytes += enc.length;
+                            await writer.write(enc);
+                            if (onProgress) onProgress(totalBytes, 0);
+                        }
+                    } else {
+                        for (var part of backupJsonChunks(data)) {
+                            var enc = encoder.encode(part);
+                            totalBytes += enc.length;
+                            await writer.write(enc);
+                            if (onProgress) onProgress(totalBytes, 0);
+                        }
                     }
                     data = null;
                     await writer.close();
@@ -486,6 +504,14 @@
                     if (name.indexOf(PART_PREFIX) === 0) total += ((g.files[name] && g.files[name].size) || 0);
                 });
             } catch (e) {}
+            // 多 Gist 续传：清单里直接记录了总大小。
+            try {
+                var mtxt = file && typeof file.content === 'string' ? file.content : '';
+                if (mtxt) {
+                    var mm = JSON.parse(mtxt);
+                    if (mm && typeof mm.size === 'number' && mm.size > 0) total = mm.size;
+                }
+            } catch (e) {}
             items.push({
                 id: g.id,
                 desc: g.description,
@@ -580,25 +606,49 @@
                     })
                 });
                 if (!created || !created.id) throw new Error('GitHub 没有返回 Gist ID');
-                var partNames = [];
+                // 单个 Gist 最多 300 个文件；超过后自动创建「续传 Gist」继续上传，
+                // 应用层不再限制总大小。续传 Gist 不参与备份列表，由清单里的 segments 记录。
+                var segments = [{ id: created.id, parts: [] }];
+                var currentSeg = segments[0];
+                var partCount = 0;
                 var totalSize = 0;
                 var partBuf = prefix;
                 var carry = new Uint8Array(0);
                 var uploadPart = async function (content) {
-                    if (partNames.length >= 290) {
-                        throw new Error('备份超过 GitHub Gist 的 300 文件上限。GitHub 是平台限制；可改用 Cloudflare 云端备份，或先清理部分聊天/图片数据。');
+                    if (currentSeg.parts.length >= 290) {
+                        var ov = await ghRequest('/gists', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                description: 'Nano-Cloud-Overflow · ' + fmtTime(new Date()),
+                                public: false,
+                                files: {
+                                    'nano-overflow.json': {
+                                        content: JSON.stringify({
+                                            format: 'nano-cloud-overflow',
+                                            parent: created.id,
+                                            createdAt: new Date().toISOString()
+                                        })
+                                    }
+                                }
+                            })
+                        });
+                        if (!ov || !ov.id) throw new Error('GitHub 没有返回续传 Gist ID');
+                        currentSeg = { id: String(ov.id), parts: [] };
+                        segments.push(currentSeg);
                     }
-                    var name = partName(partNames.length);
+                    var name = partName(currentSeg.parts.length);
                     var f = {};
                     f[name] = { content: content };
-                    await ghRequest('/gists/' + encodeURIComponent(created.id), {
+                    await ghRequest('/gists/' + encodeURIComponent(currentSeg.id), {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ files: f })
                     });
-                    partNames.push(name);
+                    currentSeg.parts.push(name);
+                    partCount++;
                     totalSize += content.length;
-                    setProgress(58 + Math.min(34, partNames.length * 2), '上传分片 ' + partNames.length + '…');
+                    setProgress(58 + Math.min(34, partCount * 2), '上传分片 ' + partCount + '…');
                 };
                 var flushParts = async function () {
                     while (partBuf.length >= CHUNK_BYTES) {
@@ -648,7 +698,8 @@
                 }
                 // 所有分片成功后再把清单标记为完成；中途退出/失败时恢复端会明确提示备份不完整。
                 manifest.complete = true;
-                manifest.parts = partNames;
+                manifest.parts = segments.length === 1 ? segments[0].parts.slice() : [];
+                manifest.segments = segments.map(function (s) { return { id: s.id, parts: s.parts.slice() }; });
                 manifest.size = totalSize;
                 manifest.jsonBytes = packed.jsonBytes;
                 var doneFile = {};
@@ -659,9 +710,13 @@
                     body: JSON.stringify({ files: doneFile })
                 });
                 setProgress(100, '上传完成');
-                if (!isAuto) toast('已上传到 GitHub 私有 Gist（' + partNames.length + ' 个分片）');
+                if (!isAuto) toast('已上传到 GitHub 私有 Gist（' + partCount + ' 个分片）');
             } catch (upErr) {
-                if (created && created.id) {
+                if (typeof segments !== 'undefined' && segments && segments.length) {
+                    for (var si = 0; si < segments.length; si++) {
+                        try { await ghRequest('/gists/' + encodeURIComponent(segments[si].id), { method: 'DELETE' }); } catch (e) {}
+                    }
+                } else if (created && created.id) {
                     try { await ghRequest('/gists/' + encodeURIComponent(created.id), { method: 'DELETE' }); } catch (e) {}
                 }
                 throw upErr;
@@ -694,7 +749,7 @@
         });
         for (var i = Math.max(0, keep); i < autos.length; i++) {
             try {
-                await ghRequest('/gists/' + encodeURIComponent(autos[i].id), { method: 'DELETE' });
+                await deleteGistWithSegments(autos[i].id);
             } catch (e) {}
         }
     }
@@ -729,14 +784,25 @@
             var wrap = JSON.parse(content);
             if (wrap && wrap.format === 'nano-cloud-backup-manifest') {
                 if (wrap.complete === false) throw new Error('这条备份没有上传完成（缺少分片），请删除后重新备份');
-                var names = Array.isArray(wrap.parts) ? wrap.parts : [];
-                if (!names.length) throw new Error('备份清单里没有分片');
                 var pieces = [];
-                for (var pi = 0; pi < names.length; pi++) {
-                    var pf = g.files && g.files[names[pi]];
-                    if (!pf) throw new Error('缺少备份分片：' + names[pi]);
-                    pieces.push(await readGistFile(pf));
-                    setProgress(24 + Math.round(22 * (pi + 1) / names.length), '下载分片 ' + (pi + 1) + '/' + names.length + '…');
+                var totalParts = 0;
+                var doneParts = 0;
+                var segs = (Array.isArray(wrap.segments) && wrap.segments.length)
+                    ? wrap.segments
+                    : [{ id: it.id, parts: (Array.isArray(wrap.parts) ? wrap.parts : []) }];
+                segs.forEach(function (s) { totalParts += (s && Array.isArray(s.parts)) ? s.parts.length : 0; });
+                if (!totalParts) throw new Error('备份清单里没有分片');
+                for (var si = 0; si < segs.length; si++) {
+                    var seg = segs[si] || {};
+                    var segGist = (String(seg.id || '') === String(it.id)) ? g : await ghRequest('/gists/' + encodeURIComponent(seg.id));
+                    var names = Array.isArray(seg.parts) ? seg.parts : [];
+                    for (var pi = 0; pi < names.length; pi++) {
+                        var pf = segGist.files && segGist.files[names[pi]];
+                        if (!pf) throw new Error('缺少备份分片：' + names[pi]);
+                        pieces.push(await readGistFile(pf));
+                        doneParts++;
+                        setProgress(24 + Math.round(22 * doneParts / totalParts), '下载分片 ' + doneParts + '/' + totalParts + '…');
+                    }
                 }
                 content = pieces.join('');
                 pieces = null;
@@ -767,11 +833,33 @@
         }
     }
 
+    async function deleteGistWithSegments(id) {
+        var ids = [String(id)];
+        try {
+            var g = await ghRequest('/gists/' + encodeURIComponent(id));
+            var file = g && g.files && (g.files[GH_FILE] || g.files['nano-overflow.json'] || g.files[Object.keys(g.files)[0]]);
+            var content = await readGistFile(file);
+            var m = content ? JSON.parse(content) : null;
+            if (m && Array.isArray(m.segments)) {
+                m.segments.forEach(function (s) {
+                    if (s && s.id && String(s.id) !== String(id)) ids.push(String(s.id));
+                });
+            }
+        } catch (e) {}
+        for (var i = 0; i < ids.length; i++) {
+            try {
+                await ghRequest('/gists/' + encodeURIComponent(ids[i]), { method: 'DELETE' });
+            } catch (e) {
+                if (i === 0) throw e;
+            }
+        }
+    }
+
     async function ghDelete(it) {
         if (!confirm('删除云端备份「' + (it.desc || '') + '」？\n只删除 GitHub 上的这一条，本机数据不受影响。')) return;
         setGhBusy(true);
         try {
-            await ghRequest('/gists/' + encodeURIComponent(it.id), { method: 'DELETE' });
+            await deleteGistWithSegments(it.id);
             toast('已删除');
             try { await ghLoadList(true); } catch (listErr) { toast('已删除，但刷新列表失败：' + friendlyError(listErr), 4000); }
         } catch (e) {

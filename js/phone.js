@@ -818,6 +818,71 @@ function dataGet(key){
 }
 
 /* =========================================================
+   6.5 手机内容摘要：给角色「知道用户刚刚看了什么」用
+   ========================================================= */
+function flattenPhoneDigest(v, out, depth, label) {
+  if (depth > 5 || out.length > 3200) return;
+  if (typeof v === "string") {
+    const s = v.replace(/\s+/g, " ").trim();
+    if (s.length >= 2 && s.length <= 800 && !/^(https?:|data:|blob:)/i.test(s)) out.push(label + "：" + s);
+    return;
+  }
+  if (Array.isArray(v)) {
+    v.forEach((x, i) => flattenPhoneDigest(x, out, depth + 1, label + "[" + (i + 1) + "]"));
+    return;
+  }
+  if (v && typeof v === "object") {
+    Object.keys(v).forEach(k => {
+      if (/^(avatar|avatarUrl|image|imageData|img|icon|wallpaper|url|src|href|color|bg|background)$/i.test(k)) return;
+      const nv = v[k];
+      let nl = label ? (label + "." + k) : k;
+      if (nl.length > 40) nl = nl.slice(-40);
+      flattenPhoneDigest(nv, out, depth + 1, nl);
+    });
+  }
+}
+function refreshPhoneDigest(charId) {
+  if (!charId) return Promise.resolve();
+  return openDataDB().then(db => new Promise(resolve => {
+    const parts = [];
+    const prefix = "app_" + charId + "_";
+    let total = 0;
+    try {
+      const tx = db.transaction(DATA_STORE, "readonly");
+      const req = tx.objectStore(DATA_STORE).openCursor();
+      req.onsuccess = e => {
+        const cur = e.target.result;
+        if (!cur) return;
+        try {
+          const key = String(cur.key || "");
+          if (key.indexOf(prefix) === 0 && cur.value) {
+            const appId = key.slice(prefix.length);
+            const out = [];
+            flattenPhoneDigest(cur.value.data != null ? cur.value.data : cur.value, out, 0, appId);
+            for (const line of out) {
+              if (total + line.length > 120000) break;
+              parts.push(line);
+              total += line.length + 1;
+            }
+          }
+        } catch (e2) {}
+        try { cur.continue(); } catch (e2) { resolve(); }
+      };
+      req.onerror = () => resolve();
+      tx.onerror = () => { try { db.close(); } catch (e2) {} resolve(); };
+      tx.oncomplete = () => {
+        try { localStorage.setItem("nano_phone_digest_" + charId, parts.slice(0, 3200).join("\n").slice(0, 120000)); } catch (e2) {}
+        try { db.close(); } catch (e2) {}
+        resolve();
+      };
+    } catch (e) {
+      try { db.close(); } catch (e2) {}
+      resolve();
+    }
+  })).catch(() => {});
+}
+
+/* =========================================================
    7. API 调用 + JSON 解析
    ========================================================= */
 function resolveApiHost(rawUrl){
@@ -3916,6 +3981,11 @@ function enterChar(c, id){
   innerTop.style.display = "grid";
   phoneHome.style.display = "grid";
   document.getElementById("checkInnerTitle").textContent = charName(c) + " 的手机";
+  // 用户进入角色手机：写入“对方查看了你的手机”事件，并刷新可检索的手机内容摘要。
+  try {
+    localStorage.setItem("nano_phone_viewed_" + id, JSON.stringify({ at: Date.now(), consumed: false, lastApp: "手机主界面" }));
+    refreshPhoneDigest(id);
+  } catch (e) {}
   applyCharCustom(id);
   updateHomeWidgets();
   // 主屏变为可见后再恢复用户保存的图标 / 小组件摆放。
@@ -4685,6 +4755,7 @@ async function startGeneration(ids){
     });
     try{ if(window.NanoRefresh) NanoRefresh.fail('以下 App 生成失败：' + names.join('、'), { key:'gen', url:'phone:' + genChar.id, title:(genChar.name || 'TA') + ' 的手机' }); }catch(e){}
   }
+  try { if (genChar && genChar.id) refreshPhoneDigest(genChar.id); } catch (e) {}
 }
 
 document.getElementById("checkRunRefresh").onclick = () => {
@@ -4868,6 +4939,19 @@ async function openApp(appId){
   currentAppId = appId;
   appHost.innerHTML = "";
   appHost.classList.add("show");
+  try {
+    if (currentChar) {
+      const el = document.querySelector('#phoneHome [data-app="' + appId + '"]');
+      const appName = (el && (el.getAttribute("aria-label") || (el.querySelector(".app-name") || {}).textContent)) || appId;
+      const key = "nano_phone_viewed_" + currentChar.id;
+      let v = null;
+      try { v = JSON.parse(localStorage.getItem(key) || "null"); } catch (e2) {}
+      if (!v) v = { at: Date.now(), consumed: false, lastApp: appName };
+      v.lastApp = String(appName || appId).trim();
+      v.at = Date.now();
+      localStorage.setItem(key, JSON.stringify(v));
+    }
+  } catch (e2) {}
   await renderAppById(appId);
   /* 正在生成该 App 时，把空态提示换成「正在生成…」 */
   if(genState.running && genState.ids.includes(appId)){

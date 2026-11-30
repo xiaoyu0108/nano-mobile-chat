@@ -1012,7 +1012,7 @@
             var _r = window.NANO_ROOT || '';
             if (!window.NANO_GLOBAL_TEMPLATE) load(_r + 'js/nano-global-template.js?v=20261126e');
             if (!window.NANO_CHAT_TEMPLATE) load(_r + 'js/nano-chat-template.js?v=20261126e');
-            if (!window.NANO_CHAT_TEMPLATE_GRAY_PINK) load(_r + 'js/nano-chat-theme-gray-pink.js?v=20261115a');
+            if (!window.NANO_CHAT_TEMPLATE_GRAY_PINK) load(_r + 'js/nano-chat-theme-gray-pink.js?v=20261130a');
             finish();
         });
         return beautyTemplatesReady;

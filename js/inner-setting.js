@@ -525,21 +525,42 @@
     var cotImportFile = document.getElementById('cotImportFile');
     var cotImportName = document.getElementById('cotImportName');
 
+    var BUILTIN_COT = window.NanoBuiltinCot || {
+        name: '结构化自检 (内置)',
+        content: '你是本轮的自检员。thinking 只写检查结论和决定，不是心声、不是情绪独白、不是正文。按 1~7 逐条写：\n1. 全局 prompt / 全局设置 / 基础设定。\n2. 文风 / 写作风格。\n3. 世界书。\n4. OOC 判定。\n5. 剧情判断。\n6. 禁词 / 红线检索。\n7. 本轮计划与自检。'
+    };
+    function isBuiltinCot(p) {
+        return !!(p && (p.builtin === true || p.name === BUILTIN_COT.name));
+    }
     function readCotPresets() {
+        var arr = [];
         try {
             var raw = localStorage.getItem(COT_PRESETS_KEY);
-            var arr = raw ? JSON.parse(raw) : [];
-            return Array.isArray(arr) ? arr.filter(function(p){ return p && p.name; }) : [];
-        } catch(e) { return []; }
+            arr = raw ? JSON.parse(raw) : [];
+            if (!Array.isArray(arr)) arr = [];
+        } catch(e) { arr = []; }
+        // 内置预设永远排第一，且不能被用户删除 / 覆盖。旧版本删掉后这里会自动补回。
+        var custom = arr.filter(function(p){ return p && p.name && !isBuiltinCot(p); });
+        arr = [{ name: BUILTIN_COT.name, content: BUILTIN_COT.content, builtin: true }].concat(custom);
+        arr = arr.slice(0, 200);
+        try {
+            var next = JSON.stringify(arr);
+            if (localStorage.getItem(COT_PRESETS_KEY) !== next) localStorage.setItem(COT_PRESETS_KEY, next);
+        } catch(e) {}
+        return arr;
     }
     function writeCotPresets(arr) {
-        try { localStorage.setItem(COT_PRESETS_KEY, JSON.stringify((arr || []).slice(0, 200))); } catch(e) {}
+        try {
+            var custom = (arr || []).filter(function(p){ return p && p.name && !isBuiltinCot(p); });
+            var out = [{ name: BUILTIN_COT.name, content: BUILTIN_COT.content, builtin: true }].concat(custom).slice(0, 200);
+            localStorage.setItem(COT_PRESETS_KEY, JSON.stringify(out));
+        } catch(e) {}
     }
     function populateCotPresets() {
         if (!cotPresetSelect) return;
         var presets = readCotPresets();
         cotPresetSelect.innerHTML = '<option value="">-- 选择预设 --</option>' +
-            presets.map(function(p, i){ return '<option value="' + i + '">' + String(p.name).replace(/</g,'&lt;') + '</option>'; }).join('');
+            presets.map(function(p, i){ return '<option value="' + i + '">' + String(p.name).replace(/</g,'&lt;') + (p.builtin ? '（不可删除）' : '') + '</option>'; }).join('');
     }
     function applyPreview(val) {
         cotPreview.textContent = val ? (val.length > 8 ? val.slice(0, 8) + '…' : val) : '未设置';
@@ -557,6 +578,9 @@
 
     function saveCot() {
         var val = cotInput.value.trim();
+        // 选中内置预设时不需要把整段内容存进角色设置：留空即可使用内置自检，
+        // 避免和聊天页内置的 1~7 清单重复一遍。
+        if (val === BUILTIN_COT.content) val = '';
         setSetting('cotPrompt', val);
         applyPreview(val);
         if (window.parent !== window) {
@@ -569,6 +593,7 @@
         cotPresetSave.addEventListener('click', function() {
             var name = cotPresetName.value.trim();
             if (!name) { alert('请输入预设名称'); return; }
+            if (name === BUILTIN_COT.name) { alert('这是内置预设名称，请换一个名字'); return; }
             var arr = readCotPresets();
             arr.push({ name: name, content: cotInput.value.trim() });
             writeCotPresets(arr);
@@ -581,8 +606,10 @@
         cotPresetUpdate.addEventListener('click', function() {
             var idx = cotPresetSelect.value;
             if (idx === '') { alert('请先选择一个预设'); return; }
+            if (isBuiltinCot(readCotPresets()[parseInt(idx)])) { alert('内置思维链预设不可修改'); return; }
             var name = cotPresetName.value.trim();
             if (!name) { alert('请输入预设名称'); return; }
+            if (name === BUILTIN_COT.name) { alert('这是内置预设名称，请换一个名字'); return; }
             var arr = readCotPresets();
             arr[parseInt(idx)] = { name: name, content: cotInput.value.trim() };
             writeCotPresets(arr);
@@ -595,6 +622,7 @@
         cotPresetDelete.addEventListener('click', function() {
             var idx = cotPresetSelect.value;
             if (idx === '') { alert('请先选择一个预设'); return; }
+            if (isBuiltinCot(readCotPresets()[parseInt(idx)])) { alert('内置思维链预设不能删除'); return; }
             if (!confirm('删除此思维链预设？')) return;
             var arr = readCotPresets();
             arr.splice(parseInt(idx), 1);
@@ -646,12 +674,18 @@
                         var ct = String(p.content || p.prompt || p.text || '').trim();
                         if (!ct) return;
                         if (!nm) nm = '导入预设 ' + (arr.length + 1);
+                        if (nm === BUILTIN_COT.name) nm = nm + '（导入）';
                         arr.push({ name: nm, content: ct });
                         added++;
                     });
                     writeCotPresets(arr);
                     populateCotPresets();
-                    if (added) { cotPresetSelect.value = String(arr.length - 1); cotInput.value = arr[arr.length - 1].content; cotPresetName.value = arr[arr.length - 1].name; }
+                    var saved = readCotPresets();
+                    if (added && saved.length) {
+                        cotPresetSelect.value = String(saved.length - 1);
+                        cotInput.value = saved[saved.length - 1].content;
+                        cotPresetName.value = saved[saved.length - 1].name;
+                    }
                     if (cotImportName) cotImportName.textContent = file.name + '（' + added + ' 条）';
                 } else if (name.endsWith('.txt')) {
                     var text = await file.text();
@@ -1410,6 +1444,7 @@
             var sys='你是「'+cName+'」。用户「'+user+'」刚刚在线上聊天里把你拉黑了，你现在无法再在线上给TA发消息，只能通过 iMessage 短信联系TA。'
                 +'请以角色本人的性格，给TA发 2 到 4 条很短的 iMessage 消息（每条不超过22字，每条独立一行）。'
                 +'内容必须围绕“你被TA拉黑了 / 被冷落了”这件事展开：可以是委屈、质问、解释、挽留或故作镇定，让TA明确感觉到你在意这件事。'
+                +'不要只认错，要给出实际行动或下一步；如果短信已经说不通、你真的很想当面把话说清楚，可以在最后一行单独输出 [强制线下:一句自然的理由]，系统会直接把你带到TA面前（只在情绪到了、必须当面解决时才用）。'
                 +'可以提到被拉黑 / 被冷落，但不要说“系统”“AI”“API”等词。'
                 +(isForeign?'\n你是外国人：每条消息用「母语||中文翻译」格式，先母语再中文翻译，两边都写完整。':'')
                 +(setting?('\n【你本人的人设】\n'+String(setting).slice(0,4000)):'');
@@ -1430,6 +1465,7 @@
                 }
                 if(errMsg){ contactFailed(errMsg); return; }
                 var t=pickContent(d);
+                var forceOffline=/(?:\[|【)(?:强制线下|强制见面|强拉线下|拉进线下)\s*[:：]?\s*([^\]】]*)(?:\]|】)/i.exec(String(t));
                 var lines=String(t).replace(/\[[^\]]*\]/g,'').split(/\n+/).map(function(s){return s.trim().replace(/^[-*•\d.、\s]+/,'');}).filter(Boolean).slice(0,4);
                 if(!lines.length){ contactFailed('模型没有返回内容，请检查模型是否可用'); return; }
                 var now=new Date();
@@ -1446,6 +1482,16 @@
                     try{ localStorage.setItem('chat_setting_blockedContacted_'+chatId, String(Date.now())); }catch(e){}
                     notifyIMessageRefresh();
                     try{ if(window.parent!==window) window.parent.postMessage({type:'appNotify',title:(rec&&rec.name)||chatName||'角色',body:(msgs[0]&&msgs[0].text)||'',app:'imessage',avatar:(rec&&rec.avatar)||'',name:(rec&&rec.name)||chatName||'角色'},'*'); }catch(e){}
+                    if(forceOffline){
+                        setTimeout(function(){
+                            try{
+                                if(window.parent!==window){
+                                    var url='offline.html?chat='+encodeURIComponent(chatId)+'&name='+encodeURIComponent(cName)+'&first=1&force=1&at='+Date.now();
+                                    window.parent.postMessage({type:'openFullscreen',url:url,title:'线下',showBack:true,source:'main'},'*');
+                                }
+                            }catch(e){}
+                        },1200);
+                    }
                 });
             }
             proxyFetch(payload, blkToken).then(function(d){

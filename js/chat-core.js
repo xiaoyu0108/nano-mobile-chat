@@ -1172,6 +1172,86 @@
         return lines.join('\n');
     }
 
+    // 用户查看了角色的手机后：让角色知道这件事，并能用关键词检索手机内容。
+    function phoneKeywordHits(digest, userText) {
+        const d = String(digest || "");
+        const text = String(userText || "").slice(0, 240);
+        if (!d || !text.trim()) return "";
+        const stop = {
+            '什么': 1, '怎么': 1, '为什么': 1, '是不是': 1, '可以': 1, '知道': 1, '这个': 1, '那个': 1,
+            '我们': 1, '你们': 1, '他们': 1, '她们': 1, '你的': 1, '我的': 1, '他的': 1, '她的': 1,
+            '一下': 1, '现在': 1, '刚才': 1, '今天': 1, '昨天': 1, '明天': 1, '真的': 1, '没有': 1,
+            '就是': 1, '还是': 1, '但是': 1, '所以': 1, '然后': 1, '如果': 1, '因为': 1, '手机': 1,
+            '看到': 1, '看见': 1, '买了': 1, '买过': 1, '告诉': 1, '觉得': 1, '感觉': 1, '一个': 1,
+            '有没有': 1, '是不是': 1, '可不可以': 1, '在哪里': 1, '多少': 1, '怎么': 1, '干嘛': 1
+        };
+        const cands = [];
+        const seen = {};
+        function add(s) {
+            s = String(s || '').trim();
+            if (s.length < 2 || s.length > 24 || seen[s] || stop[s]) return;
+            seen[s] = 1;
+            cands.push(s);
+        }
+        (text.match(/[A-Za-z0-9][A-Za-z0-9._-]{1,30}/g) || []).forEach(add);
+        const zhRuns = text.match(/[\u4e00-\u9fa5]{2,}/g) || [];
+        zhRuns.forEach(function (run) {
+            add(run);
+            for (let len = 2; len <= 4; len++) {
+                for (let i = 0; i + len <= run.length && cands.length < 90; i++) add(run.slice(i, i + len));
+            }
+        });
+        cands.sort(function (a, b) { return b.length - a.length; });
+        const lower = d.toLowerCase();
+        const out = [];
+        const used = [];
+        for (const c of cands) {
+            const needle = c.toLowerCase();
+            let from = 0;
+            while (from < lower.length && out.length < 3) {
+                const idx = lower.indexOf(needle, from);
+                if (idx < 0) break;
+                if (!used.some(function (u) { return Math.abs(u - idx) < 80; })) {
+                    used.push(idx);
+                    let snippet = d.slice(Math.max(0, idx - 70), Math.min(d.length, idx + c.length + 90));
+                    snippet = snippet.replace(/\s+/g, ' ').trim();
+                    out.push('「' + c + '」→ …' + snippet + '…');
+                }
+                from = idx + Math.max(1, needle.length);
+            }
+            if (out.length >= 3) break;
+        }
+        return out.join('\n').slice(0, 1400);
+    }
+    function phoneViewPromptBlock(userText) {
+        try {
+            const key = 'nano_phone_viewed_' + chatId;
+            const raw = localStorage.getItem(key);
+            if (!raw) return '';
+            let v = null;
+            try { v = JSON.parse(raw); } catch (e) { return ''; }
+            if (!v || !v.at || Date.now() - Number(v.at) > 24 * 3600 * 1000) {
+                try { localStorage.removeItem(key); } catch (e) {}
+                return '';
+            }
+            const digest = localStorage.getItem('nano_phone_digest_' + chatId) || '';
+            const hits = phoneKeywordHits(digest, userText);
+            let out = '';
+            if (!v.consumed) {
+                v.consumed = true;
+                try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {}
+                out += '\n【刚刚发生 · 对方查看了你的手机】\n'
+                    + 'TA 刚刚翻看了你的手机（' + (v.lastApp || '手机主界面') + '）。你要按人设自然反应：可能觉得 TA 不信任你、吃醋、撒娇、表忠、心虚、嘴硬或有点生气。'
+                    + '不要说“系统提示 / 系统事件”，也不要把整个手机内容复述一遍；没被问起就不要主动倒出来。\n';
+            }
+            if (hits) {
+                out += '\n【手机内容检索 · 与 TA 这句话相关】\n' + hits + '\n'
+                    + '这些是你手机里真实存在的内容。TA 问到时可以自然地引用，但不要像数据库一样逐条念；没问就别提。\n';
+            }
+            return out;
+        } catch (e) { return ''; }
+    }
+
     function buildSystemPrompt() {
         // 纳米助手：使用专属系统提示词（前端知识库 + 动作协议）
         if (isNanoChat && window.NanoAssistant) {
@@ -1368,6 +1448,7 @@
         prompt += '8. 严禁替对方说话，严禁预设对方的回答、反应或动作：不要写“你是不是想说…”“你肯定…”“不然你又…”，不要脑补对方的台词、心情、决定，更不要替对方回答。你只能代表你自己。\n';
         prompt += '9. 严禁凭空给「对方（用户）」添加任何病症、身体状况或经历：尤其不得说对方有胃病、失眠、感冒、受伤、例假、抑郁等，除非【对方设定】或【世界书】里明确写了。不要无中生有地“关心”对方的病。\n';
         prompt += '10. 严禁虚构「对方（用户）」的日程、作业、考试、约定或“必须做的事”，也不得替对方安排时间和地点（例如“你明天有物理作业”“我明天在 xx 等你，你必须来”）；这些如果没在【对方设定】【世界书】或你俩真实的聊天里出现过，就不要自己发明。严禁用命令、通牒语气，邀约用商量口吻，对方拒绝就翻篇。\n';
+        prompt += '11. 道歉必须落到行动上：对方生气、难过、委屈或被冷落时，不要只说“我错了 / 我不吵你了 / 你骂我我也认了 / 那今天不烦你了 / 我的错 / 你别生气了”这类只有态度、没有行动的空话。先具体说清你错在哪、接下来怎么做，再做一件看得见的事：转账、礼物、外卖、商城下单、打电话、发定位、约见面，或直接给出一个明确的下一步。认错之后什么都不做，比不认错更让人火大。\n';
         try {
             const __lastUser = (function () {
                 for (let i = messages.length - 1; i >= 0; i--) {
@@ -1651,6 +1732,8 @@
         prompt += '下面所有功能都可以由你主动发起，不必等对方点名；但每次都要有自然的理由，不要为了用功能而用。\n';
         prompt += '有 MCP 工具时，遇到需要实时信息、查询或操作的情况可以主动调用，不要只靠猜。\n';
         prompt += '0. 你是一个会主动推进关系、主动制造画面的人。结合【当下语境、你们的对话、你的人设与情绪】自己判断什么时候该发特殊卡片，不要总是被动等对方开口、被要求了才发。该出手就果断出手，让聊天更有画面感和推进力。\n';
+        prompt += '0.1 特殊卡片不要只靠文字代替：如果你想说“我给你点了 / 我给你买了 / 我转你 / 我去找你 / 我到你楼下了”，就必须用对应的真实格式（[外卖:...] / [gift:...] / [transfer:...] / [商城:...] / [邀请线下:...]），不能只写一句描述。最近 8 条消息里如果一张特殊卡片都没有，而对方此刻不是在认真倾诉、吵架或情绪低落，这一轮就至少主动发一种最贴合场景的卡片（外卖 / 转账 / 礼物 / 商城 / 定位 / 语音 / 引用 / 亲属卡 / 邀请线下任选其一），不要空手回复。\n';
+        prompt += '0.2 主动分享自己的生活：轮到你说话时，主动带一个新话题或今天刚发生的一件具体小事（开心、难过、购物、吃饭、朋友、工作、路上看到的），一次一件，别每次都等对方找话题，也别每句都用“你呢”结尾。对方接话后继续补充新信息、把话题聊下去，而不是回一句就停。\n';
         prompt += '1. 语音 / 表情包 / 定位 / 外卖：结合场景主动发。' + (__vFreq === 'off' ? '' : '想对方了就发 [voice:秒数|内容]，') + '看到好玩的就发 [emoji:名称]，路过有意思的地方就发 [定位:地点]，饭点或对方没好好吃饭可以主动点 [外卖:食品|店铺|价格|备注]。\n';
         prompt += '1.1 图片要克制：[image:描述] 只在「你真的想分享此刻眼前的画面」时才发，对方明显想看、或场景确实值得分享才发；不要为了凑格式硬塞图片，也不要反复发同类的、没信息量的图。\n';
         prompt += '1.2 文字图 [文字图:要展示的文字]：想发一张「白底黑字」的图片（比如把一句话、通知、纸条、便签、截图文字做成图）时用这个，不需要生图、也不耗 API。对方让你发文字图时就用它。\n';
@@ -1701,6 +1784,9 @@
                 prompt += '\n【本轮主动性提醒 · 只在本轮参考】\n';
                 prompt += '不要只做被动回复。如果此刻语境合适，主动做一件推进关系的小事，而不是干等对方开口。可以优先考虑：' + __ideas.join('；') + '。\n';
                 prompt += '尽量在这一轮真正发出其中一个（用对应的特殊格式），不要只口头描述；只选一个最贴合场景的，不要为了用功能而硬塞。如果对方正在认真倾诉、吵架或情绪低落，这一轮就只好好回应。\n';
+                if (!__recentSpecial) {
+                    prompt += '【本轮硬性要求 · 特殊卡片】最近 10 条聊天里一张特殊卡片都没有。这一轮除了正常文字，必须至少真正输出一种特殊格式（外卖 / 转账 / 礼物 / 商城 / 定位 / 语音 / 引用 / 亲属卡 / 邀请线下任选其一），不能只写“我给你点了/我转你/我给你买了”这类描述。只选一个最贴合当下场景的，不要硬塞。\n';
+                }
             }
         } catch (e) {}
 
@@ -1875,6 +1961,17 @@
         try {
             var __cycleBlock = window.NanoCycle && NanoCycle.promptBlock(chatId);
             if (__cycleBlock) prompt += '\n\n' + __cycleBlock;
+        } catch (e) {}
+
+        // 用户查看了角色的手机：触发角色反应，并按用户这句话检索手机内容。
+        try {
+            let __lastUserText = '';
+            for (let i = messages.length - 1; i >= 0; i--) {
+                const m = messages[i];
+                if (m && m.type === 'right' && !m.recalled && !m.isCard) { __lastUserText = String(m.text || ''); break; }
+            }
+            const __phoneViewBlock = phoneViewPromptBlock(__lastUserText);
+            if (__phoneViewBlock) prompt += '\n' + __phoneViewBlock + '\n';
         } catch (e) {}
 
         prompt += '\n\n【输出前最终自检 · 最高优先级】把下面几项过一遍再输出：①语气像普通人，没有命令、油腻称呼（女人/姑娘/女孩/丫头/低吼/揉碎/下巴抵在头顶/乖/听话）；②没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；③没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；④没有“这就够了/我接住你/你不一样”这类套话；⑤没有替用户做决定。' + (__vFreq !== 'off' ? ' 语音必须用 [voice:秒数|内容] 标签，严禁写成“对方发了一条语音（时长x秒），内容是：…”这种描述句。' : ' 本轮语音气泡已关闭，不要输出 [voice:…]。') + ' 发现任何一条就删掉重写。';

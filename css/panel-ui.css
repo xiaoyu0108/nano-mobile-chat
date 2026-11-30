@@ -696,7 +696,7 @@ body.panel-wallet .app {
 body.panel-backup {
     background: #fff !important;
     color: var(--m-ink) !important;
-    padding-top: calc(74px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) !important;
+    padding-top: calc(54px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) !important;
 }
 .panel-backup .navbar {
     position: fixed !important;
@@ -709,31 +709,34 @@ body.panel-backup {
     -webkit-backdrop-filter: none !important;
     display: flex !important;
     align-items: center !important;
-    gap: 10px !important;
-    padding: calc(14px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 20px 12px !important;
+    gap: 8px !important;
+    padding: calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 16px 9px !important;
     min-height: 0 !important;
     z-index: 100 !important;
 }
 .panel-backup .nav-title {
     flex: 1 !important;
     text-align: left !important;
-    font-size: 24px !important;
-    font-weight: 750 !important;
-    letter-spacing: -0.04em !important;
+    font-size: 21px !important;
+    line-height: 1.2 !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.03em !important;
     color: var(--m-ink) !important;
 }
 .panel-backup .nav-icon-btn {
-    width: 36px !important;
-    height: 36px !important;
+    width: 34px !important;
+    height: 34px !important;
     border-radius: 0 !important;
     background: transparent !important;
     color: var(--m-ink) !important;
     flex-shrink: 0 !important;
+    padding: 0 !important;
 }
 .panel-backup .nav-icon-btn svg {
     width: 18px !important;
     height: 18px !important;
     stroke: var(--m-ink) !important;
+    stroke-width: 2 !important;
 }
 .panel-backup main {
     padding: 6px 20px 40px !important;
@@ -836,36 +839,48 @@ body.panel-backup {
 body.panel-storage {
     background: #fff !important;
     color: var(--m-ink) !important;
-    padding-top: calc(74px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) !important;
+    padding-top: calc(54px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) !important;
 }
 .panel-storage .navbar {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
     background: #fff !important;
     border-bottom: 1px solid var(--m-line) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     display: flex !important;
     align-items: center !important;
-    gap: 10px !important;
-    padding: calc(14px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 20px 12px !important;
+    gap: 8px !important;
+    padding: calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 16px 9px !important;
     min-height: 0 !important;
+    z-index: 100 !important;
 }
 .panel-storage .nav-title {
     flex: 1 !important;
     text-align: left !important;
-    font-size: 24px !important;
-    font-weight: 750 !important;
-    letter-spacing: -0.04em !important;
+    font-size: 21px !important;
+    line-height: 1.2 !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.03em !important;
     color: var(--m-ink) !important;
 }
 .panel-storage .nav-icon-btn {
-    width: 36px !important;
-    height: 36px !important;
+    width: 34px !important;
+    height: 34px !important;
     border-radius: 0 !important;
     background: transparent !important;
     color: var(--m-ink) !important;
     flex: none !important;
+    padding: 0 !important;
 }
-.panel-storage .nav-icon-btn svg { stroke: var(--m-ink) !important; }
+.panel-storage .nav-icon-btn svg {
+    width: 18px !important;
+    height: 18px !important;
+    stroke: var(--m-ink) !important;
+    stroke-width: 2 !important;
+}
 .panel-storage main { padding: 6px 20px 40px !important; }
 .panel-storage .overview-card {
     background: #fff !important;

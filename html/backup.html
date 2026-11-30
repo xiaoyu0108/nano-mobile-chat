@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>备份与恢复</title>
     <link rel="stylesheet" href="../css/backup.css?v=20261120a">
-    <link rel="stylesheet" href="../css/panel-ui.css?v=20261126e">
+    <link rel="stylesheet" href="../css/panel-ui.css?v=20261130a">
 <script defer src="../js/appearance.js?v=20261126e"></script>
 </head>
 <body class="panel-backup">
@@ -14,8 +14,8 @@
     <!-- 顶栏：返回 / 备份与恢复 / 刷新 -->
     <nav class="navbar">
         <button class="nav-icon-btn" onclick="goBack()" aria-label="返回" data-back>
-            <svg width="12" height="21" viewBox="0 0 12 21" fill="none">
-                <path d="M10.5 1.5L2 10.5L10.5 19.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="m15 18-6-6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
         </button>
         <div class="nav-title">备份与恢复</div>
@@ -64,7 +64,7 @@
             </button>
         </section>
         <div class="section-footer">
-            导出全部数据：IndexedDB、localStorage、sessionStorage。图片 / 语音多时，建议取消勾选「包含图片 / 语音」做轻量备份，或改用 ZIP / 云端备份；JSON 完整备份需要 base64，体积和内存占用最大，手机容易失败。<b>ZIP</b> 需要 JSZip（已内置，联网时也可回退 CDN）。
+            导出全部数据：IndexedDB、localStorage、sessionStorage。图片 / 语音多时，建议取消勾选「包含图片 / 语音」做轻量备份，或改用 ZIP / 云端备份。<b>APK 端会边导出边分块写入下载目录</b>，不会再一次性把整份文件塞进内存；旧版 APK 会自动分卷，导入时请多选全部分卷。浏览器端 JSON 完整备份仍需 base64，体积和内存占用最大，手机容易失败。<b>ZIP</b> 需要 JSZip（已内置，联网时也可回退 CDN）。
         </div>
 
         <!-- ================= 云端备份 ================= -->
@@ -176,7 +176,7 @@
     </main>
 
     <!-- 隐藏文件选择器 -->
-    <input type="file" id="fileInput" accept=".json,.zip" onchange="handleFileSelect(event)">
+    <input type="file" id="fileInput" accept=".json,.zip" multiple onchange="handleFileSelect(event)">
     <input type="file" id="charFileInput" accept=".json" onchange="handleCharImportFile(event)">
 
     <!-- ================= iOS Alert ================= -->
@@ -207,7 +207,7 @@
     </div>
 
     <script defer src="../js/jszip.min.js"></script>
-    <script defer src="../js/backup.js?v=20261120a"></script>
+    <script defer src="../js/backup.js?v=20261130b"></script>
 <script defer src="../js/api-float.js"></script>
 </body>
 </html>

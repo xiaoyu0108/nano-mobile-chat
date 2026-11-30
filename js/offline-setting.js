@@ -142,6 +142,19 @@ const BUILTIN_COT_CONTENT = (window.NanoBuiltinCot && window.NanoBuiltinCot.cont
   '禁止写“我有点…/心里…/突然觉得…”这类第一人称抒情句，这些属于 [heart]。'
 ].join('\n');
 
+// 内置思维链永远存在：即使旧版本被用户删掉，打开设置页也会自动补回。
+function isBuiltinCotPreset(p) {
+  return !!(p && (p.builtin === true || p.name === BUILTIN_COT_NAME));
+}
+function ensureBuiltinCotPresets() {
+  const list = Array.isArray(cotPresets) ? cotPresets.slice() : [];
+  const custom = list.filter(function (p) { return p && p.name && !isBuiltinCotPreset(p); });
+  const next = [{ name: BUILTIN_COT_NAME, content: BUILTIN_COT_CONTENT, builtin: true }].concat(custom).slice(0, 200);
+  const changed = JSON.stringify(next) !== JSON.stringify(list);
+  cotPresets = next;
+  return changed;
+}
+
 async function loadAllData() {
   try {
     const settingsData = await getStoreData('settings');
@@ -314,6 +327,9 @@ async function loadAllData() {
       }
     } catch (e) {}
 
+    // 无论迁移标记是什么，内置思维链都必须存在；用户删掉后下次打开会自动恢复。
+    try { if (ensureBuiltinCotPresets()) await saveCotPresets(); } catch (e) {}
+
   } catch (e) {
     console.error('加载数据失败:', e);
   }
@@ -336,6 +352,7 @@ async function saveCssPresets() {
 }
 
 async function saveCotPresets() {
+  try { ensureBuiltinCotPresets(); } catch (e) {}
   await putStoreData('cotPresets', { id: COT_PRESETS_ID, presets: cotPresets });
 }
 
@@ -1423,6 +1440,7 @@ document.getElementById('cotPresetSave').onclick = function() {
   const name = document.getElementById('cotPresetName').value.trim();
   const content = document.getElementById('cotText').value.trim();
   if (!name) { showToast('请输入预设名称'); return; }
+  if (name === BUILTIN_COT_NAME) { showToast('这是内置预设名称，请换一个名字'); return; }
   cotPresets.push({ name, content });
   saveCotPresets();
   populateCotPresets();
@@ -1432,9 +1450,11 @@ document.getElementById('cotPresetSave').onclick = function() {
 document.getElementById('cotPresetUpdate').onclick = function() {
   const idx = document.getElementById('cotPresetSelect').value;
   if (idx === '') { showToast('请先选择一个预设'); return; }
+  if (isBuiltinCotPreset(cotPresets[parseInt(idx)])) { showToast('内置思维链预设不可修改'); return; }
   const name = document.getElementById('cotPresetName').value.trim();
   const content = document.getElementById('cotText').value.trim();
   if (!name) { showToast('请输入预设名称'); return; }
+  if (name === BUILTIN_COT_NAME) { showToast('这是内置预设名称，请换一个名字'); return; }
   cotPresets[parseInt(idx)] = { name, content };
   saveCotPresets();
   populateCotPresets();
@@ -1444,6 +1464,7 @@ document.getElementById('cotPresetUpdate').onclick = function() {
 document.getElementById('cotPresetDelete').onclick = function() {
   const idx = document.getElementById('cotPresetSelect').value;
   if (idx === '') { showToast('请先选择一个预设'); return; }
+  if (isBuiltinCotPreset(cotPresets[parseInt(idx)])) { showToast('内置思维链预设不能删除'); return; }
   if (!confirm('删除此思维链预设？')) return;
   cotPresets.splice(parseInt(idx), 1);
   saveCotPresets();

@@ -644,7 +644,7 @@
     return 'nano_travel_share_at_' + ((m && m.id) || 'default');
   }
   function reportFailKey() { return 'nano_travel_report_fail_' + chatId; }
-  var REPORT_EVERY = 4.5 * 86400000;   // 一个 char 约 4~5 天主动报备一次
+  var REPORT_EVERY = 3 * 86400000;     // 一个 char 约 3 天主动报备一次（提高主动分享频率）
   function canReport() {
     var s = store();
     if (!s) return false;

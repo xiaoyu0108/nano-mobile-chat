@@ -106,6 +106,7 @@ html.keyboard-open .chat-container {
 .message-scroll {
     position: absolute; top: 0; left: 0; right: 0; bottom: 0;
     z-index: 1; flex: none; overflow-y: auto;
+    overflow-anchor: none;
     padding-top: calc(var(--chat-top-inset) + var(--chat-top-extra));
     padding-bottom: calc(var(--chat-bottom-inset) + var(--chat-bottom-extra));
     padding-left: 14px; padding-right: 14px;
@@ -118,8 +119,6 @@ html.keyboard-open .chat-container {
 .message-row {
     display: flex; align-items: flex-start; margin-bottom: 14px;
     width: 100%; position: relative;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 80px;
 }
 .message-row.left { justify-content: flex-start; }
 .message-row.right { justify-content: flex-end; }

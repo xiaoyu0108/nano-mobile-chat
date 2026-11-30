@@ -165,6 +165,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .multi-select-bar .ms-right .ms-delete { color: #ff3b30; }
 .message-scroll {
     flex: 1; overflow-y: auto; padding: 8px 14px 22px 14px;
+    overflow-anchor: none;
     /* 不用 -webkit-overflow-scrolling:touch：它会生成合成滚动层，安卓 WebView 上会残留旧像素
        （最后几条消息文字错乱、头像点不动）。iOS 13+ 默认就有惯性滚动。 */
     background: transparent; position: relative;
@@ -194,9 +195,6 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
     display: flex; align-items: flex-start; margin-bottom: 6px;
     width: 100%; position: relative; padding: 2px 0;
     -webkit-user-select: none; user-select: none; cursor: default;
-    /* 长聊天优化：屏幕外的消息跳过布局/绘制，滚动时只处理可见行 */
-    content-visibility: auto;
-    contain-intrinsic-size: auto 80px;
 }
 .message-row.left { justify-content: flex-start; }
 .message-row.right { justify-content: flex-end; }
