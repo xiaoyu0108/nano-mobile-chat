@@ -92,7 +92,7 @@ const CSS_PRESETS_ID = 'css_presets';
 const COT_PRESETS_ID = 'cot_presets';
 const MESSAGES_STORE = 'messages';
 
-  let settings = { id: SETTINGS_ID, style: '', cot: '', wordCount: '', person: 'auto', predictUser: 'forbid', customCSS: '', bgImage: '', autoSummary: true, memThreshold: 5, nsfw: false, maxTokens: '', builtinBody: false, statusBars: [] };
+  let settings = { id: SETTINGS_ID, style: '', cot: '', wordCount: 1500, person: 'third', predictUser: 'medium', customCSS: '', bgImage: '', autoSummary: true, memThreshold: 5, nsfw: false, maxTokens: '', builtinBody: false, statusBars: [] };
 let ruleGroups = [];
 let stylePresets = [];
 let cssPresets = [];
@@ -160,6 +160,10 @@ async function loadAllData() {
     const settingsData = await getStoreData('settings');
     const found = settingsData.find(s => s.id === SETTINGS_ID);
     if (found) settings = found;
+    // 旧记录缺少这些字段时补上新默认值；用户明确选过的值不动。
+    if (settings.wordCount == null || settings.wordCount === '') settings.wordCount = 1500;
+    if (!settings.person) settings.person = 'third';
+    if (!settings.predictUser) settings.predictUser = 'medium';
     if (!Array.isArray(settings.statusBars)) settings.statusBars = [];
     // 旧版内置思维链已直接写进 settings.cot 的，也迁移到新版，避免继续用旧逻辑。
     if (settings.cot && /Reason step by step before you write|Who are \{\{user\}\} and \{\{char\}\} right now/i.test(settings.cot)) {
@@ -2044,8 +2048,8 @@ function updateSummary() {
   if (cotValEl) cotValEl.textContent = settings.cot ? settings.cot.slice(0, 20) : '未设置';
   document.getElementById('cssValue').textContent = settings.customCSS ? '已自定义' : '默认';
   document.getElementById('wordCount').value = settings.wordCount || '';
-  document.getElementById('person').value = settings.person || 'auto';
-  { const pu = document.getElementById('predictUser'); if (pu) pu.value = settings.predictUser || 'forbid'; }
+  document.getElementById('person').value = settings.person || 'third';
+  { const pu = document.getElementById('predictUser'); if (pu) pu.value = settings.predictUser || 'medium'; }
   { const mt = document.getElementById('maxTokens'); if (mt) mt.value = settings.maxTokens || ''; }
   const nsfwSwitch = document.getElementById('nsfwSwitch');
   if (nsfwSwitch) nsfwSwitch.classList.toggle('on', settings.nsfw === true);
@@ -2067,7 +2071,7 @@ function fillSettings() {
   if (cotTextEl) cotTextEl.value = settings.cot || '';
   document.getElementById('cssText').value = settings.customCSS || '';
   document.getElementById('wordCount').value = settings.wordCount || '';
-  document.getElementById('person').value = settings.person || 'auto';
+  document.getElementById('person').value = settings.person || 'third';
   const mt = document.getElementById('memThresholdInput');
   if (mt) mt.value = settings.memThreshold || localStorage.getItem('offline_mem_threshold') || '5';
   setAutoSwitchUI();

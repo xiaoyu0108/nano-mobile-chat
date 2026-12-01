@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>API · 配置</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" media="print" onload="this.media='all'" />
-    <link rel="stylesheet" href="../css/api.css?v=20261102b" />
+    <link rel="stylesheet" href="../css/api.css?v=20261201b" />
     <script defer src="../js/appearance.js?v=20261126e"></script>
 </head>
 <body class="nano-api">
@@ -46,13 +46,14 @@
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">中转地址 <span class="hint">(以 /v1 结尾)</span></label>
-                                <input class="form-control" id="mainUrl" placeholder="https://api.example.com/v1" />
+                                <label class="form-label">接口地址 <span class="hint">(OpenAI 官方：https://api.openai.com/v1；Gemini：https://generativelanguage.googleapis.com/v1beta/openai)</span></label>
+                                <input class="form-control" id="mainUrl" placeholder="https://api.openai.com/v1" />
                             </div>
                             <div class="form-group">
                                 <label class="form-label">接口格式</label>
                                 <select class="form-control" id="mainApiType">
-                                    <option value="openai">OpenAI 兼容 (/chat/completions)</option>
+                                    <option value="openai">OpenAI 官方 / 兼容 (/chat/completions)</option>
+                                    <option value="google">Google Gemini (OpenAI 兼容 /chat/completions)</option>
                                     <option value="anthropic">Anthropic Claude 原生 (/messages)</option>
                                 </select>
                             </div>
@@ -140,11 +141,20 @@
                                 </div>
                             </div>
                             <div class="form-group">
-                                <label class="form-label">中转地址 <span class="hint">(以 /v1 结尾)</span></label>
+                                <label class="form-label">接口类型</label>
+                                <select class="form-control" id="imgApiMode">
+                                    <option value="openai">OpenAI 兼容 / 通用中转</option>
+                                    <option value="nai-direct">NovelAI 直连</option>
+                                    <option value="nai-proxy">NovelAI 自定义代理（Worker）</option>
+                                    <option value="nai-relay">NovelAI 中转站（OpenAI 兼容）</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" id="imgUrlLabel">中转地址 <span class="hint" id="imgUrlHint">(以 /v1 结尾)</span></label>
                                 <input class="form-control" id="imgUrl" placeholder="https://api.example.com/v1" />
                             </div>
                             <div class="form-group">
-                                <label class="form-label">API Key</label>
+                                <label class="form-label" id="imgKeyLabel">API Key</label>
                                 <div class="key-input-wrap">
                                     <input class="form-control" id="imgKey" placeholder="sk-..." type="text" data-masked-key="1" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
                                     <button class="eye-btn" data-target="imgKey" type="button"><i class="fas fa-eye"></i></button>
@@ -182,6 +192,11 @@
                                 </div>
                                 <select class="form-control model-select" id="imgModelSelect"><option value="">请先拉取...</option></select>
                             </div>
+
+                            <button type="button" class="btn" id="naiSettingsBtn" style="display:none;">
+                                <i class="fas fa-sliders-h"></i> NovelAI 参数设置
+                            </button>
+                            <div class="hint" id="naiSummary" style="display:none;margin:0 0 10px;"></div>
                             <div class="connection-status" id="imgStatus"></div>
 
                             <div class="prompt-section">
@@ -199,9 +214,9 @@
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="form-label">正面提示词</label>
+                                        <label class="form-label">正面提示词 / 画师串</label>
                                         <div class="prompt-row">
-                                            <input class="form-control" id="positivePrompt" placeholder="输入正面提示词..." />
+                                            <input class="form-control" id="positivePrompt" placeholder="输入正面提示词 / 画师串..." />
                                             <button class="btn btn-xs" id="addPositive">添加</button>
                                         </div>
                                         <div class="prompt-box-wrap">
@@ -210,9 +225,9 @@
                                         </div>
                                     </div>
                                     <div class="form-group">
-                                        <label class="form-label">反面提示词</label>
+                                        <label class="form-label">反面提示词 / 负面画师串</label>
                                         <div class="prompt-row">
-                                            <input class="form-control" id="negativePrompt" placeholder="输入反面提示词..." />
+                                            <input class="form-control" id="negativePrompt" placeholder="输入反面提示词 / 负面画师串..." />
                                             <button class="btn btn-xs" id="addNegative">添加</button>
                                         </div>
                                         <div class="prompt-box-wrap">
@@ -351,8 +366,95 @@
         </div>
     </div>
 
+    <!-- ===== NovelAI 生图参数弹窗 ===== -->
+    <div class="ios-modal" id="naiModal">
+        <div class="ios-modal-card nai-modal-card">
+            <div class="ios-modal-title">NovelAI 生图参数</div>
+            <div class="nai-modal-body">
+                <div class="hint" style="margin-bottom:12px;">
+                    这些参数只在 NovelAI 直连 / 自定义代理 / 中转站模式下生效；普通 OpenAI 生图不用管。正/反面提示词就是画师串。
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" id="imgNaiModelLabel">模型 ID <span class="hint">(不内置模型列表，请手填)</span></label>
+                    <input class="form-control" id="imgNaiModelCustom" placeholder="填写你的 NovelAI 模型 ID" autocomplete="off" spellcheck="false" />
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group" style="flex:1.4;">
+                        <label class="form-label">图像尺寸 <span class="hint">(推荐竖图 832×1216)</span></label>
+                        <select class="form-control" id="imgNaiSizePreset"></select>
+                    </div>
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">宽 <span class="hint">(64 的倍数)</span></label>
+                        <input class="form-control" id="imgNaiWidth" type="number" min="64" max="2048" step="64" value="832" />
+                    </div>
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">高 <span class="hint">(64 的倍数)</span></label>
+                        <input class="form-control" id="imgNaiHeight" type="number" min="64" max="2048" step="64" value="1216" />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">采样步数 Steps <span class="hint">(推荐 28)</span></label>
+                        <input class="form-control" id="imgNaiSteps" type="number" min="1" max="50" value="28" />
+                    </div>
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">相关性 CFG Scale <span class="hint">(推荐 5)</span></label>
+                        <input class="form-control" id="imgNaiScale" type="number" min="1" max="20" step="0.1" value="5" />
+                    </div>
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">随机种子 Seed <span class="hint">(0=每次随机)</span></label>
+                        <input class="form-control" id="imgNaiSeed" type="number" min="0" max="4294967295" value="0" />
+                    </div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group" style="flex:1.4;">
+                        <label class="form-label">采样器 Sampler <span class="hint">(推荐 Euler Ancestral)</span></label>
+                        <select class="form-control" id="imgNaiSampler"></select>
+                    </div>
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">噪声调度 Noise <span class="hint">(推荐 Karras)</span></label>
+                        <select class="form-control" id="imgNaiNoise"></select>
+                    </div>
+                    <div class="form-group" style="flex:1;">
+                        <label class="form-label">负面预设 UC <span class="hint">(Heavy 最常用)</span></label>
+                        <select class="form-control" id="imgNaiUcPreset"></select>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">质量词与 SMEA</label>
+                    <div class="nai-check-row">
+                        <label><input type="checkbox" id="imgNaiQuality" checked /> 自动加质量词</label>
+                        <label><input type="checkbox" id="imgNaiSmea" /> SMEA（仅 V3）</label>
+                        <label><input type="checkbox" id="imgNaiSmeaDyn" /> SMEA DYN（仅 V3）</label>
+                    </div>
+                </div>
+
+                <div class="nai-note">
+                    <div><b>直连：</b>地址填 <code>https://image.novelai.net</code>，Key 填 NAI 的 Persistent Token；浏览器直连可能被 CORS 拦。</div>
+                    <div><b>自定义代理：</b>先在 Worker 里把上游固定为 <code>https://image.novelai.net/ai/generate-image</code>，并配好 NAI Token；这里只填 Worker 地址和访问 Key，不要再填 NAI 地址。</div>
+                    <div><b>中转站：</b>地址填中转站的 <code>/v1</code> 地址，Key 填中转站 Key；由中转站负责转发。</div>
+                    <div><b>模型：</b>不内置模型列表；中转站能拉取就拉取，拉不到或直连/代理时直接在“模型 ID”里手填。</div>
+                </div>
+
+                <div class="btn-group" style="margin-top:12px;">
+                    <button type="button" class="btn" id="naiResetBtn">恢复推荐值</button>
+                </div>
+            </div>
+            <div class="ios-modal-actions">
+                <button class="ios-modal-btn cancel-btn" id="naiModalClose">关闭</button>
+                <button class="ios-modal-btn confirm-btn" id="naiModalDone">完成</button>
+            </div>
+        </div>
+    </div>
+
     <script defer src="../js/nano-tts.js?v=20261111a"></script>
-    <script defer src="../js/api.js?v=20261129b"></script>
+    <script defer src="../js/nano-nai.js?v=20261201b"></script>
+    <script defer src="../js/api.js?v=20261201d"></script>
 <script defer src="../js/nano-own-back.js"></script>
 </body>
 </html>

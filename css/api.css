@@ -842,3 +842,15 @@ input[data-masked-key="0"] {
     justify-content: center;
     align-self: stretch;
 }
+.nai-check-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:13px;color:var(--text,#333);padding:4px 0}
+.nai-check-row label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.nai-check-row input{width:16px;height:16px}
+.nai-modal-card{width:min(92vw,560px);max-height:86vh;display:flex;flex-direction:column;}
+.nai-modal-body{padding:0 18px 8px;overflow-y:auto;flex:1;text-align:left;}
+.nai-modal-body .form-row{flex-wrap:wrap;}
+.nai-modal-body .form-group{min-width:130px;}
+.nai-modal-body .form-label{color:#3a3a3c;}
+.nai-modal-body .hint{font-weight:400;color:#8e8e93;}
+.nai-note{font-size:12px;line-height:1.65;color:#636366;background:rgba(0,122,255,.06);border:1px solid rgba(0,122,255,.12);border-radius:10px;padding:10px 12px;margin:6px 0 10px;display:flex;flex-direction:column;gap:5px;}
+.nai-note code{font-size:11px;background:rgba(0,0,0,.06);padding:1px 4px;border-radius:4px;word-break:break-all;}
+#naiSettingsBtn{width:100%;margin:0 0 8px;justify-content:center;}

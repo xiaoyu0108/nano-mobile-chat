@@ -178,7 +178,7 @@
     function baseV1(u) {
         var s = cleanUrl(u);
         if (!s) return s;
-        return /\/v1$/i.test(s) ? s : (s.replace(/\/$/, '') + '/v1');
+        return /(?:\/v1|\/openai)$/i.test(s) ? s : (s.replace(/\/$/, '') + '/v1');
     }
 
     // ---------- 设置 ----------

@@ -4,6 +4,11 @@
     var DB_NAME = 'nano_api_db';
     var DB_VERSION = 2;
     var STORE_NAME = 'api_data';
+    // Gemini 的 /models 拉取失败时至少还能手动选到常用模型
+    var GEMINI_FALLBACK_MODELS = [
+        'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite',
+        'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-pro', 'gemini-1.5-flash'
+    ];
 
     function openDB() {
         return new Promise(function (resolve, reject) {
@@ -241,11 +246,24 @@
             mainTemp: parseFloat((document.getElementById('mainTemp') || {}).value) || 0.7,
             linkParserUrl: normUrl((document.getElementById('linkParserUrl') || {}).value),
             linkParserToken: (document.getElementById('linkParserToken') || {}).value || '',
-            imgUrl: normUrl((document.getElementById('imgUrl') || {}).value),
-            imgKey: (document.getElementById('imgKey') || {}).value || '',
-            imgPreset: (document.getElementById('imgPreset') || {}).value || '',
-            imgModel: (document.getElementById('imgModelSelect') || {}).value || '',
-            imgTemp: parseFloat((document.getElementById('imgTemp') || {}).value) || 0.7,
+    imgUrl: normUrl((document.getElementById('imgUrl') || {}).value),
+    imgKey: (document.getElementById('imgKey') || {}).value || '',
+    imgPreset: (document.getElementById('imgPreset') || {}).value || '',
+    imgModel: (document.getElementById('imgModelSelect') || {}).value || '',
+    imgApiMode: (document.getElementById('imgApiMode') || {}).value || 'openai',
+    imgNaiModelCustom: (document.getElementById('imgNaiModelCustom') || {}).value || '',
+    imgNaiWidth: parseInt((document.getElementById('imgNaiWidth') || {}).value, 10) || 832,
+    imgNaiHeight: parseInt((document.getElementById('imgNaiHeight') || {}).value, 10) || 1216,
+    imgNaiSteps: parseInt((document.getElementById('imgNaiSteps') || {}).value, 10) || 28,
+    imgNaiScale: parseFloat((document.getElementById('imgNaiScale') || {}).value) || 5,
+    imgNaiSampler: (document.getElementById('imgNaiSampler') || {}).value || 'k_euler_ancestral',
+    imgNaiNoise: (document.getElementById('imgNaiNoise') || {}).value || 'karras',
+    imgNaiSeed: parseInt((document.getElementById('imgNaiSeed') || {}).value, 10) || 0,
+    imgNaiUcPreset: parseInt((document.getElementById('imgNaiUcPreset') || {}).value, 10) || 0,
+    imgNaiQuality: !!(document.getElementById('imgNaiQuality') || {}).checked,
+    imgNaiSmea: !!(document.getElementById('imgNaiSmea') || {}).checked,
+    imgNaiSmeaDyn: !!(document.getElementById('imgNaiSmeaDyn') || {}).checked,
+    imgTemp: parseFloat((document.getElementById('imgTemp') || {}).value) || 0.7,
             ttsUrl: normUrl((document.getElementById('ttsUrl') || {}).value),
             ttsKey: (document.getElementById('ttsKey') || {}).value || '',
             ttsGroupId: (document.getElementById('ttsGroupId') || {}).value || '',
@@ -312,6 +330,146 @@
         }
     }
 
+    var MAIN_TYPE_DEFAULTS = {
+        openai: 'https://api.openai.com/v1',
+        google: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        anthropic: 'https://api.anthropic.com'
+    };
+    function applyMainTypeUI(type, fillUrl) {
+        type = type || 'openai';
+        var urlEl = document.getElementById('mainUrl');
+        if (!urlEl) return;
+        var cur = String(urlEl.value || '').trim();
+        var known = /^https?:\/\/api\.openai\.com\/v1\/?$|^https?:\/\/generativelanguage\.googleapis\.com\/v1beta\/openai\/?$|^https?:\/\/api\.anthropic\.com\/?$/i.test(cur);
+        var def = MAIN_TYPE_DEFAULTS[type] || '';
+        if (fillUrl && def && (!cur || known)) urlEl.value = def;
+        urlEl.placeholder = def || 'https://api.example.com/v1';
+    }
+
+    // ===== NovelAI 生图设置 =====
+    function naiMeta() {
+        return window.NanoNai || {
+            SAMPLERS: [], NOISE_SCHEDULES: [], UC_PRESETS: [], SIZES: [],
+            DEFAULTS: { model: '', width: 832, height: 1216, steps: 28, scale: 5, sampler: 'k_euler_ancestral', noise: 'karras', ucPreset: 0 }
+        };
+    }
+    function fillSelectOptions(id, items, valueKey, labelKey) {
+        var sel = document.getElementById(id);
+        if (!sel) return;
+        var cur = sel.value;
+        sel.innerHTML = '';
+        items.forEach(function (it) {
+            var opt = document.createElement('option');
+            opt.value = it[valueKey];
+            opt.textContent = it[labelKey];
+            sel.appendChild(opt);
+        });
+        if (cur && Array.from(sel.options).some(function (o) { return o.value === String(cur); })) sel.value = cur;
+    }
+
+    function syncNaiSizePreset() {
+        var sel = document.getElementById('imgNaiSizePreset');
+        var w = parseInt((document.getElementById('imgNaiWidth') || {}).value, 10) || 0;
+        var h = parseInt((document.getElementById('imgNaiHeight') || {}).value, 10) || 0;
+        if (!sel) return;
+        var hit = Array.from(sel.options).find(function (o) { return o.value === (w + 'x' + h); });
+        sel.value = hit ? hit.value : 'custom';
+    }
+    function updateNaiSummary() {
+        var summary = document.getElementById('naiSummary');
+        if (!summary || summary.style.display === 'none') return;
+        var mode = String((document.getElementById('imgApiMode') || {}).value || 'openai');
+        var customModel = String((document.getElementById('imgNaiModelCustom') || {}).value || '').trim();
+        var selectModel = String((document.getElementById('imgModelSelect') || {}).value || '').trim();
+        // 直连/代理只认手填模型；中转站可以手填覆盖，或使用拉取的下拉模型。
+        var model = customModel || ((mode === 'openai' || mode === 'nai-relay') ? selectModel : '');
+        model = model ? (model + ' · ') : '未填模型 · ';
+        var w = (document.getElementById('imgNaiWidth') || {}).value || 832;
+        var h = (document.getElementById('imgNaiHeight') || {}).value || 1216;
+        var steps = (document.getElementById('imgNaiSteps') || {}).value || 28;
+        var scale = (document.getElementById('imgNaiScale') || {}).value || 5;
+        var sampler = (document.getElementById('imgNaiSampler') || {}).value || 'k_euler_ancestral';
+        summary.textContent = model + ' · ' + w + '×' + h + ' · Steps ' + steps + ' · CFG ' + scale + ' · ' + sampler;
+    }
+    function applyImgModeUI(mode, fillUrl) {
+        mode = mode || 'openai';
+        var isNai = mode.indexOf('nai-') === 0;
+        var btn = document.getElementById('naiSettingsBtn');
+        var summary = document.getElementById('naiSummary');
+        if (btn) btn.style.display = isNai ? 'flex' : 'none';
+        if (summary) summary.style.display = isNai ? '' : 'none';
+        var urlEl = document.getElementById('imgUrl');
+        var label = document.getElementById('imgUrlLabel');
+        var hint = document.getElementById('imgUrlHint');
+        var keyEl = document.getElementById('imgKey');
+        var keyLabel = document.getElementById('imgKeyLabel');
+        var meta = naiMeta();
+        var defaults = {
+            openai: '',
+            'nai-direct': 'https://image.novelai.net',
+            'nai-proxy': '',
+            'nai-relay': ''
+        };
+        var titleMap = {
+            openai: '中转地址',
+            'nai-direct': 'NovelAI 地址',
+            'nai-proxy': 'Worker 代理地址',
+            'nai-relay': '中转站地址'
+        };
+        var hintMap = {
+            openai: '(以 /v1 结尾)',
+            'nai-direct': '(默认 image.novelai.net；Key 填 Persistent Token)',
+            'nai-proxy': '(只填 Worker 地址；上游 NAI 在 Worker 里配)',
+            'nai-relay': '(以 /v1 结尾；Key 填中转站 Key)'
+        };
+        var placeholderMap = {
+            openai: 'https://api.example.com/v1',
+            'nai-direct': 'https://image.novelai.net',
+            'nai-proxy': 'https://your-worker.example.com/ai/generate-image',
+            'nai-relay': 'https://api.example.com/v1'
+        };
+        var keyTitleMap = {
+            openai: 'API Key',
+            'nai-direct': 'NovelAI Persistent Token',
+            'nai-proxy': 'Worker 访问 Key',
+            'nai-relay': '中转站 API Key'
+        };
+        if (label && label.childNodes[0]) label.childNodes[0].nodeValue = (titleMap[mode] || '中转地址') + ' ';
+        if (hint) hint.textContent = hintMap[mode] || '';
+        if (keyLabel) keyLabel.textContent = keyTitleMap[mode] || 'API Key';
+        if (urlEl) {
+            var cur = String(urlEl.value || '').trim();
+            var known = /^https?:\/\/api\.openai\.com\/v1\/?$|^https?:\/\/generativelanguage\.googleapis\.com\/v1beta\/openai\/?$|^https?:\/\/image\.novelai\.net\/?$|^https?:\/\/api\.example\.com\/v1\/?$/i.test(cur);
+            var def = defaults[mode] || '';
+            if (fillUrl && (!cur || known)) urlEl.value = def;
+            urlEl.placeholder = placeholderMap[mode] || 'https://api.example.com/v1';
+        }
+        if (keyEl) {
+            keyEl.placeholder = mode === 'nai-direct' ? 'NAI Persistent Token'
+                : (mode === 'nai-proxy' ? 'Worker 访问 Key（不需要鉴权可留空）' : 'sk-...');
+        }
+        // NovelAI 直连/代理没有公开模型列表，不内置模型；中转站仍可拉取。
+        var canPullModels = (mode === 'openai' || mode === 'nai-relay');
+        var modelWrap = document.getElementById('imgModelWrap');
+        var fetchBtn = document.getElementById('imgFetch');
+        if (modelWrap) modelWrap.style.display = canPullModels ? '' : 'none';
+        if (fetchBtn) fetchBtn.style.display = canPullModels ? '' : 'none';
+        var modelLabel = document.getElementById('imgNaiModelLabel');
+        if (modelLabel) {
+            modelLabel.innerHTML = (mode === 'nai-direct' || mode === 'nai-proxy')
+                ? '模型 ID <span class="hint">(必填；直连/代理不内置模型，请手填)</span>'
+                : '模型 ID <span class="hint">(可选；留空用下方拉取/选择的模型)</span>';
+        }
+        if (isNai) {
+            fillSelectOptions('imgNaiSizePreset', (meta.SIZES || []).concat([{ id: 'custom', name: '自定义尺寸', w: 0, h: 0 }]), 'id', 'name');
+            fillSelectOptions('imgNaiSampler', meta.SAMPLERS || [], 'id', 'name');
+            fillSelectOptions('imgNaiNoise', meta.NOISE_SCHEDULES || [], 'id', 'name');
+            fillSelectOptions('imgNaiUcPreset', meta.UC_PRESETS || [], 'id', 'name');
+            syncNaiSizePreset();
+            updateNaiSummary();
+        }
+    }
+
     async function loadAllFromStorage() {
         var data = await getData(CONFIG_KEY, null);
         if (!data) {
@@ -323,8 +481,28 @@
         function setVal(id, val) { var el = document.getElementById(id); if (el && val !== undefined && val !== null) el.value = val; }
         setVal('mainUrl', data.mainUrl); setVal('mainKey', data.mainKey); setVal('mainPreset', data.mainPreset); setVal('mainModelSelect', data.mainModel);
         setVal('mainApiType', data.mainApiType || 'openai');
+        applyMainTypeUI(data.mainApiType || 'openai', false);
         setVal('linkParserUrl', data.linkParserUrl); setVal('linkParserToken', data.linkParserToken);
         setVal('imgUrl', data.imgUrl); setVal('imgKey', data.imgKey); setVal('imgPreset', data.imgPreset); setVal('imgModelSelect', data.imgModel);
+        setVal('imgApiMode', data.imgApiMode || 'openai');
+        setVal('imgNaiModelCustom', data.imgNaiModelCustom || '');
+        // 兼容旧配置：直连/代理以前把 NAI 模型存在下拉里，迁移到手填模型 ID。
+        if (data.imgApiMode && data.imgApiMode.indexOf('nai-') === 0 && !data.imgNaiModelCustom && /^nai-/i.test(String(data.imgModel || ''))) {
+            setVal('imgNaiModelCustom', data.imgModel);
+        }
+        setVal('imgNaiWidth', data.imgNaiWidth || 832);
+        setVal('imgNaiHeight', data.imgNaiHeight || 1216);
+        setVal('imgNaiSteps', data.imgNaiSteps || 28);
+        setVal('imgNaiScale', data.imgNaiScale || 5);
+        setVal('imgNaiSampler', data.imgNaiSampler || 'k_euler_ancestral');
+        setVal('imgNaiNoise', data.imgNaiNoise || 'karras');
+        setVal('imgNaiSeed', data.imgNaiSeed == null ? 0 : data.imgNaiSeed);
+        setVal('imgNaiUcPreset', data.imgNaiUcPreset == null ? 0 : data.imgNaiUcPreset);
+        function setChecked(id, val) { var el = document.getElementById(id); if (el) el.checked = !!val; }
+        setChecked('imgNaiQuality', data.imgNaiQuality !== false);
+        setChecked('imgNaiSmea', !!data.imgNaiSmea);
+        setChecked('imgNaiSmeaDyn', !!data.imgNaiSmeaDyn);
+        applyImgModeUI(data.imgApiMode || 'openai', false);
         setVal('ttsUrl', data.ttsUrl); setVal('ttsKey', data.ttsKey); setVal('ttsGroupId', data.ttsGroupId);
         setVal('ttsMinimaxRegion', data.ttsMinimaxRegion || 'auto');
         setVal('ttsVoice', data.ttsVoice);
@@ -750,29 +928,35 @@
         status.textContent = '正在拉取...';
 
         try {
-            var baseUrl = cleanUrlStr;
-            if (!baseUrl.endsWith('/v1')) {
-                baseUrl = baseUrl.endsWith('/') ? baseUrl + 'v1' : baseUrl + '/v1';
-            }
+    var baseUrl = cleanUrlStr.replace(/\/+$/, '');
+    // Gemini 的 OpenAI 兼容地址是 /v1beta/openai，末尾不能再补 /v1
+    var noV1Suffix = /generativelanguage\.googleapis\.com/i.test(baseUrl) || /\/v1beta\/openai$/i.test(baseUrl);
+    if (!baseUrl.endsWith('/v1') && !noV1Suffix) {
+    baseUrl = baseUrl.endsWith('/') ? baseUrl + 'v1' : baseUrl + '/v1';
+    }
 
             var models = [];
             var isTtsType = (extra.type === 'minimax' || extra.type === 'fishaudio' || extra.type === 'elevenlabs');
             var ttsFromApi = false;
 
-            if (isTtsType) {
-                // TTS：先真实请求服务商/中转的模型列表；没有列表接口时回退内置（Fish 免费模型置顶）。
-                var ttsPulled = await pullTtsModelList(baseUrl, cleanKeyStr, extra.type);
-                models = ttsPulled.list;
-                ttsFromApi = ttsPulled.fromApi;
-            } else {
+    if (isTtsType) {
+    // TTS：先真实请求服务商/中转的模型列表；没有列表接口时回退内置（Fish 免费模型置顶）。
+    var ttsPulled = await pullTtsModelList(baseUrl, cleanKeyStr, extra.type);
+    models = ttsPulled.list;
+    ttsFromApi = ttsPulled.fromApi;
+    } else {
             // 通用 /models
             var modelHeaders = extra.anthropic
                 ? { 'x-api-key': cleanKeyStr, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', 'Content-Type': 'application/json' }
                 : { 'Authorization': 'Bearer ' + cleanKeyStr, 'Content-Type': 'application/json' };
-            var response = await fetch(baseUrl + '/models', {
-                method: 'GET',
-                headers: modelHeaders
-            });
+            var isGoogleMain = modelSelectId === 'mainModelSelect' &&
+                (/generativelanguage\.googleapis\.com/i.test(baseUrl) ||
+                    String((document.getElementById('mainApiType') || {}).value || '') === 'google');
+            try {
+                var response = await fetch(baseUrl + '/models', {
+                    method: 'GET',
+                    headers: modelHeaders
+                });
                 if (!response.ok) {
                     var errorMsg = 'HTTP ' + response.status;
                     try { var errData = await response.json(); errorMsg = (errData.error && errData.error.message) || errData.message || errorMsg; } catch (e) {}
@@ -784,6 +968,11 @@
                     var name = m.id || m.name || m;
                     return { id: name, name: name };
                 });
+            } catch (modelErr) {
+                // Google 的 OpenAI 兼容 /models 偶尔不可用；回退到常用 Gemini 模型，别让整个配置卡死。
+                if (!isGoogleMain) throw modelErr;
+                models = GEMINI_FALLBACK_MODELS.map(function (id) { return { id: id, name: id }; });
+            }
             }
 
             if (!models.length) throw new Error('未找到可用列表');
@@ -831,27 +1020,27 @@
     }
 
     function setupFetch(btnId, urlId, keyId, modelSelectId, statusId, wrapId, extraFn) {
-        document.getElementById(btnId).addEventListener('click', function () {
-            var url = document.getElementById(urlId).value;
-            var key = document.getElementById(keyId).value;
-            var status = document.getElementById(statusId);
-
-            if (!cleanUrl(url)) {
-                status.className = 'status-msg error';
-                status.textContent = '请先输入中转地址';
-                status.style.display = 'block';
-                setTimeout(function () { status.style.display = 'none'; }, 3000);
-                return;
-            }
-            if (!cleanKey(key)) {
-                status.className = 'status-msg error';
-                status.textContent = '请先输入 API Key';
-                status.style.display = 'block';
-                setTimeout(function () { status.style.display = 'none'; }, 3000);
-                return;
-            }
-            fetchModels(cleanUrl(url), cleanKey(key), modelSelectId, statusId, wrapId, extraFn ? extraFn() : {});
-        });
+    document.getElementById(btnId).addEventListener('click', function () {
+    var url = document.getElementById(urlId).value;
+    var key = document.getElementById(keyId).value;
+    var status = document.getElementById(statusId);
+    var extra = extraFn ? extraFn() : {};
+    if (!cleanUrl(url)) {
+    status.className = 'status-msg error';
+    status.textContent = '请先输入地址';
+    status.style.display = 'block';
+    setTimeout(function () { status.style.display = 'none'; }, 3000);
+    return;
+    }
+    if (!cleanKey(key) && !extra.allowNoKey) {
+    status.className = 'status-msg error';
+    status.textContent = '请先输入 API Key';
+    status.style.display = 'block';
+    setTimeout(function () { status.style.display = 'none'; }, 3000);
+    return;
+    }
+    fetchModels(cleanUrl(url), cleanKey(key), modelSelectId, statusId, wrapId, extra);
+    });
     }
 
     // ===== 保存预设 =====
@@ -954,10 +1143,12 @@
 
         await loadPromptsFromStorage();
         await initModelLists();
-        await loadPresetListFromStorage();
-        await loadAllFromStorage();
+    await loadPresetListFromStorage();
+    await loadAllFromStorage();
+    applyMainTypeUI((document.getElementById('mainApiType') || {}).value || 'openai', false);
+    applyImgModeUI((document.getElementById('imgApiMode') || {}).value || 'openai', false);
 
-        updateConnectionStatus('mainStatus', 'mainUrl', 'mainKey', 'mainModelSelect');
+    updateConnectionStatus('mainStatus', 'mainUrl', 'mainKey', 'mainModelSelect');
         updateConnectionStatus('imgStatus', 'imgUrl', 'imgKey', 'imgModelSelect');
         updateConnectionStatus('ttsStatus', 'ttsUrl', 'ttsKey', 'ttsModelSelect');
 
@@ -1035,6 +1226,95 @@
             }
         });
 
+        // 主聊天接口：OpenAI 官方 / Google Gemini / Claude 原生
+        var mainTypeSel = document.getElementById('mainApiType');
+        if (mainTypeSel) {
+            mainTypeSel.addEventListener('change', function () {
+                applyMainTypeUI(this.value, true);
+                saveAllToStorage();
+                updateConnectionStatus('mainStatus', 'mainUrl', 'mainKey', 'mainModelSelect');
+            });
+        }
+
+        // 生图接口：通用 / NovelAI 直连 / 自定义代理 / 中转站
+        var imgModeSel = document.getElementById('imgApiMode');
+        if (imgModeSel) {
+            imgModeSel.addEventListener('change', function () {
+                applyImgModeUI(this.value, true);
+                saveAllToStorage();
+                updateConnectionStatus('imgStatus', 'imgUrl', 'imgKey', 'imgModelSelect');
+            });
+        }
+        var naiSizeSel = document.getElementById('imgNaiSizePreset');
+        if (naiSizeSel) {
+            naiSizeSel.addEventListener('change', function () {
+                var hit = (naiMeta().SIZES || []).find(function (s) { return s.id === this.value; }.bind(this));
+                if (hit) {
+                    var w = document.getElementById('imgNaiWidth');
+                    var h = document.getElementById('imgNaiHeight');
+                    if (w) w.value = hit.w;
+                    if (h) h.value = hit.h;
+                }
+                updateNaiSummary();
+                saveAllToStorage();
+            });
+        }
+        ['imgNaiWidth', 'imgNaiHeight'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.addEventListener('change', function () { syncNaiSizePreset(); updateNaiSummary(); saveAllToStorage(); });
+        });
+        var naiModal = document.getElementById('naiModal');
+        var naiBtn = document.getElementById('naiSettingsBtn');
+        if (naiBtn && naiModal) {
+            naiBtn.addEventListener('click', function () { naiModal.classList.add('active'); });
+        }
+        if (naiModal) {
+            naiModal.addEventListener('change', function () { updateNaiSummary(); saveAllToStorage(); });
+            naiModal.addEventListener('input', function () { updateNaiSummary(); });
+            naiModal.addEventListener('click', function (e) { if (e.target === naiModal) naiModal.classList.remove('active'); });
+        }
+        ['naiModalClose', 'naiModalDone'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.addEventListener('click', function () {
+                saveAllToStorage();
+                if (naiModal) naiModal.classList.remove('active');
+            });
+        });
+        var naiReset = document.getElementById('naiResetBtn');
+        if (naiReset) {
+            naiReset.addEventListener('click', function () {
+                var meta = naiMeta();
+                var d = meta.DEFAULTS || {};
+                var set = function (id, val) { var el = document.getElementById(id); if (el) el.value = val; };
+                var check = function (id, val) { var el = document.getElementById(id); if (el) el.checked = !!val; };
+                set('imgNaiWidth', d.width || 832);
+                set('imgNaiHeight', d.height || 1216);
+                set('imgNaiSteps', d.steps || 28);
+                set('imgNaiScale', d.scale || 5);
+                set('imgNaiSeed', d.seed || 0);
+                set('imgNaiSampler', d.sampler || 'k_euler_ancestral');
+                set('imgNaiNoise', d.noise || 'karras');
+                set('imgNaiUcPreset', d.ucPreset == null ? 0 : d.ucPreset);
+                check('imgNaiQuality', d.quality !== false);
+                check('imgNaiSmea', !!d.smea);
+                check('imgNaiSmeaDyn', !!d.smeaDyn);
+                set('imgNaiModelCustom', '');
+                var sel = document.getElementById('imgModelSelect');
+                if (sel) {
+                    var emptyOpt = Array.from(sel.options).find(function (o) { return o.value === ''; });
+                    if (emptyOpt) sel.value = '';
+                    else sel.selectedIndex = -1;
+                }
+                syncNaiSizePreset();
+                updateNaiSummary();
+                saveAllToStorage();
+            });
+        }
+        var imgModelSel = document.getElementById('imgModelSelect');
+        if (imgModelSel) imgModelSel.addEventListener('change', function () { updateNaiSummary(); });
+        var naiCustomModel = document.getElementById('imgNaiModelCustom');
+        if (naiCustomModel) naiCustomModel.addEventListener('input', function () { updateNaiSummary(); });
+
         // 切换接口类型：自动切换默认地址、显隐 GroupId、更新拉取按钮文案
         var ttsTypeSel = document.getElementById('ttsType');
         if (ttsTypeSel) {
@@ -1064,7 +1344,10 @@
         setupFetch('mainFetch', 'mainUrl', 'mainKey', 'mainModelSelect', 'mainStatus', 'mainModelWrap', function () {
             return { anthropic: String((document.getElementById('mainApiType') || {}).value || '') === 'anthropic' };
         });
-        setupFetch('imgFetch', 'imgUrl', 'imgKey', 'imgModelSelect', 'imgStatus', 'imgModelWrap');
+        setupFetch('imgFetch', 'imgUrl', 'imgKey', 'imgModelSelect', 'imgStatus', 'imgModelWrap', function () {
+            var mode = String((document.getElementById('imgApiMode') || {}).value || 'openai');
+            return { mode: mode, allowNoKey: mode === 'nai-proxy' };
+        });
         setupFetch('ttsFetch', 'ttsUrl', 'ttsKey', 'ttsModelSelect', 'ttsStatus', 'ttsModelWrap', function () {
             return { type: document.getElementById('ttsType').value, groupId: document.getElementById('ttsGroupId').value };
         });

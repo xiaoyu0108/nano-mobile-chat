@@ -1,0 +1,134 @@
+/* nano-nai.js — NovelAI 生图参数常量与请求体构造。
+ * 只提供纯数据与纯函数，不依赖 DOM；API 设置页和生图模块共用。
+ * 注意：不内置模型列表，模型 ID 由用户手填或从中转站拉取。 */
+(function () {
+    'use strict';
+
+    var SAMPLERS = [
+        { id: 'k_euler_ancestral', name: 'Euler Ancestral（推荐）' },
+        { id: 'k_euler', name: 'Euler' },
+        { id: 'k_dpmpp_2s_ancestral', name: 'DPM++ 2S Ancestral' },
+        { id: 'k_dpmpp_2m', name: 'DPM++ 2M' },
+        { id: 'k_dpmpp_sde', name: 'DPM++ SDE' },
+        { id: 'k_dpmpp_2m_sde', name: 'DPM++ 2M SDE' },
+        { id: 'k_dpmpp_3m_sde', name: 'DPM++ 3M SDE' },
+        { id: 'ddim', name: 'DDIM' },
+        { id: 'k_dpm_2', name: 'DPM2' },
+        { id: 'k_dpm_2_ancestral', name: 'DPM2 Ancestral' },
+        { id: 'k_heun', name: 'Heun' }
+    ];
+
+    var NOISE_SCHEDULES = [
+        { id: 'karras', name: 'Karras（推荐）' },
+        { id: 'native', name: 'Native' },
+        { id: 'exponential', name: 'Exponential' },
+        { id: 'polyexponential', name: 'Polyexponential' }
+    ];
+
+    var UC_PRESETS = [
+        { id: 0, name: 'Heavy（默认）' },
+        { id: 1, name: 'Light' },
+        { id: 2, name: 'Human Focus' },
+        { id: 3, name: 'None / 无' }
+    ];
+
+    var SIZES = [
+        { id: '832x1216', name: '竖图 832×1216（推荐）', w: 832, h: 1216 },
+        { id: '1216x832', name: '横图 1216×832', w: 1216, h: 832 },
+        { id: '1024x1024', name: '方图 1024×1024', w: 1024, h: 1024 },
+        { id: '1024x1536', name: '竖图 1024×1536', w: 1024, h: 1536 },
+        { id: '1536x1024', name: '横图 1536×1024', w: 1536, h: 1024 },
+        { id: '768x1344', name: '竖图 768×1344', w: 768, h: 1344 },
+        { id: '1344x768', name: '横图 1344×768', w: 1344, h: 768 },
+        { id: '512x768', name: '竖图 512×768', w: 512, h: 768 },
+        { id: '768x512', name: '横图 768×512', w: 768, h: 512 }
+    ];
+
+    var DEFAULTS = {
+        model: '',
+        width: 832,
+        height: 1216,
+        steps: 28,
+        scale: 5,
+        sampler: 'k_euler_ancestral',
+        noise: 'karras',
+        seed: 0,
+        smea: false,
+        smeaDyn: false,
+        quality: true,
+        ucPreset: 0,
+        cfgRescale: 0,
+        dynamicThresholding: false
+    };
+
+    function isV4(model) { return /nai-diffusion-4/i.test(String(model || '')); }
+    function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
+    function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+    function buildPayload(cfg, prompt, negative, width, height, opts) {
+        cfg = cfg || {};
+        opts = opts || {};
+        var model = String(cfg.imgNaiModelCustom || cfg.imgNaiModel || cfg.imgModel || '').trim();
+        var v4 = isV4(model);
+        var w = Math.round(clamp(num(width, DEFAULTS.width), 64, 2048));
+        var h = Math.round(clamp(num(height, DEFAULTS.height), 64, 2048));
+        var seed = cfg.imgNaiSeed === '' || cfg.imgNaiSeed == null ? DEFAULTS.seed : Math.round(clamp(num(cfg.imgNaiSeed, DEFAULTS.seed), 0, 4294967295));
+        var parameters = {
+            width: w,
+            height: h,
+            scale: clamp(num(cfg.imgNaiScale, DEFAULTS.scale), 1, 20),
+            sampler: String(cfg.imgNaiSampler || DEFAULTS.sampler),
+            steps: Math.round(clamp(num(cfg.imgNaiSteps, DEFAULTS.steps), 1, 50)),
+            n_samples: 1,
+            ucPreset: Math.round(clamp(num(cfg.imgNaiUcPreset, DEFAULTS.ucPreset), 0, 3)),
+            qualityToggle: cfg.imgNaiQuality !== false,
+            dynamic_thresholding: !!cfg.imgNaiDynamicThresholding,
+            controlnet_strength: 1,
+            legacy: false,
+            add_original_image: true,
+            cfg_rescale: clamp(num(cfg.imgNaiCfgRescale, DEFAULTS.cfgRescale), 0, 1),
+            noise_schedule: String(cfg.imgNaiNoise || DEFAULTS.noise),
+            negative_prompt: String(negative || ''),
+            seed: seed
+        };
+        // SMEA 是 V3 的参数；V4 不发送，避免部分中转按严格 schema 拒绝。
+        if (!v4) {
+            parameters.sm = !!cfg.imgNaiSmea;
+            parameters.sm_dyn = !!cfg.imgNaiSmeaDyn;
+        }
+        if (v4) {
+            parameters.params_version = 3;
+            parameters.use_coords = false;
+            parameters.legacy_v3_extend = false;
+            parameters.skip_cfg_above_sigma = null;
+        }
+        var body = {
+            input: String(prompt || ''),
+            model: model,
+            action: 'generate',
+            parameters: parameters
+        };
+        if (v4) {
+            body.v4_prompt = {
+                caption: { base_caption: String(prompt || ''), char_captions: [] },
+                use_coords: false,
+                use_order: true
+            };
+            body.v4_negative_prompt = {
+                caption: { base_caption: String(negative || ''), char_captions: [] },
+                legacy_uc: false
+            };
+        }
+        return body;
+    }
+
+    window.NanoNai = {
+        SAMPLERS: SAMPLERS,
+        NOISE_SCHEDULES: NOISE_SCHEDULES,
+        UC_PRESETS: UC_PRESETS,
+        SIZES: SIZES,
+        DEFAULTS: DEFAULTS,
+        isV4: isV4,
+        buildPayload: buildPayload
+    };
+})();

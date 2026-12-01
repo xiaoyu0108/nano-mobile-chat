@@ -107,7 +107,7 @@
     s = s.replace(/\/chat\/completions$/i, '');
     s = s.replace(/\/embeddings$/i, '');
     s = s.replace(/\/images\/(generations|edits)$/i, '/v1');
-    if (!/\/v1$/i.test(s)) s = s + '/v1';
+    if (!/(?:\/v1|\/openai)$/i.test(s)) s = s + '/v1';
     return s;
   }
   function textEndpoint(base) {

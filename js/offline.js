@@ -326,10 +326,10 @@ async function loadSettingsFromDB() {
           charAvatar: data.charAvatar || '',
           style: data.style || '',
           cot: data.cot || '',
-          wordCount: data.wordCount || '',
+          wordCount: (data.wordCount === 0 || data.wordCount) ? data.wordCount : 1500,
           maxTokens: data.maxTokens || '',
-          person: data.person || 'auto',
-          predictUser: data.predictUser || 'forbid',
+          person: data.person || 'third',
+          predictUser: data.predictUser || 'medium',
           customCSS: data.customCSS || '',
           bgImage: data.bgImage || '',
           memThreshold: data.memThreshold || 5,
@@ -339,9 +339,9 @@ async function loadSettingsFromDB() {
           statusBars: Array.isArray(data.statusBars) ? data.statusBars : []
         });
       };
-      req.onerror = () => resolve({ userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', cot: '', wordCount: '', maxTokens: '', person: 'auto', predictUser: 'forbid', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false, statusBars: [] });
+      req.onerror = () => resolve({ userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', cot: '', wordCount: 1500, maxTokens: '', person: 'third', predictUser: 'medium', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false, statusBars: [] });
     });
-  } catch { return { userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', cot: '', wordCount: '', maxTokens: '', person: 'auto', predictUser: 'forbid', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false }; }
+  } catch { return { userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', cot: '', wordCount: 1500, maxTokens: '', person: 'third', predictUser: 'medium', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false }; }
 }
 
 // 只更新 settings 里的一个字段（用于把旧版内置思维链迁移到最新版）
@@ -514,7 +514,7 @@ function charRegexPromptBlock() {
     } catch (e) { return ''; }
 }
 
-let settings = { userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', wordCount: '', person: 'auto', predictUser: 'forbid', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false, statusBars: [] };
+let settings = { userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', wordCount: 1500, person: 'third', predictUser: 'medium', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false, statusBars: [] };
 let selectMode = false;
 let deleteTarget = null;
 let isReplying = false;
@@ -1800,7 +1800,78 @@ document.getElementById('errorModal').addEventListener('click', function(e) {
 // ============================================================
 // 4. 描写类型解析（不显示标记，只用样式）
 // ============================================================
-function parseContent(text) {
+// 线下 [voice:...] / [call:...] 的富文本渲染。
+// [voice:8|内容] 或 [voice:内容]：显示成语音气泡，三个按钮分别是朗读 / 重roll / 下载。
+// [call:内容]：显示成通话卡片，顶部和底部各一个电话图标。
+const OFF_VOICE_SPEAKER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+const OFF_VOICE_REROLL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6.6"/><path d="M20 4v7h-7"/></svg>';
+const OFF_VOICE_DOWNLOAD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/></svg>';
+const OFF_CALL_PHONE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v2.6a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 3.7 2 2 0 0 1 4.1 1.5h2.6a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L7.6 9.1a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2z"/></svg>';
+const OFF_CALL_END_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14.5c4.2 2.2 11.8 2.2 16 0"/><path d="M6.5 13.2 5 16a1.5 1.5 0 0 0 .7 2l1.7.8a1.5 1.5 0 0 0 1.9-.7l1.1-2.1"/><path d="m17.5 13.2 1.5 2.8a1.5 1.5 0 0 1-.7 2l-1.7.8a1.5 1.5 0 0 1-1.9-.7l-1.1-2.1"/><path d="m3 3 18 18"/></svg>';
+
+function offlineVoiceHTML(raw, role) {
+  let body = String(raw == null ? '' : raw).trim();
+  let duration = '';
+  let text = body;
+  const dm = body.match(/^(\d+(?:\.\d+)?)\s*[|｜]\s*([\s\S]*)$/);
+  if (dm) { duration = dm[1]; text = dm[2]; }
+  let translation = '';
+  const parts = text.split(/\|\|/);
+  if (parts.length > 1) { text = parts[0]; translation = parts.slice(1).join('||').trim(); }
+  text = text.trim();
+  if (!text) return '';
+  if (!duration) duration = String(Math.max(2, Math.min(60, Math.round(text.length / 4))));
+  const isUser = role === 'user';
+  const safeText = escapeHTML(text);
+  const safeTrans = escapeHTML(translation);
+  return '<div class="offline-voice ' + (isUser ? 'is-user' : 'is-char') + '"' +
+    ' data-voice-text="' + safeText + '" data-voice-duration="' + escapeHTML(duration) + '"' +
+    ' data-voice-role="' + (isUser ? 'user' : 'char') + '">' +
+      '<div class="ov-voice-row">' +
+        '<button type="button" class="ov-voice-pill" data-action="offlineVoiceToggle" aria-label="显示语音转文字">' +
+          '<span class="ov-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
+          '<span class="ov-voice-dur">' + escapeHTML(duration) + '"</span>' +
+        '</button>' +
+        '<div class="ov-voice-tools">' +
+          '<button type="button" class="ov-voice-round" data-action="offlineVoicePlay" title="朗读" aria-label="朗读">' + OFF_VOICE_SPEAKER_SVG + '</button>' +
+          '<button type="button" class="ov-voice-round" data-action="offlineVoiceReroll" title="重新生成语音" aria-label="重新生成语音">' + OFF_VOICE_REROLL_SVG + '</button>' +
+          '<button type="button" class="ov-voice-round" data-action="offlineVoiceDownload" title="下载语音" aria-label="下载语音">' + OFF_VOICE_DOWNLOAD_SVG + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ov-voice-text">' + safeText + (safeTrans ? '<span class="ov-voice-trans">' + safeTrans + '</span>' : '') + '</div>' +
+    '</div>';
+}
+
+function offlineCallDivider(label, isEnd) {
+  return '<div class="offline-call-divider ' + (isEnd ? 'is-end' : 'is-start') + '">' +
+    '<span class="oc-line"></span>' +
+    '<span class="oc-label">' + (isEnd ? OFF_CALL_END_SVG : OFF_CALL_PHONE_SVG) + '<span>' + escapeHTML(label) + '</span></span>' +
+    '<span class="oc-line"></span>' +
+  '</div>';
+}
+
+function offlineCallHTML(raw, role) {
+  let body = String(raw == null ? '' : raw).trim();
+  // 线下只是模拟线上通话：开始和结束各是一条假的分割线，不是真的通话页面。
+  if (/^(结束|挂断|通话结束|结束通话|已挂断|挂了|通话已结束)$/i.test(body)) {
+    return offlineCallDivider('结束', true);
+  }
+  const isVideo = /视频/.test(body);
+  const isStart = !body || /^(通话中|开始|来电|语音|语音通话|视频|视频通话)$/i.test(body);
+  const label = isVideo ? '视频通话中' : '通话中';
+  // 兼容旧写法 [call:xxx]：xxx 当作普通正文，不额外做“通话页面”
+  const note = isStart ? '' : body;
+  return offlineCallDivider(label, false) + (note ? offlineNarrationHTML(note) : '');
+}
+
+function offlineNarrationHTML(rawLine) {
+  let processed = escapeHTML(String(rawLine).replace(/^[\s\u3000]+/, ''));
+  processed = processed.replace(/\*\*(.+?)\*\*/g, '<span class="highlight">$1</span>');
+  processed = processed.replace(/——([^——]+)——/g, '<span class="env-block">——$1——</span>');
+  return '<span class="narration-block">' + processed + '</span>';
+}
+
+function parseContent(text, role) {
   if (!text) return '';
   const lines = text.split('\n');
   let result = '';
@@ -1816,6 +1887,25 @@ function parseContent(text) {
     if (hasBlock && pendingBlank) result += '\n';
     pendingBlank = false;
     hasBlock = true;
+
+    // 线下语音 / 通话标记：独占一行或和正文混排都支持
+    const specialRe = /[[【]\s*(voice|call)\s*[:：]\s*([\s\S]*?)[\]】]/gi;
+    if (specialRe.test(rawLine)) {
+      specialRe.lastIndex = 0;
+      let last = 0, m, buf = '';
+      while ((m = specialRe.exec(rawLine))) {
+        const before = rawLine.slice(last, m.index);
+        if (before.trim()) buf += offlineNarrationHTML(before);
+        buf += String(m[1]).toLowerCase() === 'call'
+          ? offlineCallHTML(m[2], role)
+          : offlineVoiceHTML(m[2], role);
+        last = m.index + m[0].length;
+      }
+      const after = rawLine.slice(last);
+      if (after.trim()) buf += offlineNarrationHTML(after);
+      result += buf;
+      continue;
+    }
 
     // 检测标记并移除，只保留内容
     let className = '';
@@ -1843,10 +1933,7 @@ function parseContent(text) {
     } else {
       // 普通文本：去掉模型自己写的段首缩进（全角/半角空格），统一交给 CSS 的
       // text-indent 处理，避免「首段2字符、后面4字符」这种模型缩进与 CSS 叠加的问题
-      let processed = escapeHTML(String(rawLine).replace(/^[\s\u3000]+/, ''));
-      processed = processed.replace(/\*\*(.+?)\*\*/g, '<span class="highlight">$1</span>');
-      processed = processed.replace(/——([^——]+)——/g, '<span class="env-block">——$1——</span>');
-      result += `<span class="narration-block">${processed}</span>`;
+      result += offlineNarrationHTML(rawLine);
     }
   }
 
@@ -1918,7 +2005,7 @@ function stripCardMarkup(s) {
   }
 }
 // 渲染消息正文：一律剥掉 HTML / 状态栏 / 模板代码，只保留可读正文
-function renderOfflineContent(text) {
+function renderOfflineContent(text, role) {
   let s = String(text == null ? '' : text);
   if (!s) return '';
   // 先去掉 markdown 代码围栏标记（```lang / ~~~），但保留里面可读内容——
@@ -1926,7 +2013,7 @@ function renderOfflineContent(text) {
   s = s.replace(/```[a-zA-Z0-9_-]*[ \t]*\n?([\s\S]*?)```/g, '$1')
        .replace(/~~~[a-zA-Z0-9_-]*[ \t]*\n?([\s\S]*?)~~~/g, '$1');
   s = maybeDecodeMarkup(stripStrayMacros(s));
-  return parseContent(stripCardMarkup(s));
+  return parseContent(stripCardMarkup(s), role);
 }
 // 开场白在列表里的预览：始终去掉代码，只给人看文字
 function openingPreview(text) {
@@ -2259,7 +2346,7 @@ function render() {
     }
     const floorNo = messages.indexOf(m) + 1;
 
-    const parsedContent = renderOfflineContent(m.content || '');
+    const parsedContent = renderOfflineContent(m.content || '', m.role);
 
     card.innerHTML = graySakura
       ? graySakuraCardHTML(m, gi, avatarHTML, displayName, isChar, showPlot, parsedContent, floorNo)
@@ -2532,6 +2619,15 @@ chat.addEventListener('click', function(e) {
     var im = messages[i];
     if (im && im.image) showOfflineImageViewer(im.image, im.name || settings.charName, im.imagePrompt || '', im.id);
   }
+  else if (action === 'offlineVoiceToggle') {
+    // 点胶囊只展开/收起转文字，不触发 TTS
+    var voiceBox = e.target.closest('.offline-voice');
+    if (voiceBox) voiceBox.classList.toggle('is-open');
+  }
+  else if (action === 'offlineVoicePlay' || action === 'offlineVoiceReroll' || action === 'offlineVoiceDownload') {
+    var bubble = e.target.closest('.offline-voice');
+    if (bubble) runOfflineVoiceAction(action, bubble);
+  }
   else if (action === 'more') {
     document.querySelectorAll('.more-menu.open').forEach(x => x.classList.remove('open'));
     card.querySelector('.more-menu').classList.toggle('open');
@@ -2561,6 +2657,36 @@ function showToast(text) {
   toast.classList.add('show');
   clearTimeout(showToast.timer);
   showToast.timer = setTimeout(() => toast.classList.remove('show'), 1500);
+}
+
+// 线下语音气泡：只有点击才调用 TTS，不点不合成。
+async function runOfflineVoiceAction(action, bubble) {
+  if (!window.NanoTTS) { showToast('TTS 模块没有加载'); return; }
+  const text = String(bubble.getAttribute('data-voice-text') || '').trim();
+  if (!text) return;
+  const isUser = bubble.getAttribute('data-voice-role') === 'user';
+  const speaker = isUser ? (settings.userName || '我') : (settings.charName || 'TA');
+  const opts = { force: true, chatId: chatId, fresh: action === 'offlineVoiceReroll' };
+  const buttons = bubble.querySelectorAll('button');
+  buttons.forEach((b) => { b.disabled = true; });
+  bubble.classList.add('is-loading');
+  try {
+    if (action === 'offlineVoiceDownload') {
+      await window.NanoTTS.downloadVoice(text, Object.assign({}, opts, {
+        filename: speaker + '-语音-' + Date.now() + '.mp3'
+      }));
+      showToast('语音已开始下载');
+    } else {
+      const got = await window.NanoTTS.getVoiceBlob(text, opts);
+      await window.NanoTTS.playVoiceBlob(got.blob, got.key);
+      showToast(action === 'offlineVoiceReroll' ? '已重新生成并播放' : '正在播放语音');
+    }
+  } catch (e) {
+    showToast('语音生成失败：' + ((e && e.message) || '请先在 API → TTS 配置语音'));
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+    bubble.classList.remove('is-loading');
+  }
 }
 
 function startEdit(i) {
@@ -4582,6 +4708,7 @@ ${offlineStyleLibrary()}
 - 正文每个自然段开头缩进两个字符（首行空两格）。
 - 对话用引号，不加 "他说""她道" 这类多余标签，让读者从语气中感受。
 - 正文里不用「他说 / 她道 / 我：」这类标记前缀，直接写；但最前面的 <think>…</think>、[heart:…] 和末尾的 [plot:…] 是系统硬性格式，必须保留，不能省略。
+- 只有想发语音 / 打电话时才用标记，单独成行：语音写 [voice:秒数|要读的文字]；模拟线上通话时先单独一行 [call:通话中]，通话内容照常写，结束时单独一行 [call:结束]。普通对白不要加标记，不要每句话都发语音；没有标记的仍然按普通文字显示。
 
 【禁止】
 - 禁止评价自己的回答，只呈现画面和感受；禁止解释规则、跳出角色、插入免责声明。
@@ -4707,7 +4834,7 @@ ${offlineStyleLibrary()}
     if (!apiConfig) throw new Error('主 API 未配置');
 
     let mainUrl = String(apiConfig.mainUrl).trim().replace(/\/+$/, '').replace(/([^:])\/{2,}/g, '$1/');
-    if (!/\/v1$/i.test(mainUrl)) mainUrl += '/v1';
+    if (!/(?:\/v1|\/openai)$/i.test(mainUrl)) mainUrl += '/v1';
     const mainKey = String(apiConfig.mainKey || '').trim();
     const mainModel = apiConfig.mainModel || '';
     const isAnthropic = String(apiConfig.mainApiType || '').toLowerCase() === 'anthropic';
@@ -5793,7 +5920,7 @@ async function buildOfflineImageTags(recent, charName) {
     if (!cfg) return '';
     let base = String(cfg.mainUrl || '').trim().replace(/\/+$/, '').replace(/([^:])\/{2,}/g, '$1/');
     base = base.replace(/\/chat\/completions$/i, '');
-    if (!/\/v1$/i.test(base)) base += '/v1';
+    if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
     const nsfw = settings.nsfw === true;
     const sys = '你是 NovelAI / Stable Diffusion 图像提示词工程师。把用户给的中文剧情改写成一行英文 Danbooru tag 串，用逗号分隔，只输出 tag 本身，不要解释、不要换行、不要中文。\n'
       + '必须综合最近整段剧情的场景、人物状态和氛围，而不是只画最后一句话；保留最近几轮里仍然有效的地点、服装、动作和情绪。\n'
@@ -6188,7 +6315,7 @@ async function offExtractViaMain(chatText, label, opts) {
   const cfg = await offMainConfig();
   if (!cfg || !cfg.mainUrl) return '';
   let url = String(cfg.mainUrl).trim().replace(/\/+$/, '').replace(/([^:])\/{2,}/g, '$1/');
-  if (!/\/v1$/i.test(url)) url += '/v1';
+  if (!/(?:\/v1|\/openai)$/i.test(url)) url += '/v1';
   const key = String(cfg.mainKey || '').trim();
   const model = cfg.mainModel || '';
   const where = String(label || '线下长文记录');

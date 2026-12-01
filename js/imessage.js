@@ -324,7 +324,7 @@ function readApiConfig() {
 }
 function apiBase(url) {
   let b = String(url || '').trim().replace(/\/+$/, '');
-  if (!/\/v1$/.test(b)) b += '/v1';
+  if (!/(?:\/v1|\/openai)$/i.test(b)) b += '/v1';
   return b;
 }
 function sendApiFetch(payload, tokenOverride, resultKeyOverride) {

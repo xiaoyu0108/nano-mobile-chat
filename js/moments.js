@@ -1486,7 +1486,7 @@
 
         var endpoint = apiUrl.trim().replace(/\/+$/, '');
         if (!endpoint.includes('/chat/completions')) {
-            if (endpoint.endsWith('/v1')) endpoint = endpoint + '/chat/completions';
+            if (/(?:\/v1|\/openai)$/i.test(endpoint)) endpoint = endpoint + '/chat/completions';
             else endpoint = endpoint + '/v1/chat/completions';
         }
 

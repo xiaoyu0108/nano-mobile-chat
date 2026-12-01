@@ -3588,7 +3588,7 @@ const HaloData = (() => {
   /* 统一补全 /v1，避免出现 /v1/v1 */
   function toV1Base(u) {
     let s = String(u || '').trim().replace(/\/+$/, '');
-    if (!/\/v1$/i.test(s)) s = s + '/v1';
+    if (!/(?:\/v1|\/openai)$/i.test(s)) s = s + '/v1';
     return s;
   }
 

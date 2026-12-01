@@ -1973,46 +1973,259 @@ function handleFileSelect(event) {
 // ================= 单个角色 导出 / 导入 =================
 const CHAR_BACKUP_TYPE = 'nano-single-char-backup';
 
+// 线下聊天（offline.html）按 chatId 存在 MeetSettingsDB，另有一批 offline_* 的 localStorage 状态。
+// 这些 key 不包含角色名，所以以前单角色备份只导出了线上记录，导入后线下楼层全空。
+function offlineStorageKeysForChat(chatId) {
+    const cid = String(chatId || '');
+    if (!cid) return [];
+    const out = [];
+    const exact = [
+        'offline_scene_' + cid,
+        'offline_theaters_' + cid,
+        'offline_stories_' + cid,
+        'nano_offline_invited_' + cid,
+        'nano_chat_mode_' + cid,
+        'nano_recent_offline_' + cid,
+        'nano_last_ai_' + cid,
+        'nano_recent_text_' + cid,
+        'nano_last_preview_' + cid
+    ];
+    const prefixes = [
+        'nano_offline_exited_' + cid + '_',
+        'offline_reply_pending_v1_' + cid + '_',
+        'offline_mem_count_' + cid
+    ];
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k) continue;
+            if (exact.indexOf(k) !== -1) { out.push(k); continue; }
+            for (let j = 0; j < prefixes.length; j++) {
+                const p = prefixes[j];
+                if (k === p || k.indexOf(p + '_') === 0) { out.push(k); break; }
+            }
+        }
+    } catch (e) {}
+    return out;
+}
+
 function charLocalStorageKeys(charId) {
     const out = [];
+    const cid = String(charId || '');
     try {
         for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
             if (!k) continue;
             if (
-                k === 'chat_messages_' + charId ||
-                k === 'chat_reply_pending_' + charId ||
-                k === 'chat_req_' + charId ||
-                k === 'chat_cleared_' + charId ||
-                k === 'nano_moment_img_round_' + charId ||
-                k === 'voice_call_seconds_' + charId
+                k === 'chat_messages_' + cid ||
+                k === 'chat_reply_pending_' + cid ||
+                k === 'chat_req_' + cid ||
+                k === 'chat_cleared_' + cid ||
+                k === 'nano_moment_img_round_' + cid ||
+                k === 'voice_call_seconds_' + cid
             ) { out.push(k); continue; }
-            if (k.indexOf('chat_setting_') === 0 && k.slice(-(charId.length + 1)) === '_' + charId) out.push(k);
+            if (k.indexOf('chat_setting_') === 0 && k.slice(-(cid.length + 1)) === '_' + cid) out.push(k);
+        }
+    } catch (e) {}
+    // 兜底：所有 key 里带角色 id 的本地状态（查手机摘要、钱包、最近签名等）也一起带走
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.indexOf(cid) !== -1 && out.indexOf(k) === -1) out.push(k);
+        }
+    } catch (e) {}
+    offlineStorageKeysForChat(cid).forEach((k) => { if (out.indexOf(k) === -1) out.push(k); });
+    return out;
+}
+
+// 群聊数据：群资料/消息/设置都存在 group_* / nano_groups_* 的 key 里。
+// 单角色备份时只带走「包含这个角色」的群，避免把其它角色的群一起覆盖。
+const GROUP_KEY_PREFIXES = [
+    'group_data_', 'group_msgs_', 'group_settings_', 'group_bg_', 'group_req_',
+    'nano_group_member_state_', 'nano_recent_text_', 'nano_recent_group_'
+];
+
+function groupIdFromStorageKey(key) {
+    const k = String(key || '');
+    for (let i = 0; i < GROUP_KEY_PREFIXES.length; i++) {
+        const p = GROUP_KEY_PREFIXES[i];
+        if (k.indexOf(p) !== 0) continue;
+        let rest = k.slice(p.length);
+        const cut = rest.indexOf('__u__');
+        if (cut >= 0) rest = rest.slice(0, cut);
+        return rest;
+    }
+    return '';
+}
+
+function isBaseGroupStorageKey(key) {
+    const k = String(key || '');
+    if (!k || k.indexOf('__u__') !== -1) return false;
+    return GROUP_KEY_PREFIXES.some((p) => k.indexOf(p) === 0);
+}
+
+function takeGroupRecord(raw) {
+    let g = raw;
+    if (g && typeof g === 'object' && g.value != null) g = g.value;
+    if (typeof g === 'string') { try { g = JSON.parse(g); } catch (e) { g = null; } }
+    return (g && typeof g === 'object') ? g : null;
+}
+
+async function groupIdsWithChar(charId) {
+    const cid = String(charId || '');
+    const ids = {};
+    if (!cid) return ids;
+    const addFromGroup = (gid, g) => {
+        if (!gid || !g || !Array.isArray(g.members)) return;
+        if (g.members.some((m) => String(m && m.id != null ? m.id : m) === cid)) ids[gid] = true;
+    };
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || k.indexOf('group_data_') !== 0) continue;
+            const gid = groupIdFromStorageKey(k);
+            addFromGroup(gid, takeGroupRecord(localStorage.getItem(k)));
+        }
+    } catch (e) {}
+    // localStorage 可能因配额被清过；群数据还有一份镜像在 nano_groups_db。
+    try {
+        const rows = await idbReadAll('nano_groups_db', 'kv');
+        rows.forEach((r) => {
+            const key = String((r && r.key) || '');
+            if (key.indexOf('group_data_') !== 0) return;
+            addFromGroup(groupIdFromStorageKey(key), takeGroupRecord(r.value));
+        });
+    } catch (e) {}
+    return ids;
+}
+
+function groupLocalStorageKeys(ids) {
+    const out = [];
+    if (!ids) return out;
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k) continue;
+            const gid = groupIdFromStorageKey(k);
+            if (gid && ids[gid]) out.push(k);
+        }
+    } catch (e) {}
+    return out;
+}
+
+function groupRegistryEntries(ids) {
+    const out = [];
+    if (!ids) return out;
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || k.indexOf('nano_groups_data') !== 0) continue;
+            let data = null;
+            try { data = JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) {}
+            if (!data || !Array.isArray(data.groups)) continue;
+            const picked = data.groups.filter((g) => g && ids[String(g.id)]);
+            if (picked.length) out.push({ key: k, groups: picked });
         }
     } catch (e) {}
     return out;
 }
 
 function idbReadAll(dbName, storeName) {
-    return openDatabase(dbName).then((db) => new Promise((resolve) => {
-        try {
-            if (!db.objectStoreNames.contains(storeName)) { db.close(); resolve([]); return; }
-            const tx = db.transaction(storeName, 'readonly');
-            getAllRecords(tx.objectStore(storeName)).then((rows) => { db.close(); resolve(rows || []); });
-        } catch (e) { try { db.close(); } catch (e2) {} resolve([]); }
-    })).catch(() => []);
+    // 先探测库是否存在：直接 open(name) 会在库不存在时顺手建一个空库，
+    // 之后 GroupStore 等模块按相同 version 打开时不会再触发 upgrade，反而把功能弄坏。
+    return probeDatabase(dbName).then((info) => {
+        if (!info) return [];
+        return openDatabase(dbName).then((db) => new Promise((resolve) => {
+            try {
+                if (!db.objectStoreNames.contains(storeName)) { db.close(); resolve([]); return; }
+                const tx = db.transaction(storeName, 'readonly');
+                getAllRecords(tx.objectStore(storeName)).then((rows) => { db.close(); resolve(rows || []); });
+            } catch (e) { try { db.close(); } catch (e2) {} resolve([]); }
+        }));
+    }).catch(() => []);
 }
 
-function idbPutRecord(dbName, storeName, key, value) {
-    return openDatabase(dbName).then((db) => new Promise((resolve) => {
-        try {
-            if (!db.objectStoreNames.contains(storeName)) { db.close(); resolve(false); return; }
-            const tx = db.transaction(storeName, 'readwrite');
-            const store = tx.objectStore(storeName);
-            if (store.keyPath) store.put(value); else store.put(value, key);
-            txDone(tx).then(() => { db.close(); resolve(true); });
-        } catch (e) { try { db.close(); } catch (e2) {} resolve(false); }
-    })).catch(() => false);
+// 单角色导入目标库的 store 结构。新设备/新浏览器上这些库可能还不存在，
+// 按这里补建，避免「导入成功但数据写不进去」。
+const CHAR_BACKUP_STORE_SCHEMAS = {
+    'nano_characters_db': { characters: { keyPath: 'id' } },
+    'nano_vector_memory_db': {
+        config: { keyPath: 'key' },
+        chat_state: { keyPath: 'chatId' },
+        chat_messages: { keyPath: 'chatId' },
+        memories: { keyPath: 'id' }
+    },
+    'check_phone_db': { app_data: { keyPath: 'key' } },
+    'nano_mask_db': { mask_data: { keyPath: 'key' } },
+    'MaskAvatarDB': { avatars: { keyPath: 'id' } },
+    'nano_worldbook_db': { worldbook_data: { keyPath: 'key' } },
+    'nano_groups_db': { kv: { keyPath: 'key' } },
+    'NanoMomentsDB': { moments: { keyPath: 'id' } },
+    'nano_imessage_db': { chats: { keyPath: 'id' }, meta: { keyPath: 'key' } },
+    'NanoCoupleSpaceV10': { state: {} },
+    'nano_app_storage': { kv: { keyPath: 'key' } }
+};
+
+function storeSchemaFor(dbName, storeName) {
+    if (CHAR_BACKUP_STORE_SCHEMAS[dbName] && CHAR_BACKUP_STORE_SCHEMAS[dbName][storeName]) {
+        return CHAR_BACKUP_STORE_SCHEMAS[dbName][storeName];
+    }
+    if (/^voice_call_.*_db$/.test(dbName) || /^voice_call_/.test(dbName)) {
+        if (storeName === 'messages') return { keyPath: 'id', autoIncrement: true };
+        if (storeName === 'settings') return { keyPath: 'key' };
+    }
+    return null;
+}
+
+function idbPutRecordsEnsured(dbName, storeName, rows, schema) {
+    if (!rows || !rows.length) return Promise.resolve();
+    return new Promise((resolve) => {
+        let attempts = 0;
+        const open = (version) => {
+            let req;
+            try { req = version ? indexedDB.open(dbName, version) : indexedDB.open(dbName); }
+            catch (e) { resolve(); return; }
+            req.onupgradeneeded = (e) => {
+                try {
+                    const db = e.target.result;
+                    const known = CHAR_BACKUP_STORE_SCHEMAS[dbName] || {};
+                    Object.keys(known).forEach((name) => {
+                        try {
+                            if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, known[name] || {});
+                        } catch (err) {}
+                    });
+                    if (!db.objectStoreNames.contains(storeName)) db.createObjectStore(storeName, schema || {});
+                } catch (e) {}
+            };
+            req.onsuccess = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(storeName) && attempts < 3) {
+                    attempts++;
+                    const v = (db.version || 1) + 1;
+                    try { db.close(); } catch (e) {}
+                    open(v);
+                    return;
+                }
+                if (!db.objectStoreNames.contains(storeName)) { try { db.close(); } catch (e) {} resolve(); return; }
+                try {
+                    const tx = db.transaction(storeName, 'readwrite');
+                    const store = tx.objectStore(storeName);
+                    rows.forEach((r) => {
+                        try {
+                            if (!r || r.value == null) return;
+                            if (store.keyPath) store.put(r.value); else store.put(r.value, r.key);
+                        } catch (e) {}
+                    });
+                    tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onerror = tx.onabort = () => { try { db.close(); } catch (e) {} resolve(); };
+                } catch (e) { try { db.close(); } catch (e2) {} resolve(); }
+            };
+            req.onerror = () => resolve();
+            req.onblocked = () => resolve();
+        };
+        open(0);
+        setTimeout(resolve, 4000);
+    });
 }
 
 // localforage 默认库：库名 localforage、存储 keyvaluepairs（无 keyPath）。
@@ -2058,43 +2271,130 @@ async function listCharactersForBackup() {
 }
 
 async function collectCharBackup(charId) {
-    const character = (await listCharactersForBackup()).find((c) => c.id === charId) || null;
+    charId = String(charId);
+    const character = (await listCharactersForBackup()).find((c) => String(c.id) === charId) || null;
+    const charName = String((character && character.name) || '');
+
+    const groupIds = await groupIdsWithChar(charId);
+    const groupIdList = Object.keys(groupIds);
+    const targetIds = [charId].concat(groupIdList);
 
     const localStorageData = {};
     charLocalStorageKeys(charId).forEach((k) => { try { localStorageData[k] = localStorage.getItem(k); } catch (e) {} });
+    groupLocalStorageKeys(groupIds).forEach((k) => { try { localStorageData[k] = localStorage.getItem(k); } catch (e) {} });
+    groupIdList.forEach((gid) => {
+        offlineStorageKeysForChat(gid).forEach((k) => { try { localStorageData[k] = localStorage.getItem(k); } catch (e) {} });
+    });
 
     const indexedDBData = {};
 
     const chars = await idbReadAll('nano_characters_db', 'characters');
-    const charRow = chars.find((r) => (r.value && r.value.id === charId) || r.key === charId);
+    const charRow = chars.find((r) => (r.value && String(r.value.id) === charId) || String(r.key) === charId);
     if (charRow) indexedDBData['nano_characters_db'] = { characters: [charRow] };
 
+    function idMatches(value) {
+        if (value == null) return false;
+        const s = String(value);
+        if (targetIds.indexOf(s) !== -1) return true;
+        // 有些旧记录把 chatId 存在 value 里，有些直接存在 key 里
+        return false;
+    }
+
     const vmem = {};
-    const configRows = (await idbReadAll('nano_vector_memory_db', 'config')).filter((r) =>
-        ['memlist_' + charId, 'auxchat_' + charId, 'auxmeta_' + charId, 'auxstate_' + charId].indexOf(r.key) !== -1);
+    const configRows = (await idbReadAll('nano_vector_memory_db', 'config')).filter((r) => {
+        const key = String(r.key || '');
+        return targetIds.some((id) => key === id || key === 'memlist_' + id || key === 'auxchat_' + id ||
+            key === 'auxmeta_' + id || key === 'auxstate_' + id);
+    });
     if (configRows.length) vmem.config = configRows;
     const stateRows = (await idbReadAll('nano_vector_memory_db', 'chat_state')).filter((r) =>
-        r.key === charId || (r.value && r.value.chatId === charId));
+        idMatches(r.key) || (r.value && idMatches(r.value.chatId)));
     if (stateRows.length) vmem.chat_state = stateRows;
     const cmRows = (await idbReadAll('nano_vector_memory_db', 'chat_messages')).filter((r) =>
-        r.key === charId || (r.value && r.value.chatId === charId));
+        idMatches(r.key) || (r.value && idMatches(r.value.chatId)));
     if (cmRows.length) vmem.chat_messages = cmRows;
     const memRows = (await idbReadAll('nano_vector_memory_db', 'memories')).filter((r) =>
-        r.value && r.value.chatId === charId);
+        r.value && idMatches(r.value.chatId));
     if (memRows.length) vmem.memories = memRows;
     if (Object.keys(vmem).length) indexedDBData['nano_vector_memory_db'] = vmem;
 
     const phoneRows = (await idbReadAll('check_phone_db', 'app_data')).filter((r) =>
-        typeof r.key === 'string' && (r.key === 'wallpaper_' + charId || r.key.indexOf('icon_' + charId + '_') === 0));
+        typeof r.key === 'string' && r.key.indexOf(charId) !== -1);
     if (phoneRows.length) indexedDBData['check_phone_db'] = { app_data: phoneRows };
 
-    const vcRows = await idbReadAll('voice_call_' + charId, 'messages');
-    if (vcRows.length) indexedDBData['voice_call_' + charId] = { messages: vcRows };
+    // 通话记录的真实库名是 voice_call_<chatId>_db（旧版这里少写了 _db，导致一直没备份到）
+    for (const vcDb of ['voice_call_' + charId + '_db', 'voice_call_' + charId]) {
+        const vcRows = await idbReadAll(vcDb, 'messages');
+        const vcSettings = await idbReadAll(vcDb, 'settings');
+        if (!vcRows.length && !vcSettings.length) continue;
+        indexedDBData[vcDb] = {};
+        if (vcRows.length) indexedDBData[vcDb].messages = vcRows;
+        if (vcSettings.length) indexedDBData[vcDb].settings = vcSettings;
+    }
 
     // localforage 默认库：这里存着完整聊天记录（chat_messages_<id>）等，之前漏了这一块导致导入后没有历史
     const lfRows = (await idbReadAll('localforage', 'keyvaluepairs')).filter((r) =>
-        r && r.key && String(r.key).indexOf(charId) !== -1);
+        r && r.key && targetIds.some((id) => String(r.key).indexOf(id) !== -1));
     if (lfRows.length) indexedDBData['localforage'] = { keyvaluepairs: lfRows };
+
+    // 朋友圈：NanoMomentsDB 的 post 只按作者名记录，没有 charId 字段；
+    // 用角色名匹配作者，同时兼容某些版本写进去的 charId/authorId。
+    const momentRows = (await idbReadAll('NanoMomentsDB', 'moments')).filter((r) => {
+        const v = (r && r.value) || {};
+        if (String(v.charId || '') === charId || String(v.authorId || '') === charId) return true;
+        if (charName && String(v.author || '') === charName) return true;
+        if (charName && Array.isArray(v.comments) &&
+            v.comments.some((c) => c && String(c.user || '') === charName)) return true;
+        if (charName && Array.isArray(v.likes) && v.likes.some((n) => String(n) === charName)) return true;
+        return false;
+    });
+    if (momentRows.length) indexedDBData['NanoMomentsDB'] = { moments: momentRows };
+
+    // iMessage 私聊按角色 id 存；情侣空间按角色 id 存；钱包/家庭卡等零散状态在 nano_app_storage.kv。
+    const imRows = (await idbReadAll('nano_imessage_db', 'chats')).filter((r) => {
+        if (!r) return false;
+        return String(r.key || '').indexOf(charId) !== -1 ||
+            String((r.value && r.value.id) || '').indexOf(charId) !== -1;
+    });
+    if (imRows.length) indexedDBData['nano_imessage_db'] = { chats: imRows };
+
+    const coupleRows = (await idbReadAll('NanoCoupleSpaceV10', 'state')).filter((r) =>
+        String(r && r.key) === charId || String((r && r.value && r.value.char && r.value.char.id) || '') === charId);
+    if (coupleRows.length) indexedDBData['NanoCoupleSpaceV10'] = { state: coupleRows };
+
+    const appStorageRows = (await idbReadAll('nano_app_storage', 'kv')).filter((r) =>
+        r && String(r.key || '').indexOf(charId) !== -1);
+    if (appStorageRows.length) indexedDBData['nano_app_storage'] = { kv: appStorageRows };
+
+    // 线下聊天楼层：offline.html 把消息存在 MeetSettingsDB.messages，按 chatId 区分。
+    // 以前单角色备份没带这一块，所以「只在线下聊过」的角色导入后楼层是空的。
+    const offRows = (await idbReadAll('MeetSettingsDB', 'messages')).filter((r) =>
+        r && r.value && idMatches(r.value.chatId));
+    if (offRows.length) indexedDBData['MeetSettingsDB'] = { messages: offRows };
+
+    // 群聊的本地缓存镜像（GroupStore 会把 group_* 写进 nano_groups_db.kv）
+    let groupRegistry = groupRegistryEntries(groupIds);
+    if (groupIdList.length) {
+        const allGroupRows = await idbReadAll('nano_groups_db', 'kv');
+        const gRows = allGroupRows.filter((r) => {
+            const gid = groupIdFromStorageKey(r && r.key);
+            return gid && groupIds[gid];
+        });
+        if (gRows.length) indexedDBData['nano_groups_db'] = { kv: gRows };
+
+        // 注册表也可能只在 IndexedDB 里：补一份，导入时按群 id 合并，不覆盖其它群。
+        allGroupRows.forEach((r) => {
+            const key = String((r && r.key) || '');
+            if (key.indexOf('nano_groups_data') !== 0) return;
+            const data = takeGroupRecord(r.value);
+            if (!data || !Array.isArray(data.groups)) return;
+            const picked = data.groups.filter((g) => g && groupIds[String(g.id)]);
+            if (!picked.length) return;
+            const found = groupRegistry.find((x) => String(x.key) === key);
+            if (found) found.groups = found.groups.concat(picked);
+            else groupRegistry.push({ key: key, groups: picked });
+        });
+    }
 
     let mask = null, maskAvatar = null;
     const bindUser = character && character.bindUser;
@@ -2102,16 +2402,16 @@ async function collectCharBackup(charId) {
         const maskRows = await idbReadAll('nano_mask_db', 'mask_data');
         // mask_data 存的是 {key:'data', value:{masks,...}}，需要多取一层 value
         const maskRec = maskRows.find((r) => r.value && r.value.value && Array.isArray(r.value.value.masks));
-        if (maskRec) mask = maskRec.value.value.masks.find((m) => m.id === bindUser) || null;
+        if (maskRec) mask = maskRec.value.value.masks.find((m) => String(m.id) === String(bindUser)) || null;
         if (!mask) {
             try {
                 const raw = localStorage.getItem('nano_mask_data');
                 const d = raw ? JSON.parse(raw) : null;
-                if (d && Array.isArray(d.masks)) mask = d.masks.find((m) => m.id === bindUser) || null;
+                if (d && Array.isArray(d.masks)) mask = d.masks.find((m) => String(m.id) === String(bindUser)) || null;
             } catch (e) {}
         }
         const avRows = await idbReadAll('MaskAvatarDB', 'avatars');
-        const avRow = avRows.find((r) => r.key === bindUser || (r.value && r.value.id === bindUser));
+        const avRow = avRows.find((r) => String(r.key) === String(bindUser) || (r.value && String(r.value.id) === String(bindUser)));
         if (avRow) maskAvatar = avRow.value;
     }
 
@@ -2121,17 +2421,19 @@ async function collectCharBackup(charId) {
     const wbRec = wbRows.find((r) => r.value && r.value.value && Array.isArray(r.value.value.files));
     if (wbRec) {
         worldbookFiles = wbRec.value.value.files.filter((f) =>
-            f && Array.isArray(f.boundCharacters) && f.boundCharacters.indexOf(charId) !== -1);
+            f && Array.isArray(f.boundCharacters) &&
+            f.boundCharacters.some((id) => String(id) === charId));
     }
 
     return {
-        meta: { type: CHAR_BACKUP_TYPE, version: 1, charId: charId, name: (character && character.name) || '', exportedAt: new Date().toISOString() },
+        meta: { type: CHAR_BACKUP_TYPE, version: 2, charId: charId, name: (character && character.name) || '', exportedAt: new Date().toISOString() },
         character: character,
         localStorage: localStorageData,
         indexedDB: indexedDBData,
         mask: mask,
         maskAvatar: maskAvatar,
-        worldbookFiles: worldbookFiles
+        worldbookFiles: worldbookFiles,
+        groupRegistry: groupRegistry
     };
 }
 
@@ -2156,11 +2458,96 @@ async function mergeWorldbookFiles(files) {
         const idx = data.files.findIndex((x) => x && x.id === f.id);
         if (idx >= 0) data.files[idx] = f; else data.files.push(f);
     });
-    await idbPutRecord('nano_worldbook_db', 'worldbook_data', 'data', { key: 'data', value: data });
+    await idbPutRecordsEnsured('nano_worldbook_db', 'worldbook_data',
+        [{ key: 'data', value: { key: 'data', value: data } }], { keyPath: 'key' });
     try { localStorage.setItem('nano_worldbook_data_v5', JSON.stringify(data)); } catch (e) {}
 }
 
+// 线下消息库可能还没在新设备上创建。这里按 offline.js 的结构补建 messages 表，
+// 否则单角色导入时找不到 store，线下楼层就会静默丢失。
+function idbPutMeetSettingsMessages(rows) {
+    if (!rows || !rows.length) return Promise.resolve();
+    return new Promise((resolve) => {
+        let attempts = 0;
+        const open = (version) => {
+            let req;
+            try { req = version ? indexedDB.open('MeetSettingsDB', version) : indexedDB.open('MeetSettingsDB'); }
+            catch (e) { resolve(); return; }
+            req.onupgradeneeded = (e) => {
+                try {
+                    const db = e.target.result;
+                    // 与 offline.js / offline-setting.js 的 v2 结构保持一致，
+                    // 否则只建 messages 会导致它们按同版本打开时不再触发 upgrade，其它 store 永远缺失。
+                    ['messages', 'settings', 'rules', 'stylePresets', 'cssPresets', 'cotPresets'].forEach((name) => {
+                        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
+                    });
+                } catch (e) {}
+            };
+            req.onsuccess = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('messages') && attempts < 3) {
+                    attempts++;
+                    const v = (db.version || 1) + 1;
+                    try { db.close(); } catch (e) {}
+                    open(v);
+                    return;
+                }
+                if (!db.objectStoreNames.contains('messages')) { try { db.close(); } catch (e) {} resolve(); return; }
+                try {
+                    const tx = db.transaction('messages', 'readwrite');
+                    const store = tx.objectStore('messages');
+                    rows.forEach((r) => { try { if (r && r.value) store.put(r.value); } catch (e) {} });
+                    tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onerror = tx.onabort = () => { try { db.close(); } catch (e) {} resolve(); };
+                } catch (e) { try { db.close(); } catch (e2) {} resolve(); }
+            };
+            req.onerror = () => resolve();
+            req.onblocked = () => resolve();
+        };
+        open(0);
+        setTimeout(resolve, 4000);
+    });
+}
+
+// 只把备份里这些群的注册表条目合并进去，不覆盖其它群。
+async function mergeGroupRegistry(entries, bindUser) {
+    if (!Array.isArray(entries) || !entries.length) return;
+    function pickRegistryKey(key) {
+        // 备份里是分作用域的 key：目标有同 key 就直接合并
+        if (key.indexOf('__u__') !== -1) return key;
+        // 备份里是旧版共享 key：优先合并到当前 user 的分作用域注册表，
+        // 否则 GroupStore 会优先读已有的 scoped key，把这里写的内容忽略掉。
+        const uid = bindUser != null ? String(bindUser) : '';
+        if (uid) {
+            const scoped = 'nano_groups_data__u__' + encodeURIComponent(uid);
+            try { if (localStorage.getItem(scoped) !== null) return scoped; } catch (e) {}
+        }
+        return key;
+    }
+    const touched = {};
+    entries.forEach((ent) => {
+        if (!ent || !ent.key || !Array.isArray(ent.groups)) return;
+        const key = pickRegistryKey(String(ent.key));
+        let data = null;
+        try { data = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+        if (!data || !Array.isArray(data.groups)) data = { groups: [] };
+        ent.groups.forEach((g) => {
+            if (!g || g.id == null) return;
+            const idx = data.groups.findIndex((x) => x && String(x.id) === String(g.id));
+            if (idx >= 0) data.groups[idx] = g; else data.groups.push(g);
+        });
+        try { localStorage.setItem(key, JSON.stringify(data)); touched[key] = JSON.stringify(data); } catch (e) {}
+    });
+    for (const key in touched) {
+        try {
+            await idbPutRecordsEnsured('nano_groups_db', 'kv',
+                [{ key: key, value: { key: key, value: touched[key] } }], { keyPath: 'key' });
+        } catch (e) {}
+    }
+}
+
 async function mergeMask(mask, avatar) {
+    let existed = false;
     if (mask) {
         const rows = await idbReadAll('nano_mask_db', 'mask_data');
         const rec = rows.find((r) => r.value && r.value.value && Array.isArray(r.value.value.masks));
@@ -2175,17 +2562,22 @@ async function mergeMask(mask, avatar) {
         }
         if (!data || !Array.isArray(data.masks)) data = { masks: [], currentMaskId: mask.id };
         data.masks = Array.isArray(data.masks) ? data.masks : [];
-        const idx = data.masks.findIndex((m) => m && m.id === mask.id);
-        const isNewMask = idx < 0;
-        if (idx >= 0) data.masks[idx] = mask; else data.masks.push(mask);
-        // 新导入的人设直接设为当前，导入的角色才能立刻显示/切换
-        if (!data.currentMaskId || isNewMask) data.currentMaskId = mask.id;
-        await idbPutRecord('nano_mask_db', 'mask_data', 'data', { key: 'data', value: data });
+        const idx = data.masks.findIndex((m) => m && String(m.id) === String(mask.id));
+        existed = idx >= 0;
+        // user 面具已存在时保留本机现有版本，只恢复角色绑定，不再重复建/覆盖同一个 user。
+        if (!existed) data.masks.push(mask);
+        // 切到导入角色绑定的 user，导入后角色才能立刻显示。
+        data.currentMaskId = existed ? data.masks[idx].id : mask.id;
+        await idbPutRecordsEnsured('nano_mask_db', 'mask_data',
+            [{ key: 'data', value: { key: 'data', value: data } }], { keyPath: 'key' });
         try { localStorage.setItem('nano_mask_data', JSON.stringify(data)); } catch (e) {}
     }
-    if (avatar && avatar.id) {
-        await idbPutRecord('MaskAvatarDB', 'avatars', avatar.id, avatar);
+    // 只有新建 user 时才导入头像；已存在的 user 不覆盖用户现在的头像。
+    if (!existed && avatar && avatar.id) {
+        await idbPutRecordsEnsured('MaskAvatarDB', 'avatars',
+            [{ key: String(avatar.id), value: avatar }], { keyPath: 'id' });
     }
+    return { existed: existed, mask: mask || null };
 }
 
 async function refreshCharSelect() {
@@ -2206,7 +2598,15 @@ async function refreshCharSelect() {
 async function importCharBackup(data) {
     if (!data || !data.meta || data.meta.type !== CHAR_BACKUP_TYPE) throw new Error('不是「单个角色」备份文件');
     const ls = data.localStorage || {};
-    Object.keys(ls).forEach((k) => { try { localStorage.setItem(k, ls[k]); } catch (e) {} });
+    const bindUser = data.character && data.character.bindUser;
+    Object.keys(ls).forEach((k) => {
+        try { localStorage.setItem(k, ls[k]); } catch (e) {}
+        // 旧备份里的群数据是共享 key；目标站已按 user 分作用域时，
+        // GroupStore 会优先读 `key__u__<uid>`，这里同步补一份，群名/群消息才不会被旧 scoped 值挡住。
+        if (bindUser && isBaseGroupStorageKey(k)) {
+            try { localStorage.setItem(k + '__u__' + encodeURIComponent(String(bindUser)), ls[k]); } catch (e) {}
+        }
+    });
     const idb = data.indexedDB || {};
     for (const dbName in idb) {
         if (dbName === 'localforage') {
@@ -2214,17 +2614,37 @@ async function importCharBackup(data) {
             try { await idbPutLocalforage((idb[dbName] && idb[dbName].keyvaluepairs) || []); } catch (e) {}
             continue;
         }
+        if (dbName === 'MeetSettingsDB') {
+            // 特殊处理：新设备上可能还没有线下消息库，需要先补建 messages store
+            try { await idbPutMeetSettingsMessages((idb[dbName] && idb[dbName].messages) || []); } catch (e) {}
+            continue;
+        }
         for (const storeName in idb[dbName]) {
-            const rows = idb[dbName][storeName] || [];
-            for (const row of rows) {
-                try { await idbPutRecord(dbName, storeName, row.key, row.value); } catch (e) {}
+            let rows = idb[dbName][storeName] || [];
+            // 群数据的 IDB 镜像也补一份当前 user 的 scoped key，和上面的 localStorage 行为一致
+            if (dbName === 'nano_groups_db' && storeName === 'kv' && bindUser) {
+                const extra = [];
+                rows.forEach((row) => {
+                    const key = String((row && row.key) || '');
+                    if (!isBaseGroupStorageKey(key) || !row.value || typeof row.value !== 'object') return;
+                    const scopedKey = key + '__u__' + encodeURIComponent(String(bindUser));
+                    extra.push({ key: scopedKey, value: Object.assign({}, row.value, { key: scopedKey }) });
+                });
+                rows = rows.concat(extra);
             }
+            try { await idbPutRecordsEnsured(dbName, storeName, rows, storeSchemaFor(dbName, storeName)); } catch (e) {}
         }
     }
+    await mergeGroupRegistry(data.groupRegistry, data.character && data.character.bindUser);
     await mergeWorldbookFiles(data.worldbookFiles);
-    await mergeMask(data.mask, data.maskAvatar);
+    const maskInfo = await mergeMask(data.mask, data.maskAvatar);
+    // 让已经打开的线下页面/设置页重新从 MeetSettingsDB 读一次楼层
+    try { localStorage.setItem('nano_offline_msgs_rev', String(Date.now())); } catch (e) {}
     await refreshCharSelect();
-    return data.meta;
+    return Object.assign({}, data.meta, {
+        maskExisted: !!(maskInfo && maskInfo.existed),
+        maskName: (maskInfo && maskInfo.mask && maskInfo.mask.name) || ''
+    });
 }
 
 function triggerCharImport() {
@@ -2243,7 +2663,10 @@ async function handleCharImportFile(event) {
         // 通知已打开的页面刷新（人设/角色/联系人）
         try { if (window.parent !== window) window.parent.postMessage({ type: 'homeDataUpdated' }, '*'); } catch (e) {}
         try { if (window.parent !== window) window.parent.postMessage({ type: 'currentMaskChanged' }, '*'); } catch (e) {}
-        alert('已导入角色「' + ((meta && meta.name) || (meta && meta.charId) || '') + '」的数据');
+        alert('已导入角色「' + ((meta && meta.name) || (meta && meta.charId) || '') + '」的数据' +
+            (meta && meta.maskExisted
+                ? '\n检测到绑定的 user「' + (meta.maskName || '') + '」已存在：保留现有 user 面具，仅恢复角色绑定和角色数据。'
+                : (meta && meta.maskName ? '\n已同时导入 user 面具「' + meta.maskName + '」。' : '')));
     } catch (e) {
         alert('导入失败：' + (e && e.message ? e.message : e));
     }

@@ -232,7 +232,7 @@
     // 说明：这占的是系统「媒体播放器」的位置（像音乐 App），只能显示 标题/艺术家/封面 + 播放控制，
     // 不能自定义界面或放按钮；且必须让（静音）音频真的在播放，通常需要保活已开启、或用户先触摸过页面。
     // 真·自定义灵动岛仍需原生 App（ActivityKit），见 docs/ios-shortcuts.md。
-    function setNowPlaying(o) {
+    function applyNowPlaying(o) {
         o = o || {};
         npActive = true;
         try { ensureAudio(); bindUnlock(); } catch (e) {}
@@ -246,10 +246,28 @@
         try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
         return true;
     }
-    function clearNowPlaying() {
+    function applyNowPlayingClear() {
         npActive = false;
         mediaSet = false;
         applyMetadata(null);
+    }
+
+    // 灵动岛 / 锁屏的媒体会话必须由顶层 Nano 页面持有。
+    // 如果在聊天 / 查手机等子 iframe 里创建音频，系统点开「正在播放」时会落到
+    // 那个子页的 URL（看起来就是“跳到了别的小手机网页”），所以这里统一转发给外壳。
+    function setNowPlaying(o) {
+        if (!isTop) {
+            try { window.parent.postMessage({ type: 'nanoNowPlaying', payload: o || {} }, '*'); } catch (e) {}
+            return true;
+        }
+        return applyNowPlaying(o);
+    }
+    function clearNowPlaying() {
+        if (!isTop) {
+            try { window.parent.postMessage({ type: 'nanoNowPlayingClear' }, '*'); } catch (e) {}
+            return;
+        }
+        applyNowPlayingClear();
     }
 
     function isRunning() {
@@ -522,6 +540,13 @@
             if (!isOwnFrameSource(e.source)) return;          // 只接受本应用 frame 的回执
             delete pendingAck[d.id];
             fireDue(d.task || { id: d.id }, true);
+            return;
+        }
+        // 子页面请求展示「正在播放」时，由顶层统一持有媒体会话
+        if (isTop && (d.type === 'nanoNowPlaying' || d.type === 'nanoNowPlayingClear')) {
+            if (!isOwnFrameSource(e.source)) return;
+            if (d.type === 'nanoNowPlaying') applyNowPlaying(d.payload || {});
+            else applyNowPlayingClear();
         }
     });
 

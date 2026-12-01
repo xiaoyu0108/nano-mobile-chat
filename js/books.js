@@ -1525,7 +1525,7 @@ async function callMainAPI(){
   }
   let base=String(runtime.api.mainUrl).trim().replace(/\/+$/,'');
   const isAnthropic=/anthropic/i.test(String(runtime.api.mainApiType||''));
-  if(base && !/\/v1$/i.test(base) && !/\/messages$/i.test(base)) base+='/v1';
+  if(base && !/(?:\/v1|\/openai)$/i.test(base) && !/\/messages$/i.test(base)) base+='/v1';
   const url = isAnthropic
     ? (base + (/\/messages$/i.test(base) ? '' : '/messages'))
     : (base + '/chat/completions');

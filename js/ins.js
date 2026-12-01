@@ -143,7 +143,7 @@ async function callApiWith(conf, messages) {
     if (window.NanoPrompts && NanoPrompts.inject) messages = NanoPrompts.inject(messages, 'ins', { keepFormat: true });
   } catch (e) {}
   let base = String(conf.url).trim().replace(/\/+$/, '');
-  if (!base.endsWith('/v1')) base += '/v1';
+    if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
   const endpoint = base + '/chat/completions';
   let resp;
   try {

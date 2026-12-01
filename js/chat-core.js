@@ -711,7 +711,8 @@
         let s = String(u || '').trim().replace(/\/+$/, '').replace(/([^:])\/{2,}/g, '$1/');
         s = s.replace(/\/chat\/completions$/i, '');
         s = s.replace(/\/images\/(generations|edits)$/i, '/v1');
-        if (!/\/v1$/i.test(s)) s = s + '/v1';
+        // Gemini 的 OpenAI 兼容地址以 /openai 结尾，不能再补 /v1
+        if (!/(?:\/v1|\/openai)$/i.test(s)) s = s + '/v1';
         return s;
     }
 
@@ -7535,7 +7536,7 @@
         getApiConfig().then(function (cfg) {
             if (!cfg || !cfg.mainUrl || !cfg.mainKey || !cfg.mainModel) { window.__altProbePending = null; return; }
             var base = cfg.mainUrl.trim();
-            if (!base.endsWith('/v1')) base = base.endsWith('/') ? base + 'v1' : base + '/v1';
+            if (!/(?:\/v1|\/openai)$/i.test(base)) base = base.endsWith('/') ? base + 'v1' : base + '/v1';
             var sys = '你是「' + (displayName || characterData && characterData.name || '角色') + '」。你本人想注册一个小号去接近/试探用户，用户不会知道这个小号是你。'
                 + '请凭空捏造一个和你本人不同的网名和一句简短简介，不要暴露你是谁、不要提到你本人。只输出 JSON：{"name":"网名","bio":"一句简介"}。';
             return fetch(base + '/chat/completions', {

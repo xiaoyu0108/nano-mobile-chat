@@ -780,13 +780,15 @@
     }
     return { name: '', entries: [{ id: 'e_' + Date.now(), enabled: true, title: '', keywords: '', keywordEnabled: false, vectorEnabled: false, permanent: true, position: 'before_char', scanDepth: 4, priority: 100, probability: 100, content: text, collapsed: true }] };
   }
-  function importWorldbook(file) {
+  function importWorldbook(file, bindCharId) {
+    // 集市「世界书」入口第二个参数是帖子对象，不是角色 id；只有明确传字符串时才绑定角色。
+    var bindId = (typeof bindCharId === 'string' || typeof bindCharId === 'number') ? String(bindCharId) : '';
     return dataURLToText(file.data).then(function (text) {
       var parsed = parseWbEntries(text);
       var name = (file.name || 'worldbook').replace(/\.[^.]+$/, '');
       var newFile = {
         id: 'f_' + Date.now(), name: parsed.name || name, entries: parsed.entries,
-        group: null, scope: 'global', boundCharacters: [],
+        group: null, scope: 'global', boundCharacters: bindId ? [bindId] : [],
         size: Math.ceil(text.length / 1024) + 'KB', ext: (fileExt(file.name) || 'txt').toLowerCase()
       };
       return new Promise(function (res, rej) {
@@ -1034,12 +1036,13 @@
       setting: setting.trim(), greetings: greetings,
       embeddedWorldbook: embedded, embeddedWorldbooks: embeddedWorldbooks,
       nano: nano, isNanoTicket: isNanoTicket,
+      kind: (nano && nano.kind === 'user') ? 'user' : 'character',
       regexScripts: regexScripts,
       tavernCard: tavernCard,
       charMode: isNanoTicket ? 'nano' : 'tavern'
     };
   }
-  function currentMaskId() {
+  function maskIdFromLocal() {
     var keys = ['nano_mask_data', 'nano_home_data', 'peach_home_data'];
     for (var i = 0; i < keys.length; i++) {
       try {
@@ -1054,18 +1057,67 @@
     }
     return '';
   }
+  // 以本机当前正在用的 user 面具为准（集市卡里的 user 一律不导入）。
+  // localStorage 可能落后，所以再读一次 nano_mask_db；库不存在时绝不能用 open 顺手创建空库。
+  async function currentMaskId() {
+    var local = maskIdFromLocal();
+    try {
+      if (window.indexedDB) {
+        // 没有 databases() 的环境无法确认库是否存在；直接用 localStorage，避免建空库。
+        if (!indexedDB.databases) return local;
+        var exists = false;
+        try {
+          var dbs = await indexedDB.databases();
+          exists = (dbs || []).some(function (d) { return d && d.name === 'nano_mask_db'; });
+        } catch (e) {}
+        if (exists) {
+          var got = await new Promise(function (resolve) {
+            var req = indexedDB.open('nano_mask_db');
+            req.onupgradeneeded = function (e) { try { e.target.transaction.abort(); } catch (err) {} };
+            req.onsuccess = function () {
+              var d = req.result;
+              try {
+                if (!d.objectStoreNames.contains('mask_data')) { d.close(); resolve(''); return; }
+                var g = d.transaction('mask_data', 'readonly').objectStore('mask_data').get('data');
+                g.onsuccess = function () {
+                  try { d.close(); } catch (e) {}
+                  var rec = g.result;
+                  var data = rec && rec.value;
+                  if (data && Array.isArray(data.masks)) {
+                    resolve(data.currentMaskId || (data.masks[0] && data.masks[0].id) || '');
+                  } else resolve('');
+                };
+                g.onerror = function () { try { d.close(); } catch (e) {} resolve(''); };
+              } catch (e) { try { d.close(); } catch (e2) {} resolve(''); }
+            };
+            req.onerror = function () { resolve(''); };
+            req.onblocked = function () { resolve(''); };
+          });
+          if (got) return got;
+        }
+      }
+    } catch (e) {}
+    return local;
+  }
   async function importCharacter(file) {
     var cardObj = null;
     var isPngCard = /^image\/png/i.test(file.mime || '') || /\.png$/i.test(file.name || '');
     if (isPngCard) {
       var buf = await dataURLToArrayBuffer(file.data);
+      var chunks = await readPNGChunks(buf);
+      var hasCharChunk = !!(chunks.nano_card || chunks.nano_character || chunks.ccv3 ||
+        chunks.character_card_v3 || chunks.chara || chunks.character || chunks.card ||
+        chunks.data || chunks.json || chunks.chub || chunks.character_card);
+      // 只有 nano_user、没有角色块：这是用户人设票根，集市角色导入不处理 user。
+      if (chunks.nano_user && !hasCharChunk) {
+        throw new Error('这是用户人设票根，集市只导入角色卡，不会导入 user');
+      }
       // 先按 Nano 票根解析（nano_card / nano_character 文本块）
       if (window.NanoPngJson && NanoPngJson.extractNanoCard) {
         try { cardObj = await NanoPngJson.extractNanoCard(buf); } catch (e) {}
       }
       if (!cardObj) {
-        var chunks = await readPNGChunks(buf);
-        var keys = ['nano_card', 'nano_character', 'nano_user', 'ccv3', 'character_card_v3', 'chara', 'character', 'card', 'data', 'json', 'chub', 'character_card'];
+        var keys = ['nano_card', 'nano_character', 'ccv3', 'character_card_v3', 'chara', 'character', 'card', 'data', 'json', 'chub', 'character_card'];
         for (var i = 0; i < keys.length && !cardObj; i++) {
           if (chunks[keys[i]]) { var parsed = parseLooseJson(chunks[keys[i]]); if (parsed) cardObj = parsed; }
         }
@@ -1078,10 +1130,14 @@
     }
     var card = parseCardData(cardObj);
     if (!card) throw new Error('角色卡字段缺失');
+    // 集市只导入角色卡；卡片里如果夹带 user 面具，一律不导入。
+    if (card.kind === 'user') throw new Error('这是用户人设卡，集市只导入角色卡，不会导入 user');
+    var bindUser = await currentMaskId();
+    if (!bindUser) throw new Error('请先在角色库选择一个 user 面具，再导入角色卡');
     var rec = {
       // Nano 票根用票根里记录的 avatar；普通 PNG 角色卡才用文件本体当头像。
       id: 'c' + Date.now(), name: card.name, avatar: card.isNanoTicket ? (card.nano.avatar || '') : (isPngCard ? file.data : ''), gender: card.gender,
-      nationality: card.nationality, setting: card.setting, bindUser: currentMaskId(),
+      nationality: card.nationality, setting: card.setting, bindUser: bindUser,
       isNpc: false, nanoAssistant: false, greetings: card.greetings, worldbookBindings: [],
       regexScripts: Array.isArray(card.regexScripts) ? card.regexScripts : [],
       regexEnabled: true,
@@ -1109,13 +1165,13 @@
           await importWorldbook({
             name: (book.name || ((card.name || '角色') + ' 的世界书')) + '.json',
             data: 'data:application/json;base64,' + btoa(unescape(encodeURIComponent(wbText)))
-          });
+          }, rec.id);
         } catch (e) {}
       }
     } else if (card.embeddedWorldbook) {
       try {
         var wbText2 = JSON.stringify(card.embeddedWorldbook);
-        await importWorldbook({ name: (card.name || '角色') + '-世界书.json', data: 'data:application/json;base64,' + btoa(unescape(encodeURIComponent(wbText2))) });
+        await importWorldbook({ name: (card.name || '角色') + '-世界书.json', data: 'data:application/json;base64,' + btoa(unescape(encodeURIComponent(wbText2))) }, rec.id);
       } catch (e) {}
     }
     postToShell({ type: 'contactsDataUpdated' });

@@ -335,13 +335,13 @@
   }
   function toV1Base(u) {
     var s = String(u || '').trim().replace(/\/+$/, '');
-    if (!/\/v1$/i.test(s)) s += '/v1';
+    if (!/(?:\/v1|\/openai)$/i.test(s)) s += '/v1';
     return s;
   }
   function toImageBase(u) {
     var s = String(u || '').trim().replace(/\/+$/, '');
     s = s.replace(/\/images\/(generations|edits)$/i, '');
-    if (!/\/v1$/i.test(s)) s += '/v1';
+    if (!/(?:\/v1|\/openai)$/i.test(s)) s += '/v1';
     return s;
   }
 

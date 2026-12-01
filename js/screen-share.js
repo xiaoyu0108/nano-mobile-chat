@@ -102,7 +102,7 @@
             setTimeout(function () { finish(local); }, 4000);
         });
     }
-    function apiEndpoint(raw) { var s = String(raw || '').trim().replace(/\/+$/, ''); if (!s) return ''; if (!/\/v1$/i.test(s)) s += '/v1'; return s + '/chat/completions'; }
+    function apiEndpoint(raw) { var s = String(raw || '').trim().replace(/\/+$/, ''); if (!s) return ''; if (!/(?:\/v1|\/openai)$/i.test(s)) s += '/v1'; return s + '/chat/completions'; }
 
     async function loadShareConfig(info) {
         setStatus('正在读取人设与 API…');

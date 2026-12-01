@@ -906,7 +906,7 @@ function buildChatEndpoint(rawUrl){
   let s = resolveApiHost(String(rawUrl || "").trim());
   s = String(s || "").replace(/\/+$/, "").replace(/([^:])\/{2,}/g, "$1/");
   if(/\/chat\/completions$/i.test(s)) return s;
-  if(/\/v1$/i.test(s)) return s + "/chat/completions";
+  if(/(?:\/v1|\/openai)$/i.test(s)) return s + "/chat/completions";
   return s + "/v1/chat/completions";
 }
 

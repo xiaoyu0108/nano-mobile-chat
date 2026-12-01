@@ -43,7 +43,7 @@
     function readJSON(k, d) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
     function writeJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
     function apiCfg() { try { return JSON.parse(localStorage.getItem('nano_api_config') || 'null'); } catch (e) { return null; } }
-    function ep(raw) { var s = String(raw || '').trim().replace(/\/+$/, ''); if (!s) return ''; if (!/\/v1$/i.test(s)) s += '/v1'; return s + '/chat/completions'; }
+    function ep(raw) { var s = String(raw || '').trim().replace(/\/+$/, ''); if (!s) return ''; if (!/(?:\/v1|\/openai)$/i.test(s)) s += '/v1'; return s + '/chat/completions'; }
 
     function readChars() {
         return new Promise(function (resolve) {

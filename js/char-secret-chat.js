@@ -395,7 +395,7 @@
         return readApiCfg().then(function (cfg) {
             if (!cfg || !cfg.mainUrl || !cfg.mainKey) throw new Error('没有找到主 API 配置，请先到「设置 → API」填写');
             var base = String(cfg.mainUrl).trim().replace(/\/+$/, '');
-            if (!/\/v1$/i.test(base)) base += '/v1';
+            if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
             var url = base + '/chat/completions';
             var body = JSON.stringify({
                 model: cfg.mainModel || '',
