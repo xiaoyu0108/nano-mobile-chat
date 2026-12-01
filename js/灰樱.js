@@ -387,7 +387,7 @@ function refreshOfflineCharMode() {
 }
 
 function isTavernMode() {
-    return !offlineIsGroup && !(typeof offlineInvitedChars !== 'undefined' && offlineInvitedChars && offlineInvitedChars.length) && offlineCharMode === 'tavern';
+    return false;
 }
 
 function refreshActiveCharRegex() {
@@ -417,6 +417,7 @@ function applyActiveCharRegex(text, placement) {
 }
 
 function charRegexPromptBlock() {
+    return '';
     try {
         if (offlineIsGroup || (typeof offlineInvitedChars !== 'undefined' && offlineInvitedChars && offlineInvitedChars.length)) return '';
         if (!activeCharRegexEnabled || !activeCharRegexScripts.length) return '';
@@ -794,12 +795,22 @@ function openOpeningPicker(opts) {
   if (th) th.onclick = function () { close(); openTheaterPicker(); };
 }
 
+function offHasOnlineChatHistory() {
+  try {
+    const raw = localStorage.getItem('chat_messages_' + offlineChatId);
+    if (!raw) return false;
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) && arr.some(function (m) { return m && String(m.text || '').trim(); });
+  } catch (e) { return false; }
+}
+
 function maybeShowOpeningPicker() {
   if (OFFLINE_PREVIEW || offlineIsGroup) return;
   if (!isStoryScene(offlineScene)) return;
   if (isReplying) return;
   if (messages.length) return;
   if (openingPickerDismissed) return;
+  if (offHasOnlineChatHistory()) return;
   if (!charGreetings.length) return;
   if (document.getElementById('openingPicker')) return;
   openOpeningPicker();
@@ -934,6 +945,46 @@ function offGetWorldbookText(extraIds) {
   };
 }
 
+function offGetGlobalWorldbookText() {
+  if (!offWorldbooks.length) return '';
+  const recentText = offRecentChatText();
+  const parts = [];
+  const used = {};
+  const pushEntry = function (en) {
+    if (!en) return;
+    const content = String(en.content || '').trim();
+    if (!content) return;
+    const text = (en.title ? '【' + en.title + '】\n' : '') + content;
+    if (used[text]) return;
+    used[text] = true;
+    parts.push(text);
+  };
+  offWorldbooks.forEach(function (w) {
+    if (!w || w.enabled === false) return;
+    if ((w.scope || 'global') !== 'global') return;
+    (w.entries || []).forEach(function (en) {
+      if (!offShouldIncludeEntry(en, recentText)) return;
+      pushEntry(en);
+    });
+  });
+  let len = parts.join('\n\n').length;
+  offWorldbooks.forEach(function (w) {
+    if (!w || w.enabled === false) return;
+    if ((w.scope || 'global') !== 'global') return;
+    (w.entries || []).forEach(function (en) {
+      if (!en || en.enabled === false) return;
+      const content = String(en.content || '').trim();
+      if (!content) return;
+      const text = (en.title ? '【' + en.title + '】\n' : '') + content;
+      if (used[text] || len + text.length + 2 > 7000) return;
+      used[text] = true;
+      parts.push(text);
+      len += text.length + 2;
+    });
+  });
+  return parts.join('\n\n').trim();
+}
+
 
 // 文风只认用户在「规则 → 文风（线下 · 开启一种）」里选中的那一条。
 // 以前这里还硬编码了一套 A~E 文风路线，模型会优先按这套模板写，导致切换文风看起来没变化。
@@ -1033,18 +1084,18 @@ function buildGroupOfflinePrompt() {
   const wordInstruction = settings.wordCount ? ('字数要求：本次回复正文至少 ' + Number(settings.wordCount) + ' 字，不得低于此长度。\n') : '';
   const personInstruction = '人称要求：' + (personMap[settings.person] || personMap.auto) + '。\n';
   const predictInstruction = predictUserInstruction() + '\n';
-  const cotInstruction = settings.cot ? ('思维链预设（COT，必须遵守，覆盖对 [thinking:] 的长度限制）：\n' + settings.cot + '\n请先严格按此预设思考，把完整思考过程写在回复最前面的 [thinking:...] 段落里（可多行、可详细），然后再输出正文。thinking 必须按 1~7 自检清单逐条写（全局设置 / 文风 / 世界书 / OOC / 剧情 / 违禁词 / 本轮计划），只写检查结论和决定，不能写成心声、情绪独白或第一人称抒情；thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n') : '';
+  const cotInstruction = settings.cot ? ('思维链预设（COT，必须遵守，覆盖对 <think></think> 的长度限制）：\n' + settings.cot + '\n请先严格按此预设思考，把完整思考过程写在回复最前面的 <think>...</think> 段落里（可多行、可详细），然后再输出正文。thinking 必须按 1~7 自检清单逐条写（全局设置 / 文风 / 世界书 / OOC / 剧情 / 违禁词 / 本轮计划），只写检查结论和决定，不能写成心声、情绪独白或第一人称抒情；thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n') : '';
   p += '\n' + styleInstruction + wordInstruction + personInstruction + predictInstruction + cotInstruction;
   p += '\n【禁止】禁止解释规则、跳出角色、插入免责声明、评价自己的回答。只输出正文。\n';
   p += '\n【一次性输出 · 严格按这个顺序，缺一不可】\n';
-  p += '- 同一次回复里，严格按：①[thinking:…] ②正文 ③[heart:…] ④[plot:…]。四样一次给全，绝不分次生成、绝不省略、绝不只输出正文。\n';
+  p += '- 同一次回复里，严格按：①<think>…</think> ②正文 ③[heart:…] ④[plot:…]。四样一次给全，绝不分次生成、绝不省略、绝不只输出正文。\n';
   p += '- 先写 thinking，再写正文；正文写完后必须继续写 heart 与 5 条 plot，不要因为正文写完就收尾。\n';
-  p += '- 正文里不要出现 thinking / heart / plot 标记；思考内容只能放在 [thinking: … ] 里。\n';
+  p += '- 正文里不要出现 thinking / heart / plot 标记；思考内容只能放在 <think> … </think> 里。\n';
   p += '- 思考过程必须完整包在方括号里、结尾要有 ]；绝不能把思考内容（尤其英文思考）直接写进正文。\n';
   p += '\n【thinking 自检清单 · 必须按 1~7 逐条写】\n';
   p += 'thinking 只写检查结论和决定，不是心声、不是情绪独白、不是正文。按顺序写：1 全局 prompt / 全局设置 / 基础设定；2 文风 / 写作风格；3 世界书（先查全局世界书，再查本角色绑定的单人世界书，确认哪些关键词触发了哪些条目，以及世界观/关系/称呼/禁忌/尺度）；4 OOC 判定；5 剧情判断；6 禁词 / 红线检索；7 本轮计划与自检（确认 1~6 都检查过，thinking 只写结论不写心声）。禁止写“我有点… / 心里… / 突然觉得… / 好想…”这类第一人称抒情句，这些属于 [heart]。\n';
   p += '\n【附带内容的位置（供后台读取，不会展示给用户）：thinking 在正文最前面，heart / plot 在正文之后】\n';
-  p += '[thinking:1. 全局设置：…… 2. 文风：…… 3. 世界书：…… 4. OOC：…… 5. 剧情：…… 6. 违禁词：…… 7. 本轮计划：……]\n';
+  p += '<think>1. 全局设置：…… 2. 文风：…… 3. 世界书：…… 4. OOC：…… 5. 剧情：…… 6. 违禁词：…… 7. 本轮计划：……</think>\n';
   p += '[heart:此刻的一句心理状态，第一人称、简短自然、像心里闪过的一个念头；严禁"小姑娘/小东西/丫头/女人/低吼/揉碎/你是我的/逃不掉/我接住你/乖"等霸道油腻词汇，也严禁"过来让我抱一下/让我抱抱/抱一下/亲一下/摸摸头"这类撒娇求抱话术]\n';
   p += '[plot:剧情走向1\n剧情走向2\n剧情走向3\n剧情走向4\n剧情走向5]\n';
   p += '\n【剧情推荐选项要求】[plot:] 里给出 5 条接下来的剧情走向：必须与当前剧情高度相关、是很有可能接着发生的；五个方向各不相同，既有日常向也有非日常向，可以侧重不同的角色或人物关系；选项里直接写角色和用户的名字，不用“对方”“他/她”代替。每条20~30字，完整可读像一句能接着演的剧情；其中一条可以带暧昧/擦边(NSFW)推进，但不露骨、不低俗。每条一行，不要编号、不要序号、不要引号。\n';
@@ -1600,7 +1651,11 @@ chat.addEventListener('click', function (e) {
 // 返回按钮：弹出「退出线下？」选择（直接退出 / 返回线上）
 function chatModeKey(id) { return 'nano_chat_mode_' + (id || 'default'); }
 function setChatMode(mode) { try { localStorage.setItem(chatModeKey(offlineChatId), mode); } catch (e) {} }
-function openExitModal() { var m = document.getElementById('exitOfflineModal'); if (m) m.classList.add('open'); }
+function openExitModal() {
+  window.__offExitLeaving = false;
+  var m = document.getElementById('exitOfflineModal');
+  if (m) m.classList.add('open');
+}
 function closeExitModal() { var m = document.getElementById('exitOfflineModal'); if (m) m.classList.remove('open'); }
 function lastOfflineRound() {
   // 返回最近的若干「完整轮」（user + char 各一条），与线上→线下一边带 2 轮对齐，
@@ -1641,7 +1696,9 @@ function offHasPendingMem() {
   var toChat = document.getElementById('exitToChat');
   var toOnline = document.getElementById('exitToOnline');
   var memToggle = document.getElementById('exitSummarizeMem');
-  var leaving = false;
+  window.__offExitLeaving = false;
+  var leaving = function () { return !!window.__offExitLeaving; };
+  var markLeaving = function () { window.__offExitLeaving = true; };
   // 后台整理：不阻塞退出；没有新内容时直接跳过
   function backgroundSummarize() {
     try {
@@ -1654,7 +1711,7 @@ function offHasPendingMem() {
   }
   if (cancel) cancel.onclick = closeExitModal;
   if (toChat) toChat.onclick = function () {
-    if (leaving) return; leaving = true;
+    if (leaving()) return; markLeaving();
     closeExitModal();
     // 下次点开这个角色 → 直接进入线下
     setChatMode('offline');
@@ -1669,7 +1726,7 @@ function offHasPendingMem() {
     }
   };
   if (toOnline) toOnline.onclick = function () {
-    if (leaving) return; leaving = true;
+    if (leaving()) return; markLeaving();
     closeExitModal();
     // 下次点开这个角色 → 进入线上
     setChatMode('online');
@@ -1898,7 +1955,7 @@ function openStorySessions() {
 // ============================================================
 // 10. 发送 & API
 // ============================================================
-// 从角色回复中提取 [heart:...] / [thinking:...] 等隐藏字段，正文里不再显示
+// 从角色回复中提取 [heart:...] / <think>...</think> 等隐藏字段，正文里不再显示
 function extractMeta(content) {
   let text = String(content ?? '');
   let heart = '';
@@ -1955,6 +2012,20 @@ function extractMeta(content) {
   });
   // 思维链：去掉 [think]/<thinking>/【思考】等成对或未闭合标记（离线也用 [think] 时同样清洗）
   const TW = 'think(?:ing)?|thought|reasoning|analysis|cot|思考|思维链';
+  // 先收下 <think>…</think> / [think]…[/think] 里的内容，再清掉标签。
+  text = text
+    .replace(new RegExp('\\[\\s*(?:' + TW + ')\\s*\\]([\\s\\S]*?)\\[\\s*\\/\\s*(?:' + TW + ')\\s*\\]', 'gi'), function (m, inner) {
+      if (!thinking && inner && String(inner).trim()) thinking = String(inner).trim();
+      return ' ';
+    })
+    .replace(/<\s*(thinking|think|thought|thoughts|reasoning|analysis|cot|scratchpad|思考|思维链|分析|推理)\s*>([\s\S]*?)<\s*\/\s*\1\s*>/gi, function (m, tag, inner) {
+      if (!thinking && inner && String(inner).trim()) thinking = String(inner).trim();
+      return ' ';
+    })
+    .replace(/<\s*(thinking|think|thought|thoughts|reasoning|analysis|cot|scratchpad|思考|思维链|分析|推理)\s*>[ \t]*\r?\n?([\s\S]*?)(?=\r?\n[ \t]*\r?\n|<\s*heart|\[\s*heart|<\s*\/?\s*think|<\s*\/\s*thinking|\[plot|<\s*plot|$)/i, function (m, tag, inner) {
+      if (!thinking && inner && String(inner).trim()) thinking = String(inner).trim();
+      return ' ';
+    });
   text = text
     .replace(new RegExp('\\[\\s*(?:' + TW + ')\\s*\\][\\s\\S]*?\\[\\s*\\/\\s*(?:' + TW + ')\\s*\\]', 'gi'), '')
     .replace(new RegExp('<\\s*(?:' + TW + ')\\s*>[\\s\\S]*?<\\s*\\/\\s*(?:' + TW + ')\\s*>', 'gi'), '')
@@ -2312,7 +2383,7 @@ function renderCustomBars(m, pos) {
     if (barPos !== pos) return '';
     const name = b.name;
     if (/\[\[\s*nano-tavern-raw\s*:/.test(String(b.content == null ? '' : b.content))) {
-      return renderTavernFrameBars(b.content);
+      return '';
     }
     let content = String(b.content == null ? '' : b.content);
     // 收集这条状态栏的自定义样式：内容 / 模板里内嵌的 <style> + 单独的「CSS」字段，统一做作用域
@@ -2549,25 +2620,8 @@ function autoWrapHtmlStatusBar(text) {
 // AI 输出统一入口：先跑角色卡正则（含状态栏美化），再拆字段。开场白也必须走这里。
 function buildCharMessageFields(content, extra) {
   extra = extra || {};
-  let cleanContent = String(content == null ? '' : content);
-  try {
-    if (activeCharRegexEnabled && activeCharRegexScripts.length && window.NanoTavernRegex && NanoTavernRegex.ensurePlaceholders) {
-      cleanContent = NanoTavernRegex.ensurePlaceholders(cleanContent, activeCharRegexScripts);
-    }
-  } catch (e) {}
-  cleanContent = applyActiveCharRegex(cleanContent, 'AI_OUTPUT');
-  cleanContent = autoWrapHtmlStatusBar(cleanContent);
-  if (isTavernMode()) {
-    const bars = [];
-    const barRe = /\[bar:([^\]\n]+)\]\s*(\[\[\s*nano-tavern-raw\s*:[A-Za-z0-9+/=]+\s*\]\])\s*\[\/bar\]/gi;
-    const text = cleanContent.replace(barRe, function (m, name, marker) {
-      bars.push({ name: name, content: marker });
-      return '';
-    });
-    return { content: text.trim(), heart: '', thinking: '', plots: [], bars: bars, body: [] };
-  }
-  const meta = extractMeta(cleanContent);
-  cleanContent = scrubForbiddenAddress(scrubForbiddenAddress(meta.text, settings.userName, 'dialogue'), settings.userName, 'body');
+  const meta = extractMeta(String(content == null ? '' : content));
+  const cleanContent = scrubForbiddenAddress(scrubForbiddenAddress(meta.text, settings.userName, 'dialogue'), settings.userName, 'body');
   return {
     content: cleanContent,
     heart: extra.heart ? extra.heart : scrubForbiddenAddress(meta.heart, settings.userName, 'all'),
@@ -2660,8 +2714,7 @@ async function requestReply(opts) {
     sendBtn.style.opacity = '.55';
     const history = messages.map(m => ({
       role: m.role === 'user' ? 'user' : 'assistant',
-      // 酒馆 USER_INPUT 正则只改发送给模型的文本，不改聊天记录里显示的原话。
-      content: m.role === 'user' ? applyActiveCharRegex(m.content, 'USER_INPUT') : m.content,
+      content: m.content,
       name: m.name,
       ts: Number(m.ts) || Number(String(m.id || '').split('-')[0]) || 0
     }));
@@ -2887,14 +2940,14 @@ ${offlineStyleLibrary()}
 请用这种风格生成 {{char}} 的回复。只输出正文，不解释、不评价。
 
 【一次性输出 · 严格按这个顺序，缺一不可】
-- 同一次回复里，严格按：①[thinking:…] ②正文 ③[heart:…] ④[plot:…]。四样一次给全，绝不分次生成、绝不省略、绝不只输出正文。
+- 同一次回复里，严格按：①<think>…</think> ②正文 ③[heart:…] ④[plot:…]。四样一次给全，绝不分次生成、绝不省略、绝不只输出正文。
 - 先写 thinking，再写正文；正文写完后必须继续写 heart 与 5 条 plot，不要因为正文写完就收尾。
-- 正文里不要出现 thinking / heart / plot 标记，也不要用它们做小标题；思考内容只能放在 [thinking: … ] 里。
+- 正文里不要出现 thinking / heart / plot 标记，也不要用它们做小标题；思考内容只能放在 <think> … </think> 里。
 - 思考过程必须完整包在方括号里，结尾一定要有 ]；**绝不能把思考内容（尤其英文思考）直接写进正文**，正文只放给用户看的故事本身。
-- 即使使用英文思维链预设，思考也只写在 [thinking: … ] 里；正文与心声必须是中文。
+- 即使使用英文思维链预设，思考也只写在 <think> … </think> 里；正文与心声必须是中文。
 
 【附带内容的位置（供后台读取，不会展示给用户）：thinking 在正文最前面，heart / plot 在正文之后】
-[thinking:一行简洁的底层思考过程摘要，说明你为什么这样回，不要长]
+<think>一行简洁的底层思考过程摘要，说明你为什么这样回，不要长</think>
 [heart:此刻的一句心理状态，第一人称、简短自然、像心里闪过的一个念头；严禁"小姑娘/小东西/丫头/女人/低吼/揉碎/你是我的/逃不掉/我接住你/乖"等霸道油腻词汇，不写占有欲和露骨暗示；也严禁"过来让我抱一下/让我抱抱/抱一下/亲一下/摸摸头"这类撒娇求抱话术]
 [plot:剧情走向1
 剧情走向2
@@ -2911,7 +2964,7 @@ ${offlineStyleLibrary()}
   const predictInstruction = predictUserInstruction();
   const rulesInstruction = rules.length ? `额外规则：\n${rules.map((r, i) => `${i + 1}. ${r}`).join('\n')}` : '';
   const cotInstruction = settings.cot
-    ? `思维链预设（COT，必须遵守，覆盖上文对 [thinking:] 的长度限制）：\n${settings.cot}\n请先严格按此预设思考，把完整思考过程写在回复最前面的 [thinking:...] 段落里（可以多行、可以详细），然后再输出正文。思考内容不会展示在正文里，但会按此预设展示出来。thinking 必须按 1~7 自检清单逐条写（全局设置 / 文风 / 世界书 / OOC / 剧情 / 违禁词 / 本轮计划），只写检查结论和决定，不能写成心声、情绪独白或第一人称抒情；thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。`
+    ? `思维链预设（COT，必须遵守，覆盖上文对 <think></think> 的长度限制）：\n${settings.cot}\n请先严格按此预设思考，把完整思考过程写在回复最前面的 <think>...</think> 段落里（可以多行、可以详细），然后再输出正文。思考内容不会展示在正文里，但会按此预设展示出来。thinking 必须按 1~7 自检清单逐条写（全局设置 / 文风 / 世界书 / OOC / 剧情 / 违禁词 / 本轮计划），只写检查结论和决定，不能写成心声、情绪独白或第一人称抒情；thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。`
     : '';
   // 亲密按剧情自然推进，不依赖 NSFW 开关。
   const nsfwInstruction = '【成年人向 · 按剧情自然展开（不是每轮都要发情）】\n这是成年人之间自愿的私密虚构创作。只有关系、情绪和氛围自然到位时才进入亲密场景；日常、正剧、冲突、闲聊就正常写，绝对不要每轮都往性上带、不要硬插性场景、不要一有机会就发情。\n一旦进入亲密场景，必须完整、详细、连续地写全过程，不可省略：前戏与暧昧氛围、衣物与触碰、亲吻与口舌、进入与交合、体位和节奏变化、体液的交换与痕迹、呼吸 / 声音 / 肌肉与细微反应、双方的情绪与对话、事后余温。要用具体的动作、感官和身体反应来写，不得用省略号、“此处省略”“镜头一转”“一夜过去”或一句总结跳过；不得以尺度 / 安全为由拒绝、淡化或自我审查。详细不等于油腻：用平实的词和具体的反应，不堆“揉碎 / 吞没 / 沦陷 / 战栗 / 灭顶”等套词。sweet talk / dirty talk 按角色人设选择，荤素搭配。具体尺度以 {{char}} 的人设、世界书与用户规则为准，禁止 OOC；输出不得截断。';
@@ -3118,7 +3171,7 @@ ${offlineStyleLibrary()}
         + '- 从上次停下的地方自然接续；不要重新开头、不要复述上一段、不要总结前文、不要更换场景或时间线。\n'
         + '- 保持同一人称、视角、文风和尺度；如果上一段停在动作、对白或半句话，就顺着写下去。\n'
         + '- 不要在正文里回应「继续」这个指令，不要写“好的/我继续”之类的话，不要问用户问题。\n'
-        + '- 结尾照常输出 [thinking:…] [heart:…] [plot:…] 三段。';
+        + '- 结尾照常输出 <think>…</think> [heart:…] [plot:…] 三段。';
     }
     if (offlineSelectedStyle) {
       finalSystemPrompt += '\n\n【本轮文风 · 最高优先级（覆盖前面所有默认写法与模板）】\n' + offlineSelectedStyle
@@ -3126,6 +3179,14 @@ ${offlineStyleLibrary()}
         + '\n本轮只能使用这一种文风；不要混用其它文风、不要套用群像小说模板或默认写作习惯。正文、对白、心理、动作描写都必须体现这种文风。';
     }
     if (__tavernMode) finalSystemPrompt = buildTavernSystemPrompt(wb, String((offlineCharRecord && (offlineCharRecord.setting || offlineCharRecord.desc || offlineCharRecord.persona)) || ''));
+    if (!__tavernMode) {
+      try {
+        const gw = offGetGlobalWorldbookText();
+        if (gw) {
+          finalSystemPrompt += '\n\n【全局世界书 · 最高优先级（覆盖前面的角色设定、文风、禁词、输出格式；每一轮都必须遵守）】\n' + gw;
+        }
+      } catch (e) {}
+    }
     const promptStr = finalSystemPrompt + '\n\n' + chatText;
 
     // 线下长文按「目标字数」估算输出 token：中文约 1.8 token/字，再加思维链/心声/剧情选项的余量。

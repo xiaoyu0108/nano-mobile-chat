@@ -602,12 +602,21 @@
             const scenario = dataObj.scenario || dataObj.world || '';
             const firstMsg = dataObj.first_mes || dataObj.first_message || dataObj.firstMessage || dataObj.greeting || dataObj.char_greeting || dataObj.firstGreeting || '';
             const altRaw = dataObj.alternate_greetings || dataObj.alternateGreetings || dataObj.alternate_greeting || dataObj.alternateGreeting || dataObj.greetings || dataObj.greeting_list || [];
-            (Array.isArray(firstMsg) ? firstMsg : [firstMsg])
-                .concat(Array.isArray(altRaw) ? altRaw : (typeof altRaw === 'string' ? [altRaw] : []))
-                .forEach(function(g) {
-                    const t = (typeof g === 'string') ? g.trim() : '';
-                    if (t && greetings.indexOf(t) === -1) greetings.push(t);
-                });
+            // 按「条目」解析：first_mes 一条，alternate_greetings 每个元素各一条；
+            // JSON 字符串数组会拆开，空条目 / 重复条目丢弃，不会把一整段 JSON 当成一个开场白。
+            try {
+                if (window.NanoTavernRegex && NanoTavernRegex.extractGreetings) {
+                    greetings = NanoTavernRegex.extractGreetings(json) || [];
+                }
+            } catch (err) {}
+            if (!greetings.length) {
+                (Array.isArray(firstMsg) ? firstMsg : [firstMsg])
+                    .concat(Array.isArray(altRaw) ? altRaw : (typeof altRaw === 'string' ? [altRaw] : []))
+                    .forEach(function(g) {
+                        const t = (typeof g === 'string') ? g.trim() : '';
+                        if (t && greetings.indexOf(t) === -1) greetings.push(t);
+                    });
+            }
             const mesExample = dataObj.mes_example || dataObj.mesExample || dataObj.example_dialogue || dataObj.exampleMessage || '';
             let settingParts = [];
             if (desc) settingParts.push("【外貌与基本设定】\n" + desc);

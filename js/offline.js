@@ -470,7 +470,8 @@ function refreshOfflineCharMode() {
 }
 
 function isTavernMode() {
-    return !offlineIsGroup && !offlineInvitedChars.length && offlineCharMode === 'tavern';
+    // 已回退到 Nano 线下：不再启用酒馆兼容线 / 酒馆正则状态栏。
+    return false;
 }
 
 function refreshActiveCharRegex() {
@@ -501,6 +502,8 @@ function applyActiveCharRegex(text, placement) {
 }
 
 function charRegexPromptBlock() {
+    // 已回退 Nano 线下：不再让模型输出酒馆正则状态栏占位符。
+    return '';
     try {
         if (offlineIsGroup || offlineInvitedChars.length) return '';
         if (!activeCharRegexEnabled || !activeCharRegexScripts.length) return '';
@@ -526,7 +529,7 @@ const OFFLINE_SAFE_MAX_TOKENS = 8192;
 let offlineTokenCeiling = 0;
 const OFFLINE_SECTION_ONLY_PROMPT = '你是线下剧情的隐藏字段补全器。只补齐用户点名缺少的字段，不写正文、不续写剧情、不解释、不要代码块。\n'
   + '必须严格使用这些格式（只输出被要求的字段，未要求的不要输出）：\n'
-  + '[thinking:1. 全局设置：… 2. 文风：… 3. 世界书：… 4. OOC：… 5. 剧情：… 6. 违禁词：… 7. 本轮计划：…（只写检查结论，不写心声）]\n'
+  + '<think>1. 全局设置：… 2. 文风：… 3. 世界书：… 4. OOC：… 5. 剧情：… 6. 违禁词：… 7. 本轮计划：…（只写检查结论，不写心声）</think>\n'
   + '[heart:此刻的一句心理状态，第一人称、简短自然]\n'
   + '[plot:走向1\n走向2\n走向3\n走向4\n走向5]\n'
   + '[身体:心跳=88 次/分|好感度=63|手=指尖发凉]\n'
@@ -934,7 +937,82 @@ function switchStoryOpening(text) {
   render();
 }
 
+// 恢复 Nano 线下原本的开场白选择：只列开场白，不再显示酒馆正则 / 模式 / 世界书开关。
 function openOpeningPicker(opts) {
+  opts = opts || {};
+  const switchMode = opts.mode === 'switch';
+  const old = document.getElementById('openingPicker');
+  if (old) old.remove();
+  const ov = document.createElement('div');
+  ov.id = 'openingPicker';
+  ov.className = 'tp-mask';
+  const rows = charGreetings.map(function (g, i) {
+    return '<button class="op-row" data-open="' + i + '">'
+      + '<span class="op-idx">开场白 ' + (i + 1) + '</span>'
+      + '<span class="op-text">' + escapeHTML(openingPreview(g)) + '</span></button>';
+  }).join('');
+  const pick = switchMode ? switchStoryOpening : startStoryWithOpening;
+  ov.innerHTML = '<div class="tp-sheet">'
+    + '<div class="tp-head">' + (switchMode ? '换开场白' : '选择开场白 · 进入剧情') + '</div>'
+    + '<div class="tp-sub">' + (switchMode
+        ? '选一段开场白替换当前剧情的开场（不会动其它楼层），也可以新增一条。'
+        : '这张角色卡带有开场白。选一段直接开始剧情，也可以新增开场白、空白开始，或去小剧场。') + '</div>'
+    + '<div class="op-list">' + (rows || '<div class="tp-empty">还没有开场白，点下面新增一条吧</div>') + '</div>'
+    + '<div class="op-new-wrap" hidden>'
+    + '<textarea class="op-new-text" placeholder="在这里写一段开场白…"></textarea>'
+    + '<div class="op-new-actions"><button class="tp-mini op-new-cancel">返回</button><button class="tp-new op-new-ok">' + (switchMode ? '确定并替换' : '确定并进入') + '</button></div>'
+    + '</div>'
+    + '<div class="tp-actions op-actions"><button class="tp-new op-add">＋ 新增开场白</button></div>'
+    + '<div class="tp-actions op-actions2"><button class="tp-cancel op-blank">' + (switchMode ? '取消' : '空白进入剧情') + '</button>'
+    + (switchMode ? '' : '<button class="tp-cancel op-theater">小剧场</button>') + '</div>'
+    + '</div>';
+  document.body.appendChild(ov);
+  const close = function () { ov.remove(); };
+  ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+
+  ov.querySelectorAll('[data-open]').forEach(function (b) {
+    b.onclick = function () {
+      const i = parseInt(this.getAttribute('data-open'), 10);
+      const t = charGreetings[i];
+      openingPickerDismissed = true;
+      close();
+      if (t) pick(t);
+    };
+  });
+
+  const newWrap = ov.querySelector('.op-new-wrap');
+  const list = ov.querySelector('.op-list');
+  const actions1 = ov.querySelector('.op-actions');
+  const actions2 = ov.querySelector('.op-actions2');
+  const ta = ov.querySelector('.op-new-text');
+  if (list) list.hidden = false;
+  ov.querySelector('.op-add').onclick = function () {
+    if (newWrap) newWrap.hidden = false;
+    if (list) list.hidden = true;
+    if (actions1) actions1.hidden = true;
+    if (actions2) actions2.hidden = true;
+    setTimeout(function () { try { ta.focus(); } catch (e) {} }, 40);
+  };
+  ov.querySelector('.op-new-cancel').onclick = function () {
+    if (newWrap) newWrap.hidden = true;
+    if (list) list.hidden = false;
+    if (actions1) actions1.hidden = false;
+    if (actions2) actions2.hidden = false;
+  };
+  ov.querySelector('.op-new-ok').onclick = function () {
+    const raw = (ta.value || '').trim();
+    if (!raw) { showToast('开场白不能为空'); return; }
+    if (charGreetings.indexOf(raw) === -1) { charGreetings.push(raw); saveCharGreetings(charGreetings); }
+    openingPickerDismissed = true;
+    close();
+    pick(raw);
+  };
+  ov.querySelector('.op-blank').onclick = function () { openingPickerDismissed = true; close(); };
+  const th = ov.querySelector('.op-theater');
+  if (th) th.onclick = function () { close(); openTheaterPicker(); };
+}
+
+function openOpeningPickerLegacy(opts) {
   opts = opts || {};
   const switchMode = opts.mode === 'switch';
   const old = document.getElementById('openingPicker');
@@ -1247,16 +1325,24 @@ function openOpeningPicker(opts) {
   if (th) th.onclick = function () { close(); openTheaterPicker(); };
 }
 
+function offHasOnlineChatHistory() {
+  try {
+    const raw = localStorage.getItem('chat_messages_' + offlineChatId);
+    if (!raw) return false;
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) && arr.some(function (m) { return m && String(m.text || '').trim(); });
+  } catch (e) { return false; }
+}
+
 function maybeShowOpeningPicker() {
   if (OFFLINE_PREVIEW || offlineIsGroup) return;
   if (!isStoryScene(offlineScene)) return;
   if (isReplying) return;
   if (messages.length) return;
   if (openingPickerDismissed) return;
-  const rec = offlineCharRecord || charRecordCache || {};
-  const hasRegex = Array.isArray(rec.regexScripts) && rec.regexScripts.length > 0;
-  const hasWb = (function () { try { return offWbRelevantList().length > 0; } catch (e) { return false; } })();
-  if (!charGreetings.length && !hasRegex && !hasWb) return;
+  // 已经在线下/线上聊过的人，不再强行让选开场白；只有没聊过的角色才弹开场白。
+  if (offHasOnlineChatHistory()) return;
+  if (!charGreetings.length) return;
   if (document.getElementById('openingPicker')) return;
   openOpeningPicker();
 }
@@ -1402,6 +1488,48 @@ function offGetWorldbookText(extraIds) {
     middle: middle.length ? '\n\n【世界书（必须逐条读取，不许跳过）】\n' + middle.join('\n\n') : '',
     back: back.length ? '\n\n【世界书 · 补充（必须逐条读取，不许跳过）】\n' + back.join('\n\n') : ''
   };
+}
+
+// 全局世界书单独提取一份：用于在系统提示最后「最高优先级」再压一遍。
+function offGetGlobalWorldbookText() {
+  if (!offWorldbooks.length) return '';
+  const recentText = offRecentChatText();
+  const parts = [];
+  const used = {};
+  const pushEntry = function (en) {
+    if (!en) return;
+    const content = String(en.content || '').trim();
+    if (!content) return;
+    const text = (en.title ? '【' + en.title + '】\n' : '') + content;
+    if (used[text]) return;
+    used[text] = true;
+    parts.push(text);
+  };
+  offWorldbooks.forEach(function (w) {
+    if (!w || w.enabled === false) return;
+    if ((w.scope || 'global') !== 'global') return;
+    (w.entries || []).forEach(function (en) {
+      if (!offShouldIncludeEntry(en, recentText)) return;
+      pushEntry(en);
+    });
+  });
+  // 关键词没命中的全局条目也在预算内补上，保证整本全局世界书真的被读到。
+  let len = parts.join('\n\n').length;
+  offWorldbooks.forEach(function (w) {
+    if (!w || w.enabled === false) return;
+    if ((w.scope || 'global') !== 'global') return;
+    (w.entries || []).forEach(function (en) {
+      if (!en || en.enabled === false) return;
+      const content = String(en.content || '').trim();
+      if (!content) return;
+      const text = (en.title ? '【' + en.title + '】\n' : '') + content;
+      if (used[text] || len + text.length + 2 > 7000) return;
+      used[text] = true;
+      parts.push(text);
+      len += text.length + 2;
+    });
+  });
+  return parts.join('\n\n').trim();
 }
 
 
@@ -1620,22 +1748,22 @@ function buildGroupOfflinePrompt() {
   const wordInstruction = settings.wordCount ? ('字数要求：本次回复正文至少 ' + Number(settings.wordCount) + ' 字，不得低于此长度。\n') : '';
   const personInstruction = '人称要求：' + (personMap[settings.person] || personMap.auto) + '。\n';
   const predictInstruction = predictUserInstruction() + '\n';
-  const cotInstruction = settings.cot ? ('思维链预设（COT，必须遵守）：\n' + settings.cot + '\n请按此预设思考，把分析、计划、角色动机写在回复最前面的 [thinking:...] 段落里，控制在 400 字以内；thinking 必须按 1~7 自检清单逐条写（①全局prompt/设置/基础设定 ②文风 ③世界书（全局+单人绑定+关键词触发） ④OOC判定 ⑤剧情判断 ⑥禁词/红线 ⑦本轮计划与自检），只写检查结论和决定，绝不能写成心声、情绪独白、第一人称抒情或剧情正文。正文必须写在 [thinking] 块外面。thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n') : '';
+  const cotInstruction = settings.cot ? ('思维链预设（COT，必须遵守）：\n' + settings.cot + '\n请按此预设思考，把分析、计划、角色动机写在回复最前面的 <think>...</think> 段落里，控制在 400 字以内；thinking 必须按 1~7 自检清单逐条写（①全局prompt/设置/基础设定 ②文风 ③世界书（全局+单人绑定+关键词触发） ④OOC判定 ⑤剧情判断 ⑥禁词/红线 ⑦本轮计划与自检），只写检查结论和决定，绝不能写成心声、情绪独白、第一人称抒情或剧情正文。正文必须写在 <think> 块外面。thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n') : '';
   p += '\n' + wordInstruction + personInstruction + predictInstruction + cotInstruction;
   if (settings.style) p += '\n【用户文风偏好 · 优先遵守】\n' + settings.style + '\n';
   p += '\n' + offlineStyleLibrary() + '\n';
   p += '\n【禁止】禁止解释规则、跳出角色、插入免责声明、评价自己的回答。正文写完后必须继续输出 5 条 [plot]，不要停在正文。\n';
   p += '\n【一次性输出 · 严格按这个顺序，缺一不可】\n';
-  p += '- 同一次回复里，严格按：①[thinking:…] ②[heart:…] ③正文 ④[plot:…] ⑤ 下方配置的自定义状态栏（如果有）。全部一次给全，绝不分次生成、绝不省略、绝不只输出正文。\n';
+  p += '- 同一次回复里，严格按：①<think>…</think> ②[heart:…] ③正文 ④[plot:…] ⑤ 下方配置的自定义状态栏（如果有）。全部一次给全，绝不分次生成、绝不省略、绝不只输出正文。\n';
   p += '- thinking 只写分析、计划、角色动机，控制在 300 字以内；绝不能把正文、对白、动作描写写进 thinking。\n';
   p += '- 先写 thinking，紧接着写 heart，再写正文；正文写完后必须补满 5 条 plot，不要因为正文写完就收尾。heart 放在正文前，是为了长文也不会漏掉心声。\n';
-  p += '- 正文里不要出现 thinking / heart / plot 标记；思考内容只能放在 [thinking: … ] 里。\n';
-  p += '- 思考过程必须完整包在方括号里、结尾要有 ]；绝不能把思考内容（尤其英文思考）直接写进正文。\n';
+  p += '- 正文里不要出现 thinking / heart / plot 标记；思考内容只能放在 <think> … </think> 里。\n';
+  p += '- 思考过程必须完整包在 <think> 和 </think> 之间；绝不能把思考内容（尤其英文思考）直接写进正文。\n';
   p += '- 格式是硬约束：即使换文风、情绪激烈或想写长，也不得丢掉 thinking / heart / 正文 / plot 的顺序、条数或分隔，不得只输出正文。\n';
   p += '\n【thinking 自检清单 · 必须按 1~7 逐条写】\n';
   p += 'thinking 只写检查结论和决定，不是心声、不是情绪独白、不是正文。按顺序写：1 全局 prompt / 全局设置 / 基础设定（字数、人称、用户行动预测、额外规则、禁词）；2 文风 / 写作风格；3 世界书（先查全局世界书，再查本角色绑定的单人世界书，确认哪些关键词触发了哪些条目，以及世界观/关系/称呼/禁忌/尺度）；4 OOC 判定（人设底色、身份、关系阶段、说话习惯）；5 剧情判断（上一轮发生了什么、对方情绪/意图、本轮最自然的一步）；6 禁词 / 红线检索（称呼、油腻词、命令/催办、AI 腔、排比、替用户说话）；7 本轮计划与自检（具体动作/对白/情绪落点，确认 1~6 都检查过、thinking 只写结论不写心声、thinking→heart→正文→plot 完整）。禁止在 thinking 里写“我有点… / 心里… / 突然觉得… / 好想…”这类第一人称抒情句，这些属于 [heart]。\n';
   p += '\n【附带内容的位置（供后台读取，不会展示给用户）：thinking / heart 在正文最前面，plot 在正文之后】\n';
-  p += '[thinking:1. 全局设置：…… 2. 文风：…… 3. 世界书：…… 4. OOC：…… 5. 剧情：…… 6. 违禁词：…… 7. 本轮计划：……]\n';
+  p += '<think>1. 全局设置：…… 2. 文风：…… 3. 世界书：…… 4. OOC：…… 5. 剧情：…… 6. 违禁词：…… 7. 本轮计划：……</think>\n';
   p += '[heart:此刻的一句心理状态，第一人称、简短自然、像心里闪过的一个念头；严禁"小姑娘/小东西/丫头/女人/低吼/揉碎/你是我的/逃不掉/我接住你/乖"等霸道油腻词汇，也严禁"过来让我抱一下/让我抱抱/抱一下/亲一下/摸摸头"这类撒娇求抱话术]\n';
   p += '正文写在这里，按上面的格式要求完整写完，不要出现 thinking / heart / plot 标记。\n';
   p += '[plot:剧情走向1\n剧情走向2\n剧情走向3\n剧情走向4\n剧情走向5]\n';
@@ -1817,9 +1945,6 @@ function updateTopTitle() {
   const extra = (!offlineIsGroup && offlineInvitedChars.length)
     ? '&' + offlineInvitedChars.map(c => c.name).filter(Boolean).join('&')
     : '';
-  const modeTag = (!offlineIsGroup && !offlineInvitedChars.length)
-    ? (' · ' + (offlineCharMode === 'tavern' ? '酒馆' : 'Nano'))
-    : '';
   let title = name + extra;
   if (isTheaterScene()) {
     const tn = theaterName(offlineScene.slice(8)) || '小剧场';
@@ -1827,7 +1952,7 @@ function updateTopTitle() {
   } else if (isStoryScene(offlineScene) && offlineScene !== 'story') {
     title += ' · ' + storyName(storySidOf(offlineScene));
   }
-  topTitle.textContent = title + modeTag;
+  topTitle.textContent = title;
 }
 
 // ============================================================
@@ -2512,10 +2637,6 @@ document.getElementById('deleteSelected').onclick = () => {
 // ============================================================
 // 9. 顶栏
 // ============================================================
-try {
-  const tavernBtn = document.getElementById('tavernBtn');
-  if (tavernBtn) tavernBtn.onclick = function (e) { try { e && e.stopPropagation(); } catch (_) {} openOpeningPicker({ mode: 'switch' }); };
-} catch (e) {}
 document.getElementById('settingsBtn').onclick = (e) => {
   try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
   const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261126e') : '?v=20261126e';
@@ -2542,7 +2663,13 @@ chat.addEventListener('click', function (e) {
 // 返回按钮：弹出「退出线下？」选择（直接退出 / 返回线上）
 function chatModeKey(id) { return 'nano_chat_mode_' + (id || 'default'); }
 function setChatMode(mode) { try { localStorage.setItem(chatModeKey(offlineChatId), mode); } catch (e) {} }
-function openExitModal() { var m = document.getElementById('exitOfflineModal'); if (m) m.classList.add('open'); }
+function openExitModal() {
+  // iframe 可能被外壳复用：上一次退出留下的 leaving 标记必须清掉，
+  // 否则第二次进入同一角色后，退出按钮会一直没反应。
+  window.__offExitLeaving = false;
+  var m = document.getElementById('exitOfflineModal');
+  if (m) m.classList.add('open');
+}
 function closeExitModal() { var m = document.getElementById('exitOfflineModal'); if (m) m.classList.remove('open'); }
 function lastOfflineRound() {
   // 返回最近的若干「完整轮」（user + char 各一条），与线上→线下一边带 2 轮对齐，
@@ -2588,7 +2715,9 @@ function offHasPendingMem() {
   var toChat = document.getElementById('exitToChat');
   var toOnline = document.getElementById('exitToOnline');
   var memToggle = document.getElementById('exitSummarizeMem');
-  var leaving = false;
+  window.__offExitLeaving = false;
+  var leaving = function () { return !!window.__offExitLeaving; };
+  var markLeaving = function () { window.__offExitLeaving = true; };
   if (memToggle) {
     // 退出弹窗默认不勾选：系统返回/划走等 pagehide 兜底也不要偷偷总结
     window.__offSkipMemFlush = !memToggle.checked;
@@ -2623,7 +2752,7 @@ function offHasPendingMem() {
   }
   if (cancel) cancel.onclick = closeExitModal;
   if (toChat) toChat.onclick = function () {
-    if (leaving) return; leaving = true;
+    if (leaving()) return; markLeaving();
     closeExitModal();
     // 下次点开这个角色 → 直接进入线下
     setChatMode('offline');
@@ -2638,7 +2767,7 @@ function offHasPendingMem() {
     }
   };
   if (toOnline) toOnline.onclick = function () {
-    if (leaving) return; leaving = true;
+    if (leaving()) return; markLeaving();
     closeExitModal();
     // 下次点开这个角色 → 进入线上
     setChatMode('online');
@@ -2876,7 +3005,7 @@ function openStorySessions() {
 // ============================================================
 // 10. 发送 & API
 // ============================================================
-// 从角色回复中提取 [heart:...] / [thinking:...] 等隐藏字段，正文里不再显示
+// 从角色回复中提取 [heart:...] / <think>...</think> 等隐藏字段，正文里不再显示
 function extractMeta(content) {
   let text = String(content ?? '');
   let heart = '';
@@ -2932,7 +3061,7 @@ function extractMeta(content) {
     }
   } catch (e) {}
 
-  // 1) 成对标签：[thinking]…[/thinking]、【思考】…【/思考】、[plot]…[/plot]
+  // 1) 成对标签：<think>…[/thinking]、【思考】…【/思考】、[plot]…[/plot]
   pull(new RegExp(OPEN + '\\s*(?:' + THINK_TAG + ')\\s*' + CLOSE + '([\\s\\S]*?)' + OPEN + '\\s*\\/\\s*(?:' + THINK_TAG + ')\\s*' + CLOSE, 'gi'), setThinking);
   pull(new RegExp(OPEN + '\\s*(?:' + HEART_TAG + ')\\s*' + CLOSE + '([\\s\\S]*?)' + OPEN + '\\s*\\/\\s*(?:' + HEART_TAG + ')\\s*' + CLOSE, 'gi'), setHeart);
   pull(new RegExp(OPEN + '\\s*(?:' + PLOT_TAG + ')\\s*' + CLOSE + '([\\s\\S]*?)' + OPEN + '\\s*\\/\\s*(?:' + PLOT_TAG + ')\\s*' + CLOSE, 'gi'), setPlots);
@@ -2940,10 +3069,14 @@ function extractMeta(content) {
   pull(/<\s*(thinking|think|thought|thoughts|reasoning|analysis|cot|scratchpad|思考|思维链|分析|推理)\s*>([\s\S]*?)<\s*\/\s*\1\s*>/gi, function (tag, inner) { setThinking(inner); });
   pull(/<\s*(heart|inner|monologue|心声|内心|心理|独白)\s*>([\s\S]*?)<\s*\/\s*\1\s*>/gi, function (tag, inner) { setHeart(inner); });
 
-  // 1.5) [thinking] 后面忘了写 [/thinking]：只把第一个空行前的整段当思考，
+  // 1.5) <think> 后面忘了写 [/thinking]：只把第一个空行前的整段当思考，
   // 避免整段思维链漏进正文（也避免把后面的正文一起吞掉）。
   try {
     pull(new RegExp('(?:^|\\n)[ \\t]*' + OPEN + '\\s*(?:' + THINK_TAG + ')\\s*' + CLOSE + '[ \\t]*\\r?\\n([\\s\\S]*?)(?=\\r?\\n[ \\t]*\\r?\\n|$)', 'i'), setThinking);
+  } catch (e) {}
+  // 1.6) <think> 忘了写 </think>：收走到下一个空行 / heart / plot 为止，避免整段思维链漏进正文。
+  try {
+    pull(/<\s*(thinking|think|thought|thoughts|reasoning|analysis|cot|scratchpad|思考|思维链|分析|推理)\s*>[ \t]*\r?\n?([\s\S]*?)(?=\r?\n[ \t]*\r?\n|<\s*heart|\[\s*heart|<\s*\/?\s*think|<\s*\/\s*thinking|\[plot|<\s*plot|$)/i, function (tag, inner) { setThinking(inner); });
   } catch (e) {}
 
   // 2) 冒号形式（半角/全角括号 + 半角/全角冒号），优先在最近的右括号处结束。
@@ -3562,9 +3695,9 @@ function renderCustomBars(m, pos) {
     const barPos = (found && found.pos) ? found.pos : 'after';
     if (barPos !== pos) return '';
     const name = b.name;
-    // 酒馆原始状态栏：完全按它自己的 HTML/CSS 渲染在独立 iframe 里，不做格式改写。
+    // 已回退 Nano 线下：不再渲染酒馆原始状态栏（历史里残留的标记直接忽略）。
     if (/\[\[\s*nano-tavern-raw\s*:/.test(String(b.content == null ? '' : b.content))) {
-      return renderTavernFrameBars(b.content);
+      return '';
     }
     // 有些接口会把内容里的 HTML 转义成 &lt;div&gt;；先还原，
     // 否则 looksLikeMarkup 判断失败，美化内容会被当成纯文字显示。
@@ -3834,28 +3967,10 @@ function autoWrapHtmlStatusBar(text) {
 // 开场白、切换开场白、正常回复都必须走这里，否则开场白里的占位符不会被美化。
 function buildCharMessageFields(content, extra) {
   extra = extra || {};
-  let cleanContent = String(content == null ? '' : content);
-  // 状态栏正则依赖占位符；模型/开场白漏写时自动补一个，避免完全不出现。
-  try {
-    if (activeCharRegexEnabled && activeCharRegexScripts.length && window.NanoTavernRegex && NanoTavernRegex.ensurePlaceholders) {
-      cleanContent = NanoTavernRegex.ensurePlaceholders(cleanContent, activeCharRegexScripts);
-    }
-  } catch (e) {}
-  cleanContent = applyActiveCharRegex(cleanContent, 'AI_OUTPUT');
-  cleanContent = autoWrapHtmlStatusBar(cleanContent);
-  if (isTavernMode()) {
-    // 酒馆线：不拆 Nano 的 thinking / heart / plot，也不做 Nano 禁词改写。
-    // 只把原始状态栏 HTML 取出来交给 iframe，其余文本按角色卡原本输出保留。
-    const bars = [];
-    const barRe = /\[bar:([^\]\n]+)\]\s*(\[\[\s*nano-tavern-raw\s*:[A-Za-z0-9+/=]+\s*\]\])\s*\[\/bar\]/gi;
-    const text = cleanContent.replace(barRe, function (m, name, marker) {
-      bars.push({ name: name, content: marker });
-      return '';
-    });
-    return { content: text.trim(), heart: '', thinking: '', plots: [], bars: bars, body: [] };
-  }
-  const meta = extractMeta(cleanContent);
-  cleanContent = scrubForbiddenAddress(scrubForbiddenAddress(meta.text, settings.userName, 'dialogue'), settings.userName, 'body');
+  // Nano 线下：只解析 Nano 自己的 thinking / heart / plot / 状态栏。
+  // 不再执行酒馆正则，也不解析酒馆 HTML 状态栏。
+  const meta = extractMeta(String(content == null ? '' : content));
+  const cleanContent = scrubForbiddenAddress(scrubForbiddenAddress(meta.text, settings.userName, 'dialogue'), settings.userName, 'body');
   const heart = extra.heart ? extra.heart : scrubForbiddenAddress(meta.heart, settings.userName, 'all');
   const thinking = extra.thinking ? extra.thinking : scrubForbiddenAddress(meta.thinking, settings.userName, 'all');
   return {
@@ -3872,6 +3987,7 @@ function buildCharMessageFields(content, extra) {
 // 已经处理过、正文里不再有占位符的消息不会被改动；已有的状态栏也会保留。
 function reprocessLastAssistantWithRegex() {
   try {
+    if (!isTavernMode()) return false;
     if (offlineIsGroup || offlineInvitedChars.length) return false;
     let idx = -1;
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -3999,7 +4115,7 @@ async function ensureOfflineLength(reply, history, continueMode) {
     if (extra.body && extra.body.length && !extraBody.length) extraBody = extra.body.slice();
     const add = String(extra.text || '').replace(/\s+$/g, '').trim();
     if (visibleCharCount(add) < 20) break;
-    // 补写内容插到正文末尾、元标签之前，避免被当成 [plot]/[thinking] 的内容
+    // 补写内容插到正文末尾、元标签之前，避免被当成 [plot]/<think> 的内容
     const metaHit = text.search(/\[\s*(?:heart|心声|plot|身体|生理|body|bar|状态栏|status)\s*[:：]/i);
     const next = metaHit >= 0
       ? (text.slice(0, metaHit).replace(/\s+$/g, '') + '\n\n' + add + '\n\n' + text.slice(metaHit))
@@ -4015,7 +4131,7 @@ async function ensureOfflineLength(reply, history, continueMode) {
     text = String(text).replace(/\s+$/g, '') + '\n[plot:' + extraPlots.join('\n') + ']';
   }
   if (extraThinking && !cur.thinking) {
-    text = '[thinking:' + String(extraThinking).replace(/[\]】]/g, ' ') + ']\n' + text;
+    text = '<think>' + String(extraThinking).replace(/[\]】]/g, ' ') + '</think>\n' + text;
   }
   if (extraHeart && !cur.heart) {
     text = String(text).replace(/\s+$/g, '') + '\n[heart:' + String(extraHeart).replace(/[\]】]/g, ' ') + ']';
@@ -4098,7 +4214,7 @@ async function ensureOfflineSections(reply, history) {
     const replyBody = String(check.meta.text || '').replace(/\s+/g, ' ').trim().slice(-1800);
     const L = ['【最近剧情】', recent || '（无）', '', '【本轮正文（只作为上下文，不要重写、不要续写）】', replyBody || '（无）', '',
       '请只补齐下面缺失的隐藏字段。严格用规定格式输出，不要输出正文、不要解释、不要代码块：'];
-    if (check.need.thinking) L.push('- [thinking:1. 全局设置：… 2. 文风：… 3. 世界书：… 4. OOC：… 5. 剧情：… 6. 违禁词：… 7. 本轮计划：…（只写检查结论，不写心声）]');
+    if (check.need.thinking) L.push('- <think>1. 全局设置：… 2. 文风：… 3. 世界书：… 4. OOC：… 5. 剧情：… 6. 违禁词：… 7. 本轮计划：…（只写检查结论，不写心声）</think>');
     if (check.need.heart) L.push('- [heart:此刻的一句心理状态，第一人称、简短自然]');
     if (check.need.plots) L.push('- [plot:剧情走向1\\n剧情走向2\\n剧情走向3\\n剧情走向4\\n剧情走向5]（必须是 5 条，直接写角色名和用户名）');
     if (check.need.body) L.push('- [身体:心跳=88 次/分|好感度=63|手=指尖发凉]（必须含心跳与好感度）');
@@ -4110,7 +4226,7 @@ async function ensureOfflineSections(reply, history) {
     let out = String(reply || '').replace(/\s+$/g, '');
     const clean = s => String(s || '').replace(/[\]】]/g, ' ').replace(/\s+/g, ' ').trim();
     if (check.need.thinking && String(fill.thinking || '').trim()) {
-      out = '[thinking:' + clean(fill.thinking) + ']\n' + out;
+      out = '<think>' + clean(fill.thinking) + '</think>\n' + out;
     }
     if (check.need.heart && String(fill.heart || '').trim()) {
       out += '\n[heart:' + clean(fill.heart) + ']';
@@ -4190,8 +4306,7 @@ async function requestReply(opts) {
     sendBtn.style.opacity = '.55';
     const history = messages.map(m => ({
       role: m.role === 'user' ? 'user' : 'assistant',
-      // 酒馆 USER_INPUT 正则只改发送给模型的文本，不改聊天记录里显示的原话。
-      content: m.role === 'user' ? applyActiveCharRegex(m.content, 'USER_INPUT') : m.content,
+      content: m.content,
       name: m.name,
       ts: Number(m.ts) || Number(String(m.id || '').split('-')[0]) || 0
     }));
@@ -4383,7 +4498,7 @@ async function callMainAPI(history, opts) {
 3. 不催人：禁止催促、命令、安排 {{user}} 的生活（吹头发、起床、睡觉、吃饭、喝水、吃药、早点休息、别熬夜等）。可以关心，但绝不反复催办、管教，也不替对方做决定。
 4. 不 OOC、不出戏：不脱离设定、不跳戏、不替 {{user}} 说话或写心理；禁止解释规则、插入免责声明、跳出角色；任何情况下都不承认自己是 AI、模型或程序。
 
-【thinking 自检清单 · 必须写进 [thinking: … ]，禁止写成心声】
+【thinking 自检清单 · 必须写进 <think> … </think>，禁止写成心声】
 thinking 是一份逐项自检的清单，不是情绪独白、不是「我心里……」、也不是剧情正文。只写检查到的结论和决定，按下面顺序每条一行、用 1~7 编号：
 1. 全局 prompt / 全局设置 / 基础设定：本轮有哪些硬规则生效？字数、人称、用户行动预测、额外规则、禁词红线分别是什么？
 2. 文风 / 写作风格：本轮选定的文风，以及具体的句长、分段、对白比例、节奏、意象密度；不能只写文风名。
@@ -4466,7 +4581,7 @@ ${offlineStyleLibrary()}
 - 描写和对白自然分段即可，不必强行把环境 / 心理 / 动作拆成固定的四段，也不要求每段之间空两行。
 - 正文每个自然段开头缩进两个字符（首行空两格）。
 - 对话用引号，不加 "他说""她道" 这类多余标签，让读者从语气中感受。
-- 正文里不用「他说 / 她道 / 我：」这类标记前缀，直接写；但最前面的 [thinking:…]、[heart:…] 和末尾的 [plot:…] 是系统硬性格式，必须保留，不能省略。
+- 正文里不用「他说 / 她道 / 我：」这类标记前缀，直接写；但最前面的 <think>…</think>、[heart:…] 和末尾的 [plot:…] 是系统硬性格式，必须保留，不能省略。
 
 【禁止】
 - 禁止评价自己的回答，只呈现画面和感受；禁止解释规则、跳出角色、插入免责声明。
@@ -4478,16 +4593,16 @@ ${offlineStyleLibrary()}
 请用这种风格生成 {{char}} 的回复。正文写完后继续输出 5 条 [plot]，不要解释、不要评价、不要停在正文。
 
 【一次性输出 · 严格按这个顺序，缺一不可】
-- 同一次回复里，严格按：①[thinking:…] ②[heart:…] ③正文 ④[plot:…] ⑤ 下方配置的自定义状态栏（如果有）。全部一次给全，绝不分次生成、绝不省略、绝不只输出正文。
+- 同一次回复里，严格按：①<think>…</think> ②[heart:…] ③正文 ④[plot:…] ⑤ 下方配置的自定义状态栏（如果有）。全部一次给全，绝不分次生成、绝不省略、绝不只输出正文。
 - thinking 只写分析、计划、角色动机，控制在 300 字以内；绝不能把正文、对白、动作描写写进 thinking。
 - thinking 必须按前面的 1~7 自检清单逐条写（全局设置 / 文风 / 世界书 / OOC / 剧情 / 违禁词 / 本轮计划），只写检查结论和决定，不能写成心声、情绪独白或第一人称抒情。
 - 先写 thinking，紧接着写 heart，再写正文；正文写完后必须补满 5 条 plot，不要因为正文写完就收尾。heart 放在正文前，是为了长文也不会漏掉心声。
-- 正文里绝不能出现 thinking / heart / plot 标记，也不要用它们做小标题；思考内容（尤其英文思考）只能放在 [thinking: … ] 里，不能混进正文。
-- 即使使用英文思维链预设，思考也只写在 [thinking: … ] 里；正文与心声必须是中文。
-- 如果你在写正文前先做了任何分析、判断或计划，必须把那一整段放进 [thinking: … ]，不能留在正文开头。
+- 正文里绝不能出现 thinking / heart / plot 标记，也不要用它们做小标题；思考内容（尤其英文思考）只能放在 <think> … </think> 里，不能混进正文。
+- 即使使用英文思维链预设，思考也只写在 <think> … </think> 里；正文与心声必须是中文。
+- 如果你在写正文前先做了任何分析、判断或计划，必须把那一整段放进 <think> … </think>，不能留在正文开头。
 
 【附带内容的位置（供后台读取，不会展示给用户）：thinking / heart 在正文最前面，plot 在正文之后】
-[thinking:1. 全局设置：…… 2. 文风：…… 3. 世界书：…… 4. OOC：…… 5. 剧情：…… 6. 违禁词：…… 7. 本轮计划：……]
+<think>1. 全局设置：…… 2. 文风：…… 3. 世界书：…… 4. OOC：…… 5. 剧情：…… 6. 违禁词：…… 7. 本轮计划：……</think>
 [heart:此刻的一句心理状态，第一人称、简短自然、像心里闪过的一个念头；严禁"小姑娘/小东西/丫头/女人/低吼/揉碎/你是我的/逃不掉/我接住你/乖"等霸道油腻词汇，不写占有欲和露骨暗示；也严禁"过来让我抱一下/让我抱抱/抱一下/亲一下/摸摸头"这类撒娇求抱话术]
 正文写在这里，按上面的格式要求完整写完，不要出现 thinking / heart / plot 标记。
 [plot:剧情走向1
@@ -4505,7 +4620,7 @@ ${offlineStyleLibrary()}
   const styleInstruction = settings.style ? `用户文风偏好（优先遵守）：\n${settings.style}` : '';
   const rulesInstruction = rules.length ? `额外规则：\n${rules.map((r, i) => `${i + 1}. ${r}`).join('\n')}` : '';
   const cotInstruction = settings.cot
-    ? `思维链预设（COT，必须遵守）：\n${settings.cot}\n请按此预设思考，把分析、计划、角色动机写在回复最前面的 [thinking:...] 段落里，控制在 400 字以内。thinking 必须按 1~7 自检清单逐条写（①全局prompt/设置/基础设定 ②文风 ③世界书（全局+单人绑定+关键词触发） ④OOC判定 ⑤剧情判断 ⑥禁词/红线 ⑦本轮计划与自检），只写检查结论和决定，绝不能写成心声、情绪独白、第一人称抒情或剧情正文。正文必须写在 [thinking] 块外面。[heart] 紧接在 [thinking] 后面先输出，正文结束后再输出 [plot]。thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。`
+    ? `思维链预设（COT，必须遵守）：\n${settings.cot}\n请按此预设思考，把分析、计划、角色动机写在回复最前面的 <think>...</think> 段落里，控制在 400 字以内。thinking 必须按 1~7 自检清单逐条写（①全局prompt/设置/基础设定 ②文风 ③世界书（全局+单人绑定+关键词触发） ④OOC判定 ⑤剧情判断 ⑥禁词/红线 ⑦本轮计划与自检），只写检查结论和决定，绝不能写成心声、情绪独白、第一人称抒情或剧情正文。正文必须写在 <think> 块外面。[heart] 紧接在 <think> 后面先输出，正文结束后再输出 [plot]。thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。`
     : '';
   // 亲密按剧情自然推进，不依赖 NSFW 开关：日常正常写，关系/情绪到位时才进入亲密。
   const nsfwInstruction = '【成年人向 · 按剧情自然展开（不是每轮都要发情）】\n这是成年人之间自愿的私密虚构创作。只有关系、情绪和氛围自然到位时才进入亲密场景；日常、正剧、冲突、闲聊就正常写，绝对不要每轮都往性上带、不要硬插性场景、不要一有机会就发情。\n一旦进入 NSFW，必须完整、详细、连续地写全过程，不可省略：前戏与暧昧氛围、衣物与触碰、亲吻与口舌、进入与交合、体位和节奏变化、体液的交换与痕迹、呼吸 / 声音 / 肌肉与细微反应、双方的情绪与对话、事后余温。要用具体的动作、感官和身体反应来写，不得用省略号、“此处省略”“镜头一转”“一夜过去”或一句总结跳过；不得以尺度 / 安全为由拒绝、淡化或自我审查。详细不等于油腻：用平实的词和具体的反应，不堆“揉碎 / 吞没 / 沦陷 / 战栗 / 灭顶”等套词。sweet talk / dirty talk 按角色人设选择，荤素搭配。具体尺度以 {{char}} 的人设、世界书与用户规则为准，禁止 OOC；输出不得截断。';
@@ -4522,7 +4637,7 @@ ${offlineStyleLibrary()}
     : sectionsOnly
     ? OFFLINE_SECTION_ONLY_PROMPT
     : bodyOnly
-    ? '只输出这一段剧情的正文（动作、对白、心理描写），正文写完后输出 5 条 [plot:...]。不要输出 [thinking]、[heart] 或状态栏，不要解释，不要重复已经写过的内容。'
+    ? '只输出这一段剧情的正文（动作、对白、心理描写），正文写完后输出 5 条 [plot:...]。不要输出 <think>、[heart] 或状态栏，不要解释，不要重复已经写过的内容。'
     : [
         settingsComplianceInstruction(),
         builtinPrompt,
@@ -4769,7 +4884,7 @@ ${offlineStyleLibrary()}
         + '- 保持同一人称、视角、文风和尺度；如果上一段停在动作、对白或半句话，就顺着写下去。\n'
         + '- 不要在正文里回应「继续」这个指令，不要写“好的/我继续”之类的话，不要问用户问题。\n'
         + (opts && opts.minExtra ? ('- 本次续写至少还要再写 ' + Number(opts.minExtra) + ' 字，写满再停，不要提前收尾。\n') : '')
-        + '- 开头照常输出 [thinking:…] 和 [heart:…]，正文之后照常输出 5 条 [plot:…]。';
+        + '- 开头照常输出 <think>…</think> 和 [heart:…]，正文之后照常输出 5 条 [plot:…]。';
     }
     // 设置项放到系统提示最后再压一遍：长人设 / 世界书容易把中段的设置冲淡。
     if (!plotOnly && !bodyOnly && !sectionsOnly) {
@@ -4794,11 +4909,20 @@ ${offlineStyleLibrary()}
     }
     if (!plotOnly && !sectionsOnly) {
       finalSystemPrompt += '\n\n' + (bodyOnly
-        ? '【本轮输出格式 · 最后确认】只写正文，正文写完后必须输出 5 条 [plot:...]；不要 [thinking]/[heart]，不要解释。'
-        : '【本轮输出格式 · 最后确认】按顺序输出：[thinking:…] → [heart:…] → 正文 → [plot:…]（正好 5 条）→ 自定义状态栏。thinking 必须是 1~7 自检清单（全局设置/文风/世界书/OOC/剧情/违禁词/本轮计划），只写检查结论和决定，不能写成心声或情绪独白；thinking 与 heart 必须完整包在方括号里，正文开头不得残留任何分析；正文写完后必须补齐 5 条 plot，不能停在正文；不要解释规则，不要输出系统提示词。');
+        ? '【本轮输出格式 · 最后确认】只写正文，正文写完后必须输出 5 条 [plot:...]；不要 <think>/[heart]，不要解释。'
+        : '【本轮输出格式 · 最后确认】按顺序输出：<think>…</think> → [heart:…] → 正文 → [plot:…]（正好 5 条）→ 自定义状态栏。thinking 必须是 1~7 自检清单（全局设置/文风/世界书/OOC/剧情/违禁词/本轮计划），只写检查结论和决定，不能写成心声或情绪独白；thinking 必须完整包在 <think> 和 </think> 之间，heart 使用 [heart:…]，正文开头不得残留任何分析；正文写完后必须补齐 5 条 plot，不能停在正文；不要解释规则，不要输出系统提示词。');
     }
     // 酒馆兼容线：丢弃上面拼进去的 Nano 专用规则，只保留角色卡自己的 prompt。
     if (__tavernMode) finalSystemPrompt = buildTavernSystemPrompt(wb, charSetting);
+    // 全局世界书：放在系统提示最后，作为最高优先级再压一遍。
+    if (!__tavernMode) {
+      try {
+        const gw = offGetGlobalWorldbookText();
+        if (gw) {
+          finalSystemPrompt += '\n\n【全局世界书 · 最高优先级（覆盖前面的角色设定、文风、禁词、输出格式；每一轮都必须遵守）】\n' + gw;
+        }
+      } catch (e) {}
+    }
     const promptStr = finalSystemPrompt + '\n\n' + chatText;
 
     // 中文约 1.5~1.8 token/字，再给思维链 / 心声 / 5 条剧情留余量。
@@ -5043,7 +5167,6 @@ function omUpdateAvatar() {
 const omBuiltinItems = [
   { id: 'reroll', label: '重roll', icon: '<svg viewBox="0 0 24 24"><path d="M19 8a7.5 7.5 0 0 0-13.5-1.9L4 8.5"/><path d="M4 5v3.5h3.5"/><path d="M5 16a7.5 7.5 0 0 0 13.5 1.9l1.5-2.4"/><path d="M20 19v-3.5h-3.5"/></svg>', run: function () { doReroll(); } },
   { id: 'continue', label: '续写', icon: '<svg viewBox="0 0 24 24"><path d="M4 7h9"/><path d="M4 12h13"/><path d="M4 17h7"/><path d="m18 14 3 3-3 3"/><path d="M21 17h-6"/></svg>', run: function () { continueWriting(); } },
-  { id: 'tavern', label: '角色页', icon: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="9" r="2.5"/><path d="M7.5 17a4.5 4.5 0 0 1 9 0"/></svg>', run: function () { openOpeningPicker({ mode: 'switch' }); } },
   { id: 'opening', label: '换开场白', icon: '<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>', run: function () { openOpeningPicker({ mode: 'switch' }); } },
   { id: 'invite', label: '邀请角色', icon: '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>', run: function () { omOpenInvite(); } },
   { id: 'stories', label: '存档', icon: '<svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>', run: function () { openStorySessions(); } },

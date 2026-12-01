@@ -171,6 +171,70 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  // 开场白按「条目」解析：first_mes 一条，alternate_greetings 的每个元素各一条。
+  // 支持数组、JSON 字符串数组、{content/text/message} 对象；空条目/重复条目丢弃。
+  function normalizeGreetings(value) {
+    var out = [];
+    var seen = {};
+    function pushOne(v) {
+      if (v == null) return;
+      if (Array.isArray(v)) { v.forEach(pushOne); return; }
+      if (typeof v === 'string') {
+        var s = v.trim();
+        if (!s) return;
+        // 有些卡把 alternate_greetings 存成 JSON 字符串：按条目拆开，而不是整段当一个开场白。
+        if (/^[\[{]/.test(s)) {
+          try {
+            var parsed = JSON.parse(s);
+            if (parsed != null && typeof parsed === 'object') { pushOne(parsed); return; }
+          } catch (e) {}
+        }
+        if (seen[s]) return;
+        seen[s] = true;
+        out.push(s);
+        return;
+      }
+      if (typeof v === 'object') {
+        var t = v.content != null ? v.content
+          : (v.text != null ? v.text
+          : (v.message != null ? v.message
+          : (v.greeting != null ? v.greeting
+          : (v.mes != null ? v.mes
+          : (v.value != null ? v.value : null)))));
+        if (typeof t === 'string') pushOne(t);
+        else if (Array.isArray(t)) pushOne(t);
+      }
+    }
+    pushOne(value);
+    return out;
+  }
+
+  function firstNonEmpty(list) {
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      if (v == null || v === '') continue;
+      if (Array.isArray(v) && !v.length) continue;
+      return v;
+    }
+    return null;
+  }
+
+  function extractGreetings(card) {
+    if (!card) return [];
+    var d = (card.data && typeof card.data === 'object') ? card.data : card;
+    // 同一个开场白可能有多个别名字段（first_mes / first_message / greeting…），
+    // 只取第一个非空值，避免把同一段内容解析成多个开场白。
+    var firstVal = firstNonEmpty([d.first_mes, d.first_message, d.firstMessage, d.char_greeting, d.firstGreeting, d.greeting]);
+    var altVal = firstNonEmpty([d.alternate_greetings, d.alternateGreetings, d.alternate_greeting, d.alternateGreeting]);
+    var hasAlt = altVal != null;
+    var legacyVal = hasAlt ? null : firstNonEmpty([d.greetings, d.greeting_list]);
+    var values = [];
+    if (firstVal != null) values.push(firstVal);
+    if (altVal != null) values.push(altVal);
+    if (legacyVal != null) values.push(legacyVal);
+    return normalizeGreetings(values);
+  }
+
   function b64Encode(str) {
     var s = String(str == null ? '' : str);
     try {
@@ -465,6 +529,8 @@
 
   window.NanoTavernRegex = {
     extract: extract,
+    extractGreetings: extractGreetings,
+    normalizeGreetings: normalizeGreetings,
     apply: apply,
     activeScripts: activeScripts,
     looksLikeBlockHtml: looksLikeBlockHtml,

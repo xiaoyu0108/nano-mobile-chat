@@ -993,8 +993,15 @@
       if (first) setting += '【首条消息】\n' + first;
     }
     var greetings = [];
-    if (Array.isArray(nano.greetings) && nano.greetings.length) greetings = nano.greetings.slice();
-    else {
+    try {
+      if (window.NanoTavernRegex && NanoTavernRegex.extractGreetings) {
+        greetings = NanoTavernRegex.extractGreetings(json) || [];
+      }
+      if (Array.isArray(nano.greetings) && nano.greetings.length && NanoTavernRegex && NanoTavernRegex.normalizeGreetings) {
+        greetings = NanoTavernRegex.normalizeGreetings(nano.greetings) || greetings;
+      }
+    } catch (e) { greetings = []; }
+    if (!greetings.length) {
       if (Array.isArray(alt)) greetings = alt.slice();
       if (first) greetings.unshift(first);
     }

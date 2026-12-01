@@ -305,6 +305,13 @@
         });
     }
     worldbookReady = loadWorldbooksFromDB();
+    try {
+        window.addEventListener('storage', function (e) {
+            if (e && (e.key === 'nano_worldbook_data_v5' || e.key === 'nano_builtin_wb_off')) {
+                try { loadWorldbooksFromDB().catch(function () {}); } catch (err) {}
+            }
+        });
+    } catch (e) {}
 
     // 小号（isAltProbe）对应的「大号」角色记录：用于读取大号的世界书绑定
     var __originCharData = null;
@@ -355,8 +362,9 @@
     }
 
     // 组装世界书文本：整本全局/局部绑定 + 关键词/位置 + 条目触发规则
-    function getWorldbookText(charId) {
+    function getWorldbookText(charId, opts) {
         const id = charId || chatId;
+        const globalOnly = !!(opts && opts.globalOnly);
         const recentText = getRecentChatText();
         // 绑定可能写在角色身上（worldbookBindings），也可能写在世界书本体的 boundCharacters
         const idCandidates = [id, characterData && characterData.id, characterData && characterData.name, displayName, chatName]
@@ -422,7 +430,10 @@
             else middle.push(text);
         }
         // 读取顺序：全局世界书优先（它适用于所有角色），其次才是指定角色/单人绑定的世界书。
-        const eligible = wbList.filter(wbEligible);
+        const eligible = wbList.filter(function (w) {
+            if (!wbEligible(w)) return false;
+            return !globalOnly || (w.scope || 'global') === 'global';
+        });
         const ordered = [];
         eligible.forEach(function (w) {
             if ((w.scope || 'global') === 'global') ordered.push(w);
@@ -11566,6 +11577,8 @@
             } catch (e) {}
 
             const history = [];
+            // 每次回复前重读世界书：启用/停用、条目修改、重新挂载都能立即生效。
+            try { await loadWorldbooksFromDB(); } catch (e) {}
             // 每次回复前强制从 IndexedDB 重读一次表情包数据：这样无论用户何时、以何种方式
             // （链接 / 上传图片 / 纳米助手 / 其它页面）新加的表情包，角色这一轮都能读到并使用。
             try { await getEmojiData(true); } catch (e) {}
@@ -11749,6 +11762,14 @@
                 if (__wbr) {
                     const __wbrCap = (messages.length > 18 || __sys.length > 7000) ? 3200 : 1800;
                     history.push({ role: 'system', content: '【世界书 · 关键设定（再次强调 · 优先级最高 · 每一轮都要遵守）】\n' + __wbr.slice(0, __wbrCap) });
+                }
+            } catch (e) {}
+            // 全局世界书单独再压一遍：用户明确要求全局世界书在所有地方最高优先级。
+            try {
+                const __gw = getWorldbookText(chatId, { globalOnly: true });
+                const __gwr = ((__gw.front || '') + (__gw.middle || '') + (__gw.back || '')).trim();
+                if (__gwr) {
+                    history.push({ role: 'system', content: '【全局世界书 · 最高优先级（覆盖前面的角色设定、普通规则与写作要求；每一轮都必须遵守）】\n' + __gwr });
                 }
             } catch (e) {}
 
@@ -15089,6 +15110,8 @@
     }
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState !== 'visible') return;
+        // 世界书 App 里改了启用/停用或条目后，回来聊天时要重新读一次，避免一直用旧缓存。
+        try { loadWorldbooksFromDB().catch(function () {}); } catch (e) {}
         try { if (window.NanoCycle) NanoCycle.checkSystemReminder(); } catch (e) {}
         if (Date.now() - lastAutoPushSyncAt < 60000) return;
         scheduleAutoPushSync(800);
