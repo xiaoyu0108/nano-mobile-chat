@@ -157,6 +157,56 @@
     }).catch(function () {}).then(render);
   }
 
+  // 网页 / PWA（尤其 iPhone 添加到桌面）不会像浏览器标签页那样自动更新：
+  // 这里主动更新 Service Worker + 清掉 CacheStorage，再带时间戳回到首页重新拉取。
+  // 只清网页离线缓存，不动 localStorage / IndexedDB，所以聊天、角色、图片都保留。
+  function refreshLatest() {
+    if (IS_NANO_APP) {
+      toast('离线 APK 需要下载新安装包；网页/PWA 可用此按钮直接拉取最新版');
+      return;
+    }
+    var ok = true;
+    try {
+      ok = window.confirm('会清空网页离线缓存并重新拉取最新版本，不会删除聊天/角色/图片数据。继续？');
+    } catch (e) { ok = true; }
+    if (!ok) return;
+    var meta = $('refreshMeta');
+    if (meta) meta.textContent = '拉取中…';
+    var navigated = false;
+    function go() {
+      if (navigated) return;
+      navigated = true;
+      try {
+        var u = new URL(appUrl(), location.href);
+        u.searchParams.set('nano_refresh', String(Date.now()));
+        location.replace(u.href);
+      } catch (e) {
+        try { location.reload(); } catch (err) {}
+      }
+    }
+    var jobs = [];
+    try {
+      if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+        jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+          return Promise.all((regs || []).map(function (reg) {
+            // 只 update，不要 unregister：注销 SW 可能让 iOS 的推送订阅失效。
+            try { return Promise.resolve(reg.update()).catch(function () {}); } catch (e) { return null; }
+          }));
+        }).catch(function () {}));
+      }
+      if (window.caches && caches.keys) {
+        jobs.push(caches.keys().then(function (keys) {
+          return Promise.all((keys || []).map(function (k) {
+            try { return caches.delete(k).catch(function () {}); } catch (e) { return null; }
+          }));
+        }).catch(function () {}));
+      }
+    } catch (e) {}
+    Promise.all(jobs).then(go, go);
+    // 某些 iOS 版本 caches / SW Promise 会挂住，给一个硬兜底。
+    setTimeout(go, 2200);
+  }
+
   function copyText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       return navigator.clipboard.writeText(text);
@@ -237,6 +287,9 @@
         });
       }
     }
+
+    var refresh = $('refreshApp');
+    if (refresh) refresh.addEventListener('click', refreshLatest);
 
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
