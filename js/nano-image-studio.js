@@ -2071,7 +2071,7 @@
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) {
         reloadState().then(function () {
-          try { renderBasePrompt(); render(); } catch (e) {}
+          try { ensureVisibleSession(); renderBasePrompt(); render(); } catch (e) {}
         });
         try { loadApiPresets(); } catch (e) {}
       }
@@ -2079,6 +2079,7 @@
     window.addEventListener('pageshow', function () {
       reloadState().then(function () {
         try {
+          ensureVisibleSession();
           renderBasePrompt();
           render();
           loadApiPresets();
@@ -2089,13 +2090,13 @@
     // 从设置页 / 其它页面回到生图室时，重新读一次 IndexedDB 再渲染，避免只显示新消息。
     window.addEventListener('focus', function () {
       reloadState().then(function () {
-        try { render(); } catch (e) {}
+        try { ensureVisibleSession(); render(); } catch (e) {}
       });
     });
     window.addEventListener('storage', function (e) {
       if (!e || e.key !== KEY) return;
       reloadState().then(function () {
-        try { renderBasePrompt(); render(); } catch (err) {}
+        try { ensureVisibleSession(); renderBasePrompt(); render(); } catch (err) {}
       });
     });
     window.addEventListener('message', function (e) {
@@ -2104,7 +2105,7 @@
       closeSheet('niSettingsSheet');
       closeSheet('niMoreSheet');
       reloadState().then(function () {
-        try { renderBasePrompt(); render(); loadApiPresets(); } catch (err) {}
+        try { ensureVisibleSession(); renderBasePrompt(); render(); loadApiPresets(); } catch (err) {}
       });
     });
   }
@@ -2183,8 +2184,12 @@
   }
 
   function init() {
-    // 先等 IndexedDB 里的完整记录（含图片）加载完，再绑定和渲染，避免用精简镜像覆盖它。
-    hydrate().then(function () {
+    var bound = false;
+    // 首屏先用 localStorage 镜像立刻渲染。IndexedDB 如果慢/卡住，也不会再出现
+    // “刚进来像新窗口，发一条消息或切一次窗口旧记录才出现”的空白。
+    function bootUI() {
+      if (bound) return;
+      bound = true;
       // 在 bind / 任何 save 之前判断是不是全新状态，避免误把已删除过的记录从图库复活。
       var freshForRecovery = !(Number(state.savedAt) || 0);
       bind();
@@ -2195,12 +2200,25 @@
       ensureVisibleSession();
       render();
       cacheRemoteStudioImages();
-      if (pendingSave) { pendingSave = false; save(); }
-      loadApiPresets().then(function () {
-        try { renderBasePresetOptions(); renderChips(); } catch (e) {}
-      });
-      try { window.parent.postMessage({ type: 'setTitle', title: 'Nano 生图室' }, '*'); } catch (e) {}
-    });
+    }
+    function afterHydrate() {
+      try {
+        // 完整记录（含图片）合并后重新选一次有内容的窗口，再渲染。
+        ensureVisibleSession();
+        renderBasePrompt();
+        render();
+        cacheRemoteStudioImages();
+        if (pendingSave) { pendingSave = false; save(); }
+        loadApiPresets().then(function () {
+          try { renderBasePresetOptions(); renderChips(); } catch (e) {}
+        });
+        try { window.parent.postMessage({ type: 'setTitle', title: 'Nano 生图室' }, '*'); } catch (e) {}
+      } catch (e) {}
+    }
+    bootUI();
+    hydrate().then(afterHydrate).catch(afterHydrate);
+    // 兜底：即使 IndexedDB 的 Promise 一直不返回，也再渲染一次已有的 localStorage 状态。
+    setTimeout(afterHydrate, 1600);
   }
 
   init();
