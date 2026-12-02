@@ -488,6 +488,7 @@
     if (mode === 'none' || mode === 'char') userPresent = false;
     if (mode === 'user' && userPresent) charPresent = false;
     var refs = [], labels = [];
+    var userHasRef = false, charHasRef = false;
     if (!sceneOnly) {
       if (userPresent) {
         var userRef = '';
@@ -497,11 +498,12 @@
           if (mask.id != null) { try { userRef = await maskAvatarById(mask.id); } catch (e) {} }
           if (!userRef) userRef = String(mask.avatar || '');
         }
-        if (userRef) { refs.push(userRef); labels.push(opts.userName || '用户本人'); }
+        if (userRef) { refs.push(userRef); labels.push(opts.userName || '用户本人'); userHasRef = true; }
       }
       if (charPresent && charRef) {
         refs.push(charRef);
         labels.push(charName);
+        charHasRef = true;
       }
     }
     // 多人：只补提示词里真的写了名字的角色；群聊在没有「人物：」时可以用成员表兜底。
@@ -547,6 +549,7 @@
     var note = [castLine, faceLockNote(labels)].filter(Boolean).join('\n');
     // 参考图优先；某个人没有参考图（或用户清除了参考图）时，改用外貌文字提示词。
     var lookParts = [];
+    var characters = [];
     if (!sceneOnly) {
       if (sceneUserPresent) {
         var userLook = '';
@@ -555,16 +558,24 @@
           if (userScope === 'char') userLook = String(await chatSettingAsync(charId, 'imagePromptUser', '') || '').trim();
           else userLook = userImagePrompt();
         } catch (e) {}
-        if (userLook) lookParts.push('用户本人：' + userLook);
+        if (userLook) {
+          // 非 NAI 的平铺文字：有参考图时以参考图优先，不再把文字外貌混进正文。
+          if (!userHasRef) lookParts.push('用户本人：' + userLook);
+          // NAI V4 的 char_captions：即使有参考图也保留分角色外貌，避免两人融合。
+          characters.push({ name: opts.userName || '用户本人', isUser: true, prompt: userLook });
+        }
       }
       if (sceneCharPresent) {
         var charLook = '';
         try { charLook = String(await chatSettingAsync(charId, 'imagePrompt', '') || '').trim(); } catch (e) {}
-        if (charLook) lookParts.push(charName + '：' + charLook);
+        if (charLook) {
+          if (!charHasRef) lookParts.push(charName + '：' + charLook);
+          characters.push({ name: charName, isUser: false, prompt: charLook });
+        }
       }
     }
     var appearance = lookParts.join('\n');
-    return { refs: refs, labels: labels, faceRef: singleRef, note: note, appearance: appearance, sceneOnly: sceneOnly, userPresent: userPresent, charPresent: charPresent };
+    return { refs: refs, labels: labels, faceRef: singleRef, note: note, appearance: appearance, characters: characters, sceneOnly: sceneOnly, userPresent: userPresent, charPresent: charPresent };
   }
   window.NanoFaceLock = { build: buildFaceLocks, note: faceLockNote, getRef: faceRefGet, setting: chatSettingAsync };
 

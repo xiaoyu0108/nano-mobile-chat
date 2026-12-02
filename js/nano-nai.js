@@ -114,22 +114,49 @@
             parameters.legacy_v3_extend = false;
             parameters.skip_cfg_above_sigma = null;
         }
+        var chars = Array.isArray(opts.characters) ? opts.characters.filter(function (c) {
+            return c && String(c.prompt || c.caption || '').trim();
+        }) : [];
+        var basePrompt = String(prompt || '');
+        // V3 没有 char_captions：至少把各自外貌明确写进正文，避免完全丢失。
+        if (!v4 && chars.length) {
+            basePrompt = [basePrompt].concat(chars.map(function (c) {
+                return (c.isUser ? 'user' : 'char') + ' ' + String(c.name || '') + ': ' + String(c.prompt || c.caption || '').trim();
+            })).join('\n');
+        }
         var body = {
-            input: String(prompt || ''),
+            input: basePrompt,
             model: model,
             action: 'generate',
             parameters: parameters
         };
         if (v4) {
+            var charCaptions = chars.map(function (c, i) {
+                return {
+                    char_caption: String(c.prompt || c.caption || '').trim(),
+                    centers: [{ x: chars.length > 1 ? ((i + 1) / (chars.length + 1)) : 0.5, y: 0.55 }]
+                };
+            });
             body.v4_prompt = {
-                caption: { base_caption: String(prompt || ''), char_captions: [] },
-                use_coords: false,
+                caption: { base_caption: basePrompt, char_captions: charCaptions },
+                use_coords: chars.length > 1,
                 use_order: true
             };
             body.v4_negative_prompt = {
                 caption: { base_caption: String(negative || ''), char_captions: [] },
                 legacy_uc: false
             };
+            if (chars.length > 1) {
+                parameters.use_coords = true;
+                parameters.use_order = true;
+            }
+            // 兼容只读 input、不认 v4_prompt.char_captions 的中转：input 里保留
+            // 明确的 char / user 外貌标注；官方 NAI V4 仍以 char_captions 为准。
+            if (chars.length) {
+                body.input = [basePrompt].concat(chars.map(function (c) {
+                    return (c.isUser ? 'user' : 'char') + ' ' + String(c.name || '') + ': ' + String(c.prompt || c.caption || '').trim();
+                })).join('\n');
+            }
         }
         return body;
     }

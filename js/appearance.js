@@ -397,7 +397,17 @@
         '.nano-chat-inner .bubble-card.takeout .tm-status{color:#9a7482!important;background:rgba(255,255,255,.72)!important;font-size:10px!important;}' +
         '.nano-chat-inner .bubble-card.takeout .message-box{order:2!important;display:block!important;margin:0 12px 7px!important;padding:4px 8px!important;border:1px dashed #e8d3db!important;border-radius:9px!important;background:#fff9fb!important;color:#9a7886!important;font-size:10px!important;line-height:1.4!important;}' +
         '.nano-chat-inner .bubble-card.takeout .card-footer{order:4!important;padding:0 10px 9px!important;}' +
-        '.nano-chat-inner .bubble-card.takeout .card-footer-text{color:#a1838e!important;font-size:10px!important;}';
+        '.nano-chat-inner .bubble-card.takeout .card-footer-text{color:#a1838e!important;font-size:10px!important;}' +
+        // 旧版已保存的灰粉模板不一定重新加载内置 CSS：这里补商城/通用卡片布局，
+        // 避免商城卡沿用转账卡的空白布局和图标。
+        '.nano-chat-inner .bubble-card .card-main{display:flex!important;align-items:center!important;gap:10px!important;padding:12px!important;}' +
+        '.nano-chat-inner .bubble-card .card-main>div:last-child{min-width:0!important;flex:1!important;}' +
+        '.nano-chat-inner .bubble-card .card-title{display:block!important;font-size:14px!important;font-weight:650!important;line-height:1.3!important;color:#4a4a4a!important;overflow-wrap:anywhere!important;}' +
+        '.nano-chat-inner .bubble-card .card-sub{display:block!important;margin-top:2px!important;font-size:11.5px!important;line-height:1.35!important;color:#a79a9e!important;overflow-wrap:anywhere!important;}' +
+        '.nano-chat-inner .bubble-card.store{background:linear-gradient(135deg,#fff,#fff7fa)!important;border-color:rgba(189,131,149,.22)!important;}' +
+        '.nano-chat-inner .bubble-card.store .card-main .icon-wrap{background:#fde9f1!important;color:#bd8395!important;}' +
+        '.nano-chat-inner .bubble-card.store .card-title::before{content:"商城 · ";color:#b97e91;font-weight:600;}' +
+        '.nano-chat-inner .bubble-card.store .card-footer{border-top:0.5px solid rgba(189,131,149,.16)!important;}';
 }
 // 初见（内置初始模板）里群聊底栏单独写了一套，和私聊不一致。
 // 群聊页本身已经带 body.nano-chat-inner，这里把群聊底栏统一成私聊那套，

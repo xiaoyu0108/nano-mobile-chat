@@ -6175,13 +6175,23 @@ async function generateSceneImage(opts) {
       if (fr) { try { faceRef = JSON.parse(fr); } catch (e) { faceRef = fr; } }
     }
   } catch (e) {}
+  // NAI V4：把 char / user 的外貌拆成各自的角色提示词，避免两人的发色/瞳色/服装
+  // 被平铺进同一个正面 tag 后融合到同一个人身上。
+  const lockChars = (lock && Array.isArray(lock.characters) ? lock.characters : []).map(function (c) {
+    const raw = String(c && (c.prompt || '') || '').trim();
+    return {
+      name: c && c.name || '',
+      isUser: !!(c && c.isUser),
+      prompt: (/[\u3400-\u9fff]/.test(raw) ? localTagFn(raw, charName) : raw)
+    };
+  }).filter(function (c) { return !!c.prompt; });
   let prompt;
   if (naiImage) {
     const tagSource = (String(opts.promptOverride || '').trim() ? (scenePrompt + '\n' + focusText) : scenePrompt) + '\n' + recent;
     prompt = localTagFn(tagSource, charName) || scenePrompt;
-    if (lock && lock.appearance) {
+    // 有结构化角色提示词就交给 NAI V4 分角色；只有拿不到结构时才退回平铺。
+    if (!lockChars.length && lock && lock.appearance) {
       const look = String(lock.appearance);
-      // 外貌提示词可能是用户写的中文；NAI 下也本地转成 tag。
       prompt += (look && /[\u3400-\u9fff]/.test(look)) ? (', ' + localTagFn(look, charName)) : ('\n' + look);
     }
   } else {
@@ -6193,7 +6203,12 @@ async function generateSceneImage(opts) {
     if (lock && lock.appearance) prompt += '\n' + lock.appearance;
   }
   try {
-    const url = await window.NanoImage.generate(prompt, { faceRef: faceRef, faceRefs: faceRefs, nsfw: settings.nsfw === true });
+    const url = await window.NanoImage.generate(prompt, {
+      faceRef: faceRef,
+      faceRefs: faceRefs,
+      characters: naiImage ? lockChars : undefined,
+      nsfw: settings.nsfw === true
+    });
     const fullPrompt = (window.NanoImage && window.NanoImage.lastPrompt) || prompt;
     try {
       if (window.NanoGallery) window.NanoGallery.add({ url: url, source: '线下', charName: charName, prompt: fullPrompt, generated: true });

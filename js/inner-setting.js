@@ -1181,7 +1181,7 @@
             current = getSetting('imagePrompt', '');
         }
         var title = document.querySelector('#promptModal .modal-title');
-        if (title) title.textContent = isUser ? '我的外形描述提示词' : 'TA 的外形描述提示词';
+        if (title) title.textContent = isUser ? '我的外貌提示词（user）' : '角色外貌提示词（char）';
         promptInput.value = current || '';
         promptModal.classList.add('active');
         setTimeout(function() { promptInput.focus(); }, 150);

@@ -889,6 +889,48 @@ body.nano-chat-inner .bubble-card .main-sub {
   text-align: left !important;
 }
 body.nano-chat-inner .bubble-card .info-section { display: none !important; }
+/* 通用卡片主区：转账 / 礼物 / 商城 / 文件都走这里。settings.css 不进聊天页，
+   之前 .card-main 没有布局，商城卡看起来会和转账卡混在一起。 */
+body.nano-chat-inner .bubble-card .card-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+}
+body.nano-chat-inner .bubble-card .card-main > div:last-child { min-width: 0; flex: 1; }
+body.nano-chat-inner .bubble-card .card-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: #4a4a4a;
+  overflow-wrap: anywhere;
+}
+body.nano-chat-inner .bubble-card .card-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #a79a9e;
+  overflow-wrap: anywhere;
+}
+/* 商城卡单独粉色底 + 「商城 ·」标题，不再和转账卡同款 */
+body.nano-chat-inner .bubble-card.store {
+  background: linear-gradient(135deg, #ffffff, #fff7fa);
+  border-color: rgba(189, 131, 149, 0.22);
+}
+body.nano-chat-inner .bubble-card.store .card-main .icon-wrap {
+  background: #fde9f1 !important;
+  color: #bd8395 !important;
+}
+body.nano-chat-inner .bubble-card.store .card-title::before {
+  content: "商城 · ";
+  color: #b97e91;
+  font-weight: 600;
+}
+body.nano-chat-inner .bubble-card.store .card-footer {
+  border-top: 0.5px solid rgba(189, 131, 149, 0.16) !important;
+}
 body.nano-chat-inner .bubble-card .message-box {
   margin: 0 !important;
   padding: 6px 12px 9px !important;
