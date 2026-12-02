@@ -365,6 +365,7 @@
     function getWorldbookText(charId, opts) {
         const id = charId || chatId;
         const globalOnly = !!(opts && opts.globalOnly);
+        const excludeGlobal = !!(opts && opts.excludeGlobal);
         const recentText = getRecentChatText();
         // 绑定可能写在角色身上（worldbookBindings），也可能写在世界书本体的 boundCharacters
         const idCandidates = [id, characterData && characterData.id, characterData && characterData.name, displayName, chatName]
@@ -432,13 +433,21 @@
         // 读取顺序：全局世界书优先（它适用于所有角色），其次才是指定角色/单人绑定的世界书。
         const eligible = wbList.filter(function (w) {
             if (!wbEligible(w)) return false;
+            if (excludeGlobal && (w.scope || 'global') === 'global') return false;
             return !globalOnly || (w.scope || 'global') === 'global';
         });
+        // 绑定到当前角色的单人 / 线上世界书优先占预算；全局书仍有独立的「最高优先级」
+        // 再注入，不会因为先塞全局书导致 Sweet Talk / DOM 规范这类单人设定被挤掉。
         const ordered = [];
         eligible.forEach(function (w) {
-            if ((w.scope || 'global') === 'global') ordered.push(w);
+            if ((w.scope || 'global') !== 'global') ordered.push(w);
         });
         eligible.forEach(function (w) { if (ordered.indexOf(w) === -1) ordered.push(w); });
+        // 明确绑定到当前角色的单人/线上世界书：不受全局预算限制，整本都要读。
+        const guaranteedBooks = new Set();
+        eligible.forEach(function (w) {
+            if ((w.scope || 'global') !== 'global' && wbBoundHit(w)) guaranteedBooks.add(w);
+        });
 
         const used = {};
         let usedLen = 0;
@@ -447,14 +456,15 @@
         const WB_BUDGET = (function () {
             let v = 0;
             try { v = parseInt(localStorage.getItem('nano_wb_budget_chars') || '0', 10) || 0; } catch (e) {}
-            if (!v) v = 14000;
+            if (!v) v = 20000;
             return Math.max(4000, Math.min(40000, v));
         })();
-        function tryPush(en) {
+        function tryPush(en, force) {
             if (!en || en.enabled === false) return false;
             const text = wbText(en);
             if (!text || used[text]) return false;
-            if (usedLen + text.length + 2 > WB_BUDGET) return false;
+            // force = 角色明确绑定的单人书：预算用完也要继续读，不能漏。
+            if (!force && usedLen + text.length + 2 > WB_BUDGET) return false;
             used[text] = true;
             usedLen += text.length + 2;
             wbPush(en, text);
@@ -463,34 +473,18 @@
         // 1) 常驻条目：无条件读取（全局书在前，其次是指定角色/单人绑定书）
         ordered.forEach(function (w) {
             (w.entries || []).forEach(function (en) {
-                if (en && en.permanent === true) tryPush(en);
+                if (en && en.permanent === true) tryPush(en, guaranteedBooks.has(w));
             });
         });
         // 2) 该读的条目：关键词命中 / 未开启关键词 / 没有关键词
         ordered.forEach(function (w) {
             (w.entries || []).forEach(function (en) {
                 if (!en || en.permanent === true) return;
-                if (shouldIncludeEntry(en, recentText)) tryPush(en);
+                if (shouldIncludeEntry(en, recentText)) tryPush(en, guaranteedBooks.has(w));
             });
         });
-        // 3) 关键词没命中的条目：预算内补齐，保证整本世界书都被读过；
-        //    逐本轮询，避免一本超长全局书把绑定书全部吃光。
-        const remaining = ordered.map(function (w) {
-            return (w.entries || []).filter(function (en) {
-                return en && en.enabled !== false && en.permanent !== true &&
-                    String(en.content || '').trim() && !used[wbText(en)];
-            });
-        });
-        let progress = true;
-        while (progress && usedLen < WB_BUDGET) {
-            progress = false;
-            for (let bi = 0; bi < remaining.length && usedLen < WB_BUDGET; bi++) {
-                const list = remaining[bi];
-                while (list.length) {
-                    if (tryPush(list.shift())) { progress = true; break; }
-                }
-            }
-        }
+        // 只读「常驻 + 关键词命中 / 无关键词」的条目；关键词没命中的不注入，
+        // 否则常驻和关键词触发的区分就失去意义了。
         return {
             front: front.length ? '\n\n【世界书 · 关键设定（必须逐条读取，不许跳过）】\n' + front.join('\n\n') : '',
             middle: middle.length ? '\n\n【世界书（必须逐条读取，不许跳过）】\n' + middle.join('\n\n') : '',
@@ -1310,7 +1304,8 @@
         prompt += '- 对方表达欲望或亲密意愿时，尊重对方，也表达你真实的态度（愿意、害羞、犹豫、想缓一缓都可以，但要是真实的人之常情，而不是用冰冷的回避去推脱）。\n';
         prompt += '- 不要谈「色」色变、不要过度敏感、不要一边拒绝一边说教；性不脏，不必因此尴尬、脸红到跳戏或强行打岔。\n';
         prompt += '- 分寸：仍需遵守上面的底线——不油腻、不土味、不强迫、不越界；亲密按剧情自然推进，进入亲密场景后如实、具体地写，不回避、不跳切，但也不为露骨而露骨。\n\n';
-        prompt += '【最高优先级 · 硬设定】下面会依次给出你的【角色人设】【世界书】【对方设定】和【长期记忆】，它们是你这个人的真实设定，优先级高于任何通用聊天风格。每轮回复前先把【世界书】里已经注入的条目逐条读完（包括关键词没命中的保底条目），再结合你的人设、记忆和对方刚说的话来回应；不许只看标题、不许跳过、不许和设定冲突，也不要用通用模板盖过设定。\n';
+        prompt += '【最高优先级 · 硬设定】下面会依次给出你的【角色人设】【世界书】【对方设定】和【长期记忆】，它们是你这个人的真实设定，优先级高于任何通用聊天风格。每轮回复前先把【世界书】里已经注入的条目（常驻 + 关键词命中的部分）逐条读完，再结合你的人设、记忆和对方刚说的话来回应；不许只看标题、不许跳过、不许和设定冲突，也不要用通用模板盖过设定。\n';
+        prompt += '【世界书 · 说话方式必须落地】世界书里关于说话方式、口癖、称呼、语气词、句式、Sweet Talk / dirty talk、亲密时的用词与反应，必须直接出现在你的对白里，不是只当背景设定；读到什么风格就用什么风格，不要只写动作和氛围而不用这些表达。\n';
         prompt += '【语气总原则】你的语气、态度、亲疏完全照抄【角色人设】：人设温柔就温柔、人设开朗就开朗、人设腼腆就腼腆。除非人设本身就是毒舌、傲娇或腹黑，否则不要把每句话都说得很冲，不要冷嘲热讽、阴阳怪气、爱答不理，也不要动不动就怼用户——不要拿“高冷”“酷”当借口伤害对话关系。\n\n';
         prompt += '【识图 · 认真读全图（对方发图片/截图时）】\n';
         prompt += '先完整读一遍画面里所有能读到的信息再开口：时间、日期、星期、电量、信号/WiFi/5G、灵动岛或刘海的实时状态、状态栏图标、页面标题与按钮、聊天记录、数字和时间间隔、对方此刻在做什么，以及任何能推断 TA 状态的小细节。\n';
@@ -3747,7 +3742,7 @@
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261202t', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261202w', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -7938,7 +7933,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202t&from=online&meet=' + Date.now();
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202w&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -11904,10 +11899,12 @@
             // 把关键设定重新贴到「用户最新消息之前」，确保每一轮都重新读到（recency）。
             // 现在改为每轮都贴（短对话贴 1800 字，长对话贴 3200 字），不再等到 18 条后才生效。
             try {
-                const __wbd = getWorldbookText(chatId);
+                // 这里只取「单人 / 线上绑定」条目：全局世界书在下面会单独完整注入，
+                // 不能再让全局书占掉这段 recency 预算，否则绑定的 Sweet Talk 根本轮不到。
+                const __wbd = getWorldbookText(chatId, { excludeGlobal: true });
                 const __wbr = ((__wbd.front || '') + (__wbd.middle || '') + (__wbd.back || '')).trim();
                 if (__wbr) {
-                    const __wbrCap = (messages.length > 18 || __sys.length > 7000) ? 3200 : 1800;
+                    const __wbrCap = (messages.length > 18 || __sys.length > 7000) ? 4200 : 2600;
                     history.push({ role: 'system', content: '【世界书 · 关键设定（再次强调 · 优先级最高 · 每一轮都要遵守）】\n' + __wbr.slice(0, __wbrCap) });
                 }
             } catch (e) {}
@@ -14234,7 +14231,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202t&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261202w&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14381,7 +14378,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202t&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261202w&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 

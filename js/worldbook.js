@@ -782,7 +782,7 @@
 
         if (fileScopeHint) {
             if (isLocal) fileScopeHint.textContent = '单人：仅下方绑定的角色，线上与线下都会读取（可点选/取消角色，支持多选）';
-            else if (isOnline) fileScopeHint.textContent = '线上：仅线上聊天读取；默认「全选」，也可只选指定角色';
+            else if (isOnline) fileScopeHint.textContent = '线上：默认线上聊天读取；明确绑定到某个角色后，该角色的线下聊天也会读取';
             else fileScopeHint.textContent = '全局：不限角色，线上与线下都会读取这本世界书';
         }
         if (fileCharBind) fileCharBind.classList.toggle('show', showBind);

@@ -1466,8 +1466,9 @@ function offGroupWorldbookIds() {
   } catch (e) {}
   return ids;
 }
-function offGetWorldbookText(extraIds) {
+function offGetWorldbookText(extraIds, opts) {
   if (!offWorldbooks.length) return { front: '', middle: '', back: '' };
+  const excludeGlobal = !!(opts && opts.excludeGlobal);
   const rec = charRecordCache || {};
   const idCandidates = [offlineChatId, rec.id, rec.name, settings.charName]
     .concat(extraIds || [])
@@ -1480,7 +1481,12 @@ function offGetWorldbookText(extraIds) {
     if (!w) return false;
     if (w.enabled === false) return false;   // 整个世界书被「暂不启用」：不发现、不注入
     const scope = w.scope || 'global';
-    if (scope === 'online') return false;   // 线上专用，线下不读
+    if (excludeGlobal && scope === 'global') return false;
+    if (scope === 'online') {
+      // 线上世界书：如果明确绑定了当前角色，线下也读；未绑定/全选则仍只在线下跳过。
+      return !!bindIds[String(w.id)] ||
+        (w.boundCharacters || []).some(function (b) { return idCandidates.indexOf(String(b)) > -1; });
+    }
     if (scope === 'local') {
       const hit = bindIds[String(w.id)] || (w.boundCharacters || []).some(function (b) { return idCandidates.indexOf(String(b)) > -1; });
       return !!hit;
@@ -1498,29 +1504,18 @@ function offGetWorldbookText(extraIds) {
     else if (pos === 'after_chat') back.push(text);
     else middle.push(text);
   }
+  // 单人 / 线上绑定书优先，全局书最后；全局还有独立的末尾注入，不会挤掉绑定书。
+  const orderedWb = [];
+  offWorldbooks.forEach(function (w) { if (offWbEligible(w) && (w.scope || 'global') !== 'global') orderedWb.push(w); });
+  offWorldbooks.forEach(function (w) { if (offWbEligible(w) && orderedWb.indexOf(w) === -1) orderedWb.push(w); });
   const used = {};
-  offWorldbooks.forEach(function (w) {
-    if (!offWbEligible(w)) return;
+  // 只读「常驻 + 关键词命中 / 未启用关键词 / 无关键词」的条目。
+  // 关键词没命中的条目不注入，否则常驻与关键词触发的区分就没有意义。
+  orderedWb.forEach(function (w) {
     w.entries.forEach(function (en) {
       if (!offShouldIncludeEntry(en, recentText)) return;
       const text = offWbText(en);
       if (!text || used[text]) return;
-      used[text] = true;
-      offWbPush(en, text);
-    });
-  });
-  // 与线上一致：关键词没命中的条目在预算内也注入，保证角色真的读过世界书。
-  const OFF_WB_BUDGET = 7000;
-  const offWbLen = function () {
-    return front.join('\n\n').length + middle.join('\n\n').length + back.join('\n\n').length;
-  };
-  offWorldbooks.forEach(function (w) {
-    if (!offWbEligible(w)) return;
-    w.entries.forEach(function (en) {
-      if (en.enabled === false) return;
-      const text = offWbText(en);
-      if (!text || used[text]) return;
-      if (offWbLen() + text.length + 2 > OFF_WB_BUDGET) return;
       used[text] = true;
       offWbPush(en, text);
     });
@@ -1555,22 +1550,7 @@ function offGetGlobalWorldbookText() {
       pushEntry(en);
     });
   });
-  // 关键词没命中的全局条目也在预算内补上，保证整本全局世界书真的被读到。
-  let len = parts.join('\n\n').length;
-  offWorldbooks.forEach(function (w) {
-    if (!w || w.enabled === false) return;
-    if ((w.scope || 'global') !== 'global') return;
-    (w.entries || []).forEach(function (en) {
-      if (!en || en.enabled === false) return;
-      const content = String(en.content || '').trim();
-      if (!content) return;
-      const text = (en.title ? '【' + en.title + '】\n' : '') + content;
-      if (used[text] || len + text.length + 2 > 7000) return;
-      used[text] = true;
-      parts.push(text);
-      len += text.length + 2;
-    });
-  });
+  // 关键词没命中的全局条目不注入；只保留常驻 / 命中 / 无关键词的条目。
   return parts.join('\n\n').trim();
 }
 
@@ -1588,7 +1568,11 @@ function offWbRelevantList() {
   return (offWorldbooks || []).filter(function (w) {
     if (!w) return false;
     const scope = w.scope || 'global';
-    if (scope === 'online') return false;
+    if (scope === 'online') {
+      return !!(bindIds[String(w.id)] || (w.boundCharacters || []).some(function (b) {
+        return ids.indexOf(String(b)) > -1;
+      }));
+    }
     if (scope === 'local') {
       return !!(bindIds[String(w.id)] || (w.boundCharacters || []).some(function (b) {
         return ids.indexOf(String(b)) > -1;
@@ -5138,6 +5122,15 @@ ${offlineStyleLibrary()}
         const gw = offGetGlobalWorldbookText();
         if (gw) {
           finalSystemPrompt += '\n\n【全局世界书 · 最高优先级（覆盖前面的角色设定、文风、禁词、输出格式；每一轮都必须遵守）】\n' + gw;
+        }
+      } catch (e) {}
+      // 绑定到当前角色的单人世界书：最后再压一遍。Sweet Talk / DOM 规范这类
+      // 说话方式条目如果只放在开头，长对话里很容易被模型忽略。
+      try {
+        const bw = offGetWorldbookText(offlineIsGroup ? offGroupWorldbookIds() : null, { excludeGlobal: true });
+        const bwt = [bw.front, bw.middle, bw.back].filter(Boolean).join('\n').trim();
+        if (bwt) {
+          finalSystemPrompt += '\n\n【单人世界书 · 本轮说话方式必须落地（最后强调）】世界书里的口癖、称呼、语气词、句式、Sweet Talk / dirty talk、亲密时的用词与反应，必须直接出现在正文对白里，不是只当背景。\n' + bwt.slice(0, 5000);
         }
       } catch (e) {}
     }
