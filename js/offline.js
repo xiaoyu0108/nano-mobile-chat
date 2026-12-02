@@ -391,11 +391,16 @@ try { offlineChatId = new URLSearchParams(window.location.search).get('chat') ||
 let offlineAutoFirst = false;
 let offlineForceEnter = false;
 let offlineAutoAt = '';
+// 从线上私聊进入线下：这次见面要围绕线上最新剧情开新场景，而不是承接上一次线下。
+let offlineFromOnline = false;
+let offlineMeetAt = '';
 try {
   const _sp = new URLSearchParams(window.location.search);
   offlineAutoFirst = _sp.get('first') === '1' || _sp.get('first') === 'true';
   offlineForceEnter = _sp.get('force') === '1' || _sp.get('force') === 'true';
   offlineAutoAt = _sp.get('at') || '';
+  offlineFromOnline = _sp.get('from') === 'online';
+  offlineMeetAt = _sp.get('meet') || '';
 } catch (e) { offlineAutoFirst = false; offlineForceEnter = false; offlineAutoAt = ''; }
 // 美化预览模式：同一套真实页面，只用来在设置页里实时展示样式，不读写消息、不跑定时
 let OFFLINE_PREVIEW = false;
@@ -465,6 +470,24 @@ try {
     offlineScene = 'story';
   }
 } catch (e) { offlineScene = 'story'; }
+
+// 线上 → 线下：新开一份「这次见面」的剧情存档，避免把上一次线下的旧剧情带进来。
+// 用 meet 时间戳做一次性标记，页面刷新不会重复新建；线下 → 线下仍继续当前存档。
+if (offlineFromOnline && offlineMeetAt && !OFFLINE_PREVIEW) {
+  try {
+    const seenKey = 'nano_offline_meet_seen_' + (offlineChatId || 'none');
+    const seen = localStorage.getItem(seenKey) || '';
+    if (seen !== String(offlineMeetAt)) {
+      const _d = new Date();
+      const _nm = '见面 · ' + (_d.getMonth() + 1) + '/' + _d.getDate() + ' '
+        + String(_d.getHours()).padStart(2, '0') + ':' + String(_d.getMinutes()).padStart(2, '0');
+      offlineScene = newStory(_nm);
+      localStorage.setItem(SCENE_KEY, offlineScene);
+      localStorage.setItem(seenKey, String(offlineMeetAt));
+    }
+  } catch (e) {}
+}
+
 let offlineIsGroup = false;
 let groupMemberList = [];
 let groupMemberMap = {};
@@ -4958,8 +4981,9 @@ ${offlineStyleLibrary()}
       if (raw) {
         const arr = JSON.parse(raw);
         const src = Array.isArray(arr) ? arr : [];
-        // 读取线上最近「2 轮完整对话」（各取最近 2 条 user + 2 条 char），保证线上线下衔接完整
-        const rounds = 2;
+        // 线上邀请进入线下时，多读几轮线上对话，确保围绕最近的约定 / 话题继续；
+        // 线下 → 线下（没有 from=online）仍只做轻量衔接。
+        const rounds = offlineFromOnline ? 8 : 2;
         const picked = [];
         let users = 0, chars = 0;
         for (let i = src.length - 1; i >= 0 && (users < rounds || chars < rounds); i--) {
@@ -6113,11 +6137,23 @@ async function generateSceneImage(opts) {
   if (window.__offlineGenBusy) return;
   if (!window.NanoImage) { showToast('生图模块未加载'); return; }
   window.__offlineGenBusy = true;
-  const recent = (messages || []).slice(-12).map(function (m) {
+  const recent = (messages || []).slice(-6).map(function (m) {
     return (m.role === 'user' ? '用户' : (settings.charName || '角色')) + '：' + String(m.content || '').slice(0, 400);
   }).join('\n');
+  // 本轮重点：最后一条角色回复 + 最后一条用户消息。线下生图要围绕“此刻”，
+  // 不是把十几条历史一起塞进去；如果一轮里包含事前/过程中/事后，只抓最有张力的那一幕。
+  let __lastUser = '', __lastChar = '';
+  (messages || []).slice().reverse().some(function (m) {
+    const txt = String((m && m.content) || '').trim();
+    if (!txt) return false;
+    if (m.role === 'user') { if (!__lastUser) __lastUser = txt.slice(0, 800); }
+    else if (!__lastChar) __lastChar = txt.slice(0, 1200);
+    return __lastUser && __lastChar;
+  });
+  const roundText = [__lastUser ? ('用户：' + __lastUser) : '', __lastChar ? ((settings.charName || '角色') + '：' + __lastChar) : ''].filter(Boolean).join('\n');
+  const focusText = roundText || recent || '两人安静地待在一起';
   const charName = settings.charName || '角色';
-  const fallbackPrompt = '根据下面的线下剧情，生成一张电影感的画面。画面里如果有角色，要符合角色人设和当前场景；不要出现文字、字幕、水印。\n角色：' + charName + '\n最近剧情：\n' + (recent || '两人安静地待在一起') + '\n\n画面要求：自然光、真实质感、构图完整，情绪贴合当前对话。';
+  const fallbackPrompt = '根据下面「本轮最新剧情」生成一张电影感画面。只抓这一轮最重要的瞬间：如果本轮包含事前、过程中、事后多个阶段，不要画成分镜/拼图，选最有张力、最能代表两人关系和情绪的那一幕。亲密场景重点表现两人的缠绵、呼吸、体温、贴合和情绪，不要器官特写。画面里如果有角色，要符合角色人设和当前场景；不要出现文字、字幕、水印。\n角色：' + charName + '\n本轮最新剧情：\n' + focusText + '\n\n画面要求：自然光、真实质感、构图完整，情绪贴合当前对话。';
   setGenStatus(true);
   const naiImage = await offlineImageIsNai();
   // NAI 只认英文 tag。这里直接用本地词表转换，不再额外调用一次文本 API，
@@ -6130,7 +6166,7 @@ async function generateSceneImage(opts) {
   try {
     if (window.NanoFaceLock && NanoFaceLock.build) {
       // 用未翻译的原始场景判断出场人物；NAI 的英文 tag 里没有“你/我”这些线索。
-      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt + '\n' + recent, { charName: charName, offline: true, maxRefs: 4 });
+      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt + '\n' + focusText, { charName: charName, offline: true, maxRefs: 4 });
       faceRef = lock.faceRef || '';
       faceRefs = lock.refs || [];
     } else if (window.NanoFaceRef && NanoFaceRef.get) faceRef = await NanoFaceRef.get(offlineChatId || '');
@@ -6141,7 +6177,8 @@ async function generateSceneImage(opts) {
   } catch (e) {}
   let prompt;
   if (naiImage) {
-    prompt = localTagFn(scenePrompt + '\n' + recent, charName) || scenePrompt;
+    const tagSource = (String(opts.promptOverride || '').trim() ? (scenePrompt + '\n' + focusText) : scenePrompt) + '\n' + recent;
+    prompt = localTagFn(tagSource, charName) || scenePrompt;
     if (lock && lock.appearance) {
       const look = String(lock.appearance);
       // 外貌提示词可能是用户写的中文；NAI 下也本地转成 tag。
@@ -6149,6 +6186,9 @@ async function generateSceneImage(opts) {
     }
   } else {
     prompt = scenePrompt;
+    if (String(opts.promptOverride || '').trim()) {
+      prompt += '\n【构图要求】只生成单张完整画面，不要分镜/拼图；如果本轮包含多个阶段，选最有张力、最能代表两人关系的一瞬。';
+    }
     if (lock && lock.note) prompt += '\n' + lock.note;
     if (lock && lock.appearance) prompt += '\n' + lock.appearance;
   }

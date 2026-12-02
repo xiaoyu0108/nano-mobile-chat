@@ -1856,6 +1856,7 @@
             prompt += 'thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
         prompt += '</think> 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
         prompt += '顺序只能是「先 <think>…</think>，后正文」：绝对禁止把 <think> 或思考内容放到正文后面 / 结尾，也绝对禁止重复输出 <think>；缺少 <think> 视为本轮不合格。\n';
+        prompt += '写完 </think> 后还必须继续输出 [heart:…] 和真正的正文；绝不能停在思维链或心声就结束，也不能只输出标签。\n';
         } else {
             // 思维链关闭：明确禁止任何思考标记，避免模型把 [think] 当作口头禅漏进正文
             prompt += '\n【禁止思考链】本轮不要输出任何思维链 / 思考标签：严禁出现 [think]、[/think]、<think>、<thinking>、[thinking]、[思考]、[思维链]、[thought]、[reasoning]、[analysis]、[cot] 等任何形式的思考标记或思考内容，请直接输出正文。\n';
@@ -2019,7 +2020,7 @@
 
         prompt += '\n\n【输出前最终自检 · 最高优先级】把下面几项过一遍再输出：①语气像普通人，没有命令、油腻称呼（女人/姑娘/女孩/丫头/低吼/揉碎/下巴抵在头顶/乖/听话）；②没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；③没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；④没有“这就够了/我接住你/你不一样”这类套话；⑤没有替用户做决定。' + (__vFreq !== 'off' ? ' 语音必须用 [voice:秒数|内容] 标签，严禁写成“对方发了一条语音（时长x秒），内容是：…”这种描述句。' : ' 本轮语音气泡已关闭，不要输出 [voice:…]。') + ' 发现任何一条就删掉重写。';
         if (cotOn) {
-            prompt += '\n【思维链格式铁律 · 最优先】本轮输出的第一个字符必须是 <think>，按 1~7 编号逐条写检查结论，全部写完后再输出 </think>，然后才是正文。thinking 只写检查、判断、决定和计划，绝不能写成心声、情绪独白、身体感受或剧情；缺 <think> 或写成心声都算本轮不合格。';
+            prompt += '\n【思维链格式铁律 · 最优先】本轮输出的第一个字符必须是 <think>，按 1~7 编号逐条写检查结论，全部写完后再输出 </think>，然后输出 [heart:…]，最后必须写正文。思维链、心声、正文必须在同一条回复里完整输出；绝不能写完思维链就停，也不能省略正文。thinking 只写检查、判断、决定和计划，绝不能写成心声、情绪独白、身体感受或剧情；缺 <think>、缺正文或写成心声都算本轮不合格。';
         }
         return prompt;
     }
@@ -7937,7 +7938,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202k';
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202o&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -11804,7 +11805,7 @@
             } catch (e) {}
             // 空回兜底：有些模型（尤其推理模型）会把额度全用在 [think]/[heart]/状态栏上，
             // 结果没有一个正文气泡。把「正文优先」钉在系统提示最后，降低空回概率。
-            __sys += '\n\n【本轮硬性要求 · 正文优先】无论你是否输出 <think>、[heart]、[xinsu] 或状态栏，都必须先用 1~3 条真正的对话气泡回应用户。只输出标签、思考、心声而没有正文，视为本轮失败。如果长度快用完，优先保证正文气泡完整，再省略其它可选内容。\n';
+            __sys += '\n\n【本轮硬性要求 · 必须完整】<think>…</think>、[heart:…] 和正文必须在同一条回复里完整输出；绝不能写完思维链或心声就停止，也不能只输出标签。无论如何都要先用 1~3 条真正的对话气泡回应用户；只输出标签、思考、心声而没有正文，视为本轮失败。如果长度快用完，优先保证正文气泡完整，再省略其它可选内容。\n';
             // 用户刚换了头像：把新头像本身作为图片发给模型，让角色真正「看清」对方的新头像
             let avatarImageMsg = null;
             try {
@@ -12019,7 +12020,8 @@
                 lastEmptyReplyInfo = picked.finish === 'length'
                     ? '模型把这一轮的输出额度全部用完了，正文没有输出（常见于推理模型，或服务端/模型自身有输出上限）。可以换一个非推理模型，或检查中转站的模型默认输出上限。'
                     : (picked.refusal || '模型返回成功，但正文为空。可能被内容过滤、模型参数不兼容，或该中转站没有正确返回 choices[0].message.content。');
-                const rawHint = String(result.text || '').replace(/\s+/g, ' ').slice(0, 200);
+                if (picked.finish && picked.finish !== 'length') lastEmptyReplyInfo += '\nfinish_reason: ' + picked.finish;
+                const rawHint = String(result.text || '').replace(/\s+/g, ' ').slice(0, 300);
                 if (rawHint) lastEmptyReplyInfo += '\n\n服务器原始返回：' + rawHint;
                 return null;
             }
@@ -12037,6 +12039,10 @@
                 .trim();
             if (!__onlyMeta) {
                 lastEmptyReplyInfo = '模型只输出了思维链 / 心声 / 状态标签，没有正文。';
+                if (picked.finish) lastEmptyReplyInfo += '（finish_reason: ' + picked.finish + '）';
+                if (picked.reasoning && String(picked.reasoning).trim()) {
+                    lastEmptyReplyInfo += '\n服务器返回了 reasoning_content，但正文 content 为空。';
+                }
                 return null;
             }
             return content;
@@ -13191,12 +13197,60 @@
         replyBody = replyBody.replace(new RegExp('\\[\\s*(?:' + THINK_W + ')\\s*\\]([\\s\\S]*?)\\[\\s*\\/\\s*(?:' + THINK_W + ')\\s*\\]', 'gi'), grabThink);
         replyBody = replyBody.replace(new RegExp('<\\s*(?:' + THINK_W + ')\\s*>([\\s\\S]*?)<\\s*\\/\\s*(?:' + THINK_W + ')\\s*>', 'gi'), grabThink);
         replyBody = replyBody.replace(new RegExp('【\\s*(?:' + THINK_W + ')\\s*】([\\s\\S]*?)【\\s*\\/\\s*(?:' + THINK_W + ')\\s*】', 'gi'), grabThink);
-        // 未闭合的思维链：从 [think] 一直吞到结尾（不管它在开头还是结尾），避免思考内容漏进正文
+        // 未闭合的思维链：绝不能从 [think] 一路吞到结尾，否则模型一旦漏写 [/think]，
+        // 后面的心声和正文都会被当成思考删掉，表现就是“只有思维链、没有正文”。
+        // 这里优先在空行 / 第 7 条编号之后 / 心声标签处切开，保留正文。
         replyBody = replyBody.replace(new RegExp('\\[\\s*(?:' + THINK_W + ')\\s*\\]([\\s\\S]*)$', 'i'), function (m, inner) {
-            const t = String(inner || '').replace(new RegExp('\\[\\s*\\/\\s*(?:' + THINK_W + ')\\s*\\]', 'gi'), '').trim();
-            if (!roundThink && t) roundThink = t;
-            return ' ';
+            let raw = String(inner || '');
+            raw = raw.replace(new RegExp('\\[\\s*\\/\\s*(?:' + THINK_W + ')\\s*\\]', 'gi'), '');
+            let thinkPart = raw;
+            let bodyPart = '';
+            // 1) 有 [heart:...] 时，心声之前是思考，之后是正文（心声标签本身留给后面的解析）
+            const heartIdx = raw.search(/\[\s*heart\s*[:：]/i);
+            if (heartIdx > -1) {
+                thinkPart = raw.slice(0, heartIdx);
+                bodyPart = raw.slice(heartIdx);
+            } else {
+                // 2) 思维链通常按 1~7 编号逐条写：取最后一条编号行之后的内容作为正文
+                const lines = raw.split('\n');
+                let lastNum = -1;
+                for (let i = 0; i < lines.length; i++) {
+                    if (/^\s*(?:[1-7]\s*[.、)）]|[-*•]\s+)/.test(lines[i])) lastNum = i;
+                }
+                if (lastNum >= 0 && lastNum < lines.length - 1) {
+                    thinkPart = lines.slice(0, lastNum + 1).join('\n');
+                    bodyPart = lines.slice(lastNum + 1).join('\n').trim();
+                } else {
+                    // 3) 没有编号就用空行切：空行前是思考，空行后是正文
+                    const blank = raw.indexOf('\n\n');
+                    if (blank > -1) {
+                        thinkPart = raw.slice(0, blank);
+                        bodyPart = raw.slice(blank + 2).trim();
+                    }
+                }
+            }
+            if (!bodyPart) {
+                // 4) 最后兜底：思维链后面如果紧跟着对白引号 / 动作星号，从那里切出正文
+                const q = raw.search(/[「“『"]|(?:^|\n)\s*\*/);
+                if (q > 0) {
+                    thinkPart = raw.slice(0, q);
+                    bodyPart = raw.slice(q).trim();
+                }
+            }
+            if (!roundThink && thinkPart.trim()) roundThink = thinkPart.trim();
+            return bodyPart ? ('\n' + bodyPart) : ' ';
         });
+        // 最后兜底：如果正文被清空，但思维链里明显夹着对白/动作（模型把正文写进了 think），
+        // 把其中像正文的段落救回正文，避免「只输出思维链就空回」。
+        if (!replyBody.trim() && roundThink) {
+            const __salvage = String(roundThink).split('\n').filter(function (line) {
+                const t = String(line || '').trim();
+                if (!t) return false;
+                if (/^\s*(?:[1-7]\s*[.、)）]|[-*•]\s+)/.test(t)) return false;
+                return /[「“"'『]|^\*|^（|^\(|^【/.test(t);
+            }).join('\n').trim();
+            if (__salvage) replyBody = __salvage;
+        }
         // 思维链开关关闭时：仍然把思考内容从正文里删掉，但不展示思维区块
         const cotPromptP = getChatSetting('cotPrompt', '');
         const cotSavedP = getChatSetting('cotEnabled', null);
@@ -13437,7 +13491,10 @@
                     if (!__emptyWhy) __emptyWhy = roundThink
                         ? '模型只输出了思维链/心声/系统标签，没有可显示的正文。'
                         : '模型返回的内容解析后没有可显示的正文（可能只有标签或被过滤）。';
+                    var __rawHint = String(reply || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+                    if (__rawHint) __emptyWhy += '\n服务器原始内容：' + __rawHint;
                     addSystemNotice('（这一轮没有正文。原因：' + __emptyWhy + ' 可点重roll重试。）');
+                    showAlert('没有生成正文', '原因：' + __emptyWhy + '\n\n可点重roll重试。');
                 } catch (e) {}
             }
             addScheduleChangeCard(__schedChanges, timeStr);
@@ -13603,7 +13660,10 @@
                     if (!__emptyWhy) __emptyWhy = roundThink
                         ? '模型只输出了思维链/心声/系统标签，没有可显示的正文。'
                         : '模型返回的内容解析后没有可显示的正文（可能只有标签或被过滤）。';
+                    var __rawHint = String(reply || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+                    if (__rawHint) __emptyWhy += '\n服务器原始内容：' + __rawHint;
                     addSystemNotice('（这一轮没有正文。原因：' + __emptyWhy + ' 可点重roll重试。）');
+                    showAlert('没有生成正文', '原因：' + __emptyWhy + '\n\n可点重roll重试。');
                 } catch (e) {}
             }
             addScheduleChangeCard(__schedChanges, timeStr);
@@ -14144,7 +14204,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202k&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261202o&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14291,7 +14351,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202k&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261202o&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 
@@ -15372,7 +15432,7 @@
             if (genCancelled) return;
             if (!reply) {
                 if (isNanoChat) addNanoErrorNotice(lastEmptyReplyInfo);
-                else { try { showAlert('生成失败', lastEmptyReplyInfo || '模型没有返回内容，请稍后重试。'); } catch (e) {} }
+                try { showAlert('生成失败', lastEmptyReplyInfo || '模型没有返回内容，请稍后重试。'); } catch (e) {}
                 return;
             }
             // char 主动调用 MCP：解析 <tool> 标签 → 执行 → 继续生成最终回复
@@ -15388,7 +15448,7 @@
             if (genCancelled) return;
             if (!reply) {
                 if (isNanoChat) addNanoErrorNotice(lastEmptyReplyInfo);
-                else { try { showAlert('生成失败', lastEmptyReplyInfo || '模型没有返回内容，请稍后重试。'); } catch (e) {} }
+                try { showAlert('生成失败', lastEmptyReplyInfo || '模型没有返回内容，请稍后重试。'); } catch (e) {}
                 return;
             }
             await processReply(reply, lastUserMsg);
@@ -15396,9 +15456,8 @@
             console.error('[Chat] 触发回复异常', error);
             if (isNanoChat) {
                 if (!genCancelled) addNanoErrorNotice(error && error.message ? error.message : '');
-            } else {
-                showAlert('错误', error.message || '未知错误');
             }
+            try { showAlert('错误', error.message || '未知错误'); } catch (e) {}
         } finally {
             clearChatRequest();
             chatPendingSet(false);

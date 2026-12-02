@@ -220,7 +220,8 @@
         function hit(re, list) { if (re.test(s)) list.forEach(add); }
         var female = /她|女生|女孩|少女|女性|女朋友|女友|老婆|姐姐|妹妹|妈妈|女士|姑娘/.test(s);
         var male = /他|男生|男孩|少年|男性|男朋友|男友|老公|哥哥|弟弟|爸爸|先生|男人/.test(s);
-        var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻|靠在一起/.test(s);
+        var intimateHint = /做爱|性交|交合|插入|抽插|口交|前戏|缠绵|肌肤相贴|抱在怀里|高潮/.test(s);
+        var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻|靠在一起/.test(s) || intimateHint;
         if (couple) add(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
         else { add(female ? '1girl' : (male ? '1boy' : '1girl')); add('solo'); }
 
@@ -285,13 +286,20 @@
         hit(/唇钉/, ['lip piercing']);
         hit(/纹身/, ['tattoo']);
         // NSFW 场景：只在提示词明确写到时才补对应 tag（不主动加）。
-        hit(/裸体|全裸|赤裸|没穿衣服|不穿衣服|脱光/, ['nude']);
-        hit(/半裸|只穿内衣/, ['topless']);
-        hit(/情趣内衣|内衣|内裤|蕾丝/, ['lingerie']);
-        hit(/乳房|胸部|乳头/, ['nipples']);
-        hit(/做爱|性交|交合|插入|进入身体/, ['sex']);
-        hit(/口交/, ['fellatio']);
-        hit(/高潮|射精|体液/, ['cum']);
+        hit(/裸体|全裸|赤裸|没穿衣服|不穿衣服|脱光/, ['nude', 'intimate', 'couple']);
+        hit(/半裸|只穿内衣/, ['topless', 'intimate']);
+        hit(/情趣内衣|内衣|内裤|蕾丝/, ['lingerie', 'intimate']);
+        hit(/乳房|胸部|乳头/, ['nipples', 'intimate']);
+        hit(/做爱|性交|交合|插入|抽插|进入身体|\bdoi\b/i, ['sex', 'intimate', 'couple']);
+        hit(/口交/, ['fellatio', 'intimate', 'couple']);
+        hit(/高潮|射精|体液/, ['cum', 'intimate', 'couple']);
+        hit(/前戏|调情|暧昧|亲热/, ['foreplay', 'intimate', 'couple']);
+        hit(/缠绵|交缠|肌肤相贴|贴在一起|相拥|抱在怀里/, ['embrace', 'intimate', 'couple']);
+        hit(/亲吻|接吻|舌吻|吻住/, ['kiss', 'intimate', 'couple']);
+        hit(/喘息|娇喘|呼吸急促/, ['heavy breathing', 'intimate']);
+        hit(/汗水|汗湿|体温|肌肤/, ['sweat', 'skin', 'intimate']);
+        hit(/床上|床单|被子|枕边/, ['on bed', 'bedroom', 'intimate']);
+        hit(/事后|余韵/, ['afterglow', 'intimate', 'couple']);
 
         // 表情 / 动作
         hit(/笑|微笑|轻笑|大笑/, ['smile']);
