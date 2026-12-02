@@ -32,6 +32,39 @@
         return 'chat_setting_' + suffix + '_' + chatId;
     }
 
+    // 用户的生图外貌提示词按当前 user（mask）保存；旧版全局 key 作为兜底。
+    function currentMaskId() {
+        try {
+            var d = JSON.parse(localStorage.getItem('nano_mask_data') || 'null');
+            if (d && d.currentMaskId) return String(d.currentMaskId);
+            if (d && Array.isArray(d.masks) && d.masks[0] && d.masks[0].id) return String(d.masks[0].id);
+        } catch (e) {}
+        return '';
+    }
+    function getUserImagePrompt() {
+        var id = currentMaskId();
+        try {
+            if (id) {
+                var v = localStorage.getItem('nano_user_image_prompt_' + id);
+                if (v != null) return v;
+            }
+            return localStorage.getItem('nano_user_image_prompt') || '';
+        } catch (e) { return ''; }
+    }
+    function setUserImagePrompt(v) {
+        var id = currentMaskId();
+        try {
+            if (id) localStorage.setItem('nano_user_image_prompt_' + id, String(v || ''));
+            localStorage.setItem('nano_user_image_prompt', String(v || ''));
+        } catch (e) {}
+    }
+    function getUserPromptScope() {
+        return getSetting('imagePromptUserScope', 'global') === 'char' ? 'char' : 'global';
+    }
+    function getCurrentUserPrompt() {
+        return getUserPromptScope() === 'char' ? String(getSetting('imagePromptUser', '') || '') : getUserImagePrompt();
+    }
+
     function getSetting(key, defaultVal) {
         try {
             var val = localStorage.getItem(getStorageKey(key));
@@ -90,6 +123,7 @@
         });
     }
 
+    var promptModalTarget = 'imagePrompt';
     var faceModalTarget = 'faceRef';
     function applyFacePreview(url, target) {
         target = target || 'faceRef';
@@ -286,6 +320,7 @@
     var faceUpload = document.getElementById('faceUpload');
     var faceCancel = document.getElementById('faceCancel');
     var faceConfirm = document.getElementById('faceConfirm');
+    var faceClear = document.getElementById('faceClear');
 
 
     // ===== 主动功能 =====
@@ -384,6 +419,14 @@
 
         var prompt = getSetting('imagePrompt', '');
         promptStatus.textContent = prompt ? shortPromptText(prompt) : '未设置';
+        var userPromptEl = document.getElementById('userPromptStatus');
+        if (userPromptEl) {
+            var userPrompt = getCurrentUserPrompt();
+            var userScope = getUserPromptScope();
+            userPromptEl.textContent = userPrompt
+                ? ((userScope === 'char' ? '本角色 · ' : '通用 · ') + shortPromptText(userPrompt))
+                : '未设置';
+        }
 
         getFaceRefAsync().then(function(label) {
             applyFacePreview(label);
@@ -1122,8 +1165,23 @@
         s = String(s || '').replace(/\s+/g, ' ').trim();
         return s.length > 8 ? (s.slice(0, 8) + '…') : s;
     }
-    function openPromptModal() {
-        var current = getSetting('imagePrompt', '');
+    function openPromptModal(target) {
+        promptModalTarget = target === 'imagePromptUser' ? 'imagePromptUser' : 'imagePrompt';
+        var scopeRow = document.getElementById('userPromptGlobalRow');
+        var scopeChk = document.getElementById('userPromptGlobalChk');
+        var isUser = promptModalTarget === 'imagePromptUser';
+        var current = '';
+        if (isUser) {
+            var scope = getUserPromptScope();
+            if (scopeRow) scopeRow.style.display = 'flex';
+            if (scopeChk) scopeChk.checked = scope !== 'char';
+            current = scope === 'char' ? getSetting('imagePromptUser', '') : getUserImagePrompt();
+        } else {
+            if (scopeRow) scopeRow.style.display = 'none';
+            current = getSetting('imagePrompt', '');
+        }
+        var title = document.querySelector('#promptModal .modal-title');
+        if (title) title.textContent = isUser ? '我的外形描述提示词' : 'TA 的外形描述提示词';
         promptInput.value = current || '';
         promptModal.classList.add('active');
         setTimeout(function() { promptInput.focus(); }, 150);
@@ -1131,8 +1189,20 @@
 
     function savePrompt() {
         var val = promptInput.value.trim();
-        setSetting('imagePrompt', val);
-        promptStatus.textContent = val ? shortPromptText(val) : '未设置';
+        if (promptModalTarget === 'imagePromptUser') {
+            var scopeChk = document.getElementById('userPromptGlobalChk');
+            var isGlobal = !scopeChk || scopeChk.checked;
+            setSetting('imagePromptUserScope', isGlobal ? 'global' : 'char');
+            if (isGlobal) setUserImagePrompt(val);
+            else setSetting('imagePromptUser', val);
+            var us = document.getElementById('userPromptStatus');
+            if (us) us.textContent = val
+                ? ((isGlobal ? '通用 · ' : '本角色 · ') + shortPromptText(val))
+                : '未设置';
+        } else {
+            setSetting('imagePrompt', val);
+            promptStatus.textContent = val ? shortPromptText(val) : '未设置';
+        }
         promptModal.classList.remove('active');
     }
 
@@ -1155,6 +1225,9 @@
             var url = bgImage.replace(/url\(["']?([^"')]+)["']?\)/, '$1');
             if (url && url.startsWith('data:image')) {
                 setSetting(faceModalTarget, url);
+                // 重新上传后恢复“没有单独参考图时自动回退”的默认行为。
+                if (faceModalTarget === 'faceRef') setSetting('noFaceRef', false);
+                if (faceModalTarget === 'coupleFaceUser') setSetting('noCoupleFaceUser', false);
                 applyFacePreview(url, faceModalTarget);
             }
         } else {
@@ -1164,6 +1237,50 @@
             });
         }
         faceModal.classList.remove('active');
+    }
+
+    function removeFaceRef(keyName) {
+        try { localStorage.removeItem(getStorageKey(keyName)); } catch (e) {}
+        if (typeof localforage !== 'undefined') {
+            try { localforage.removeItem(getStorageKey(keyName)).catch(function () {}); } catch (e) {}
+        }
+    }
+
+    function refreshCoupleCharStatus() {
+        var el = document.getElementById('coupleCharFaceStatus');
+        if (!el) return;
+        getFaceRefAsync('coupleFaceChar').then(function (c) {
+            if (c) { el.textContent = '已设置'; return; }
+            getFaceRefAsync('faceRef').then(function (f) {
+                el.textContent = f ? '跟随锁脸参考' : '未设置';
+            });
+        });
+    }
+
+    function clearFace() {
+        var target = faceModalTarget || 'faceRef';
+        removeFaceRef(target);
+        // 显式清除后禁止“自动回退到 mask 头像 / 锁脸参考”，否则看起来像没清掉。
+        if (target === 'faceRef') setSetting('noFaceRef', true);
+        if (target === 'coupleFaceUser') setSetting('noCoupleFaceUser', true);
+        applyFacePreview('', target);
+        if (target === 'faceRef') {
+            // 合照里「TA」没有单独参考时默认跟随这张；清掉后要同步状态。
+            refreshCoupleCharStatus();
+        } else if (target === 'coupleFaceUser') {
+            var ue = document.getElementById('coupleUserFaceStatus');
+            if (ue) ue.textContent = '未设置';
+        } else if (target === 'coupleFaceChar') {
+            refreshCoupleCharStatus();
+        }
+        var upload = document.getElementById('faceUpload');
+        if (upload) upload.value = '';
+        faceModal.classList.remove('active');
+        try {
+            if (window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'toast', text: '已清除参考图' }, '*');
+            }
+        } catch (e) {}
     }
 
     // ===== 主动发消息 =====
@@ -1854,7 +1971,9 @@
 
     document.getElementById('clearItem').addEventListener('click', openClearOptions);
 
-    document.getElementById('promptItem').addEventListener('click', openPromptModal);
+    document.getElementById('promptItem').addEventListener('click', function () { openPromptModal('imagePrompt'); });
+    var userPromptItem = document.getElementById('userPromptItem');
+    if (userPromptItem) userPromptItem.addEventListener('click', function () { openPromptModal('imagePromptUser'); });
     promptCancel.addEventListener('click', function() { promptModal.classList.remove('active'); });
     promptConfirm.addEventListener('click', savePrompt);
 
@@ -1865,6 +1984,7 @@
     if (coupleCharItem) coupleCharItem.addEventListener('click', function () { openFaceModal('coupleFaceChar'); });
     faceCancel.addEventListener('click', function() { faceModal.classList.remove('active'); });
     faceConfirm.addEventListener('click', saveFace);
+    if (faceClear) faceClear.addEventListener('click', clearFace);
     faceUpload.addEventListener('change', function(e) {
         var file = e.target.files[0];
         var input = this;

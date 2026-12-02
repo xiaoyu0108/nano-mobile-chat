@@ -5119,24 +5119,11 @@ ${offlineStyleLibrary()}
     }
     const promptStr = finalSystemPrompt + '\n\n' + chatText;
 
-    // 中文约 1.5~1.8 token/字，再给思维链 / 心声 / 5 条剧情留余量。
-    // 不再强制 12000：多数 Claude 端点输出上限只有 4096/8192，超了会直接 400。
-    // 单次封顶 8192，长文靠 ensureOfflineLength 分多次续写。
-    const wantChars = parseInt(settings.wordCount, 10) || 0;
-    const wantTokens = parseInt(settings.maxTokens, 10) || 0;
-    let offlineMaxTokens;
-    if (opts && opts.maxTokens) {
-      offlineMaxTokens = Math.min(Math.max(parseInt(opts.maxTokens, 10) || 700, 256), 32768);
-    } else if (wantTokens > 0) {
-      // 用户手动指定：原样尊重，不再强制抬高；超出模型上限时由 400 自动降档处理。
-      offlineMaxTokens = Math.min(Math.max(wantTokens, 1024), 32768);
-    } else {
-      offlineMaxTokens = Math.ceil(wantChars * 1.6) + 2000;
-      offlineMaxTokens = Math.max(4096, offlineMaxTokens);
-      offlineMaxTokens = Math.min(offlineMaxTokens, OFFLINE_SAFE_MAX_TOKENS);
-      if (offlineTokenCeiling > 0) offlineMaxTokens = Math.min(offlineMaxTokens, offlineTokenCeiling);
-    }
-
+    // 不限制主回复的 max_tokens：OpenAI 兼容接口直接省略，让模型用自己的上限。
+    // Anthropic 接口强制要求 max_tokens，只能给足够高的固定值。
+    const offlineMaxTokens = isAnthropic
+      ? (/claude.*(?:4|3[.-]7)/i.test(String(mainModel || '')) ? 32000 : 8192)
+      : 0;
     const body = isAnthropic ? {
       model: mainModel,
       system: finalSystemPrompt,
@@ -5150,7 +5137,6 @@ ${offlineStyleLibrary()}
       { role: 'system', content: finalSystemPrompt },
       ...history.map(m => ({ role: m.role, content: m.content }))
       ],
-      max_tokens: offlineMaxTokens,
       temperature: 0.8,
       stream: false
     };
@@ -5213,18 +5199,17 @@ ${offlineStyleLibrary()}
       if (/Provider API error|status code:\s*0/i.test(apiMsg)) {
         hint += '\n\n这行「Provider API error … http status code: 0」是中转/上游的报错包装（不是 App 的错），常见三种原因：\n' +
           '① 模型名在中转里不存在 / 不被上游支持（例如写成了中转没有的版本号）——请到「API」页把模型名改成该中转列表里真实存在的 id；\n' +
-          '② 参数不被该模型接受（最常见是 max_tokens 太大）——把「输出上限」调到 4096～8192 再试；\n' +
+          '② 参数不被该模型接受（模型名、接口类型或不支持的字段）——检查「API」页的模型名和接口类型；\n' +
           '③ 中转侧的内容安全拦截。\n' +
           '自检：用同一个 Key + 同一个模型，发一句普通内容（例如「你好」）。普通内容也 500 → 是模型名/参数/中转问题；只有露骨内容才 500 → 是中转内容拦截。';
       }
       if (st === 500 || st === 502 || st === 503 || st === 504) {
         hint += '\n\n提示（5xx 多为中转/模型服务端错误）：\n' +
-          '① 把「线下设置 → 输出上限」调小（Gemini 单次输出有上限，超过可能直接 5xx），先试 4096～8192；\n' +
-          '② 换模型或换中转（同一个 Key 换个模型试，或换一个中转站）；\n' +
-          '③ 部分中转会因内容安全直接返回 5xx：可先临时删掉可能触发拦截的规则或降低尺度再试；\n' +
-          '④ 世界书/记忆/历史太长导致请求体过大，也会 5xx，先精简再试。';
+          '① 换模型或换中转（同一个 Key 换个模型试，或换一个中转站）；\n' +
+          '② 部分中转会因内容安全直接返回 5xx：可先临时删掉可能触发拦截的规则或降低尺度再试；\n' +
+          '③ 世界书/记忆/历史太长导致请求体过大，也会 5xx，先精简再试。';
       } else if (st === 400) {
-        hint += '\n\n提示：400 常见于 max_tokens 超过模型上限、消息格式不被接受、或内容被拒。先调小输出上限再试。';
+        hint += '\n\n提示：400 常见于消息格式不被接受、模型名/参数不兼容、或内容被拒。检查 API 页设置后再试。';
       } else if (st === 401 || st === 403) {
         hint += '\n\n提示：401/403 一般是 Key 无效、额度用尽或该模型无权限。';
       } else if (st === 429) {
@@ -6138,27 +6123,35 @@ async function generateSceneImage(opts) {
   // NAI 只认英文 tag。这里直接用本地词表转换，不再额外调用一次文本 API，
   // 避免每生一张图都多花一次额度、多等一轮。
   const localTagFn = (window.NanoImage && NanoImage.localTags) ? NanoImage.localTags : offlineLocalImageTags;
-  let prompt = String(opts.promptOverride || '').trim();
-  if (!prompt) {
-    prompt = naiImage ? (localTagFn(recent + '\n' + fallbackPrompt, charName) || fallbackPrompt) : fallbackPrompt;
-  } else if (naiImage && /[\u3400-\u9fff]/.test(prompt)) {
-    const tags = localTagFn(prompt + '\n' + recent, charName);
-    if (tags) prompt = tags;
-  }
+  const scenePrompt = String(opts.promptOverride || '').trim() || fallbackPrompt;
   let faceRef = '';
   let faceRefs = [];
+  let lock = null;
   try {
     if (window.NanoFaceLock && NanoFaceLock.build) {
-      const lock = await NanoFaceLock.build(offlineChatId || '', prompt, { charName: charName, offline: true, maxRefs: 4 });
+      // 用未翻译的原始场景判断出场人物；NAI 的英文 tag 里没有“你/我”这些线索。
+      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt + '\n' + recent, { charName: charName, offline: true, maxRefs: 4 });
       faceRef = lock.faceRef || '';
       faceRefs = lock.refs || [];
-      if (lock.note) prompt += '\n' + lock.note;
     } else if (window.NanoFaceRef && NanoFaceRef.get) faceRef = await NanoFaceRef.get(offlineChatId || '');
     else {
       var fr = localStorage.getItem('chat_setting_faceRef_' + (offlineChatId || ''));
       if (fr) { try { faceRef = JSON.parse(fr); } catch (e) { faceRef = fr; } }
     }
   } catch (e) {}
+  let prompt;
+  if (naiImage) {
+    prompt = localTagFn(scenePrompt + '\n' + recent, charName) || scenePrompt;
+    if (lock && lock.appearance) {
+      const look = String(lock.appearance);
+      // 外貌提示词可能是用户写的中文；NAI 下也本地转成 tag。
+      prompt += (look && /[\u3400-\u9fff]/.test(look)) ? (', ' + localTagFn(look, charName)) : ('\n' + look);
+    }
+  } else {
+    prompt = scenePrompt;
+    if (lock && lock.note) prompt += '\n' + lock.note;
+    if (lock && lock.appearance) prompt += '\n' + lock.appearance;
+  }
   try {
     const url = await window.NanoImage.generate(prompt, { faceRef: faceRef, faceRefs: faceRefs, nsfw: settings.nsfw === true });
     const fullPrompt = (window.NanoImage && window.NanoImage.lastPrompt) || prompt;

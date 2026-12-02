@@ -1310,6 +1310,7 @@
                 if (lock.faceRef) faceRef = lock.faceRef;
                 faceRefs = (lock.refs && lock.refs.length) ? lock.refs : faceRefs;
                 faceNote = lock.note || '';
+                if (lock.appearance) faceNote += (faceNote ? '\n' : '') + lock.appearance;
             }
         } catch (e) {}
 

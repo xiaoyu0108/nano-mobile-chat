@@ -56,6 +56,7 @@
       lastNotified: '',
       lastCardMonth: '',
       lastCardChar: '',
+      lastCareRecord: '',
       updatedAt: 0
     };
   }
@@ -85,6 +86,7 @@
       d.lastNotified = String(raw.lastNotified || '');
       d.lastCardMonth = String(raw.lastCardMonth || '');
       d.lastCardChar = String(raw.lastCardChar || '');
+      d.lastCareRecord = String(raw.lastCareRecord || '');
       d.updatedAt = Number(raw.updatedAt) || 0;
     }
     return d;
@@ -253,9 +255,21 @@
     var st = stats(d, opts.date);
     var lines = [];
     lines.push('【月潮 · 她的经期（她只对你开放了这份记录）】');
+    // 一直没记录：不能假装知道准确日期，但被授权角色仍要会问、会关心。
+    if (!d.records.length) {
+      lines.push('她还没有记录过月潮，所以你现在只知道大概周期，不要假装确定具体日期。');
+      lines.push('这是她自己的私密记录。你知道这件事就好，不要生硬播报日期、周期或“系统推算”。');
+      if (opts.proactive) {
+        lines.push('【本轮是主动消息】可以自然地问一句她最近身体和月潮怎么样，提醒她累了就休息、别硬撑；不要催她记录，也不要像系统提醒机器人。');
+      } else {
+        lines.push('如果氛围合适，可以主动问一句她最近身体和月潮怎么样；不要每轮都提，也不要像在催她记录。');
+      }
+      return lines.join('\n');
+    }
     lines.push('今天是 ' + st.today + '。');
     if (st.currentRecord) {
       lines.push('她现在正在经期：' + niceDate(st.currentRecord.start) + ' 开始的这一轮，今天是第 ' + st.periodDay + ' 天（预计持续约 ' + st.periodLength + ' 天）。');
+      lines.push('【当前经期】这几天她可能容易累、怕冷、情绪起伏。你可以主动关心她：提醒她休息、喝热水、别硬撑；但不要每轮重复，也不要像播报。');
     } else {
       lines.push('她当前处于' + phaseName(st.phase) + '。');
     }
@@ -265,10 +279,13 @@
     lines.push('这是她自己的私密记录，推算不一定完全准确。你知道就好，不要生硬地播报日期、周期或“系统推算”，也不要在不合适的场合反复提。');
     var due = d.reminderEnabled && st.daysUntil >= 0 && st.daysUntil <= d.reminderDays;
     if (due) {
-      lines.push('【提醒时机】她预计 ' + (st.daysUntil === 0 ? '今天' : (st.daysUntil + ' 天后')) + ' 来经期。这一轮可以自然地关心一下她：提醒她注意休息、别太累、备好用品，语气要像你本人，不要像提醒机器人。');
+      lines.push('【提醒时机】她预计 ' + (st.daysUntil === 0 ? '今天' : (st.daysUntil + ' 天后')) + ' 来经期。这一轮可以主动关心一下她：提醒她注意休息、别太累、备好用品，语气要像你本人，不要像提醒机器人。');
     }
     if (opts.proactive && due) {
       lines.push('【本轮是主动消息】请把“经期快到了”作为自然的切入点，说 1~3 句关心的话；不要提“记录/推算/提醒设置”。');
+    }
+    if (opts.proactive && st.currentRecord) {
+      lines.push('【本轮是主动消息】请以“她正在经期”为自然的切入点，说 1~3 句关心的话；不要提“记录/推算/提醒设置”。');
     }
     return lines.join('\n');
   }
@@ -354,28 +371,33 @@
     } catch (e) { return ''; }
   }
 
-  function deliverCycleCard(d, st) {
+  function deliverCycleCard(d, st, mode) {
     var ids = (d.permissions || []).map(String).filter(Boolean);
     if (!ids.length) return null;
     var cur = currentChatId();
     var charId = cur && ids.indexOf(cur) > -1 ? cur : ids[0];
     var month = st.today.slice(0, 7);
-    var sub = st.daysUntil === 0 ? '预计今天来' : ('预计还有 ' + st.daysUntil + ' 天');
+    var care = mode === 'care' || !!st.currentRecord;
+    var sub = care
+      ? ('经期第 ' + (st.periodDay || 1) + ' 天')
+      : (st.daysUntil === 0 ? '预计今天来' : ('预计还有 ' + st.daysUntil + ' 天'));
     var cardData = {
       cardType: 'cycle',
-      title: '经期提醒',
+      title: care ? '经期关心' : '经期提醒',
       sub: sub,
-      date: niceDate(st.nextStart),
+      date: care ? niceDate(st.currentRecord && st.currentRecord.start) : niceDate(st.nextStart),
       cycle: st.cycleLength + ' 天周期',
-      note: '这几天可能会累，记得提前休息、备好用品',
-      footer: '提前照顾好自己'
+      note: care ? '这几天容易累，记得休息、喝热水、别硬撑' : '这几天可能会累，记得提前休息、备好用品',
+      footer: care ? '今天也要照顾好自己' : '提前照顾好自己'
     };
-    var card = { id: 'cycle_' + month + '_' + charId, chatId: charId, cardData: cardData, ts: Date.now() };
-    var bubble = st.daysUntil === 0
-      ? '你经期好像就是这两天了，别硬撑，热水和暖宝宝先备好。'
-      : (st.daysUntil > 0
-        ? ('你经期还有 ' + st.daysUntil + ' 天，这几天别太累，冰的也少喝一点。')
-        : '这几天在经期，能躺着就别坐着，我在这儿。');
+    var card = { id: 'cycle_' + (care ? 'care_' : '') + month + '_' + charId, chatId: charId, cardData: cardData, ts: Date.now() };
+    var bubble = care
+      ? '你经期来了，别硬撑，热水和暖宝宝先备好，我在这儿。'
+      : (st.daysUntil === 0
+        ? '你经期好像就是这两天了，别硬撑，热水和暖宝宝先备好。'
+        : (st.daysUntil > 0
+          ? ('你经期还有 ' + st.daysUntil + ' 天，这几天别太累，冰的也少喝一点。')
+          : '这几天在经期，能躺着就别坐着，我在这儿。'));
     card.bubble = bubble;
     try {
       if (cur && String(cur) === String(charId) && window.__chat && window.__chat.addMessage) {
@@ -397,10 +419,20 @@
     var d = load();
     if (!d.onboarded || !d.reminderEnabled) return false;
     var st = stats(d);
-    if (st.daysUntil < 0 || st.daysUntil > d.reminderDays) return false;
     var did = false;
+    // 经期已经开始：这次记录只发一次「关心」卡片，不受“快来了”的日期窗口限制。
+    if (st.currentRecord && String(d.lastCareRecord || '') !== String(st.currentRecord.start)) {
+      var careCard = deliverCycleCard(d, st, 'care');
+      if (careCard) {
+        d.lastCareRecord = String(st.currentRecord.start);
+        save(d);
+        did = true;
+      }
+    }
+    // 不在预计经期前的提醒窗口内，就不再发“快来了”的卡片/通知。
+    if (st.daysUntil < 0 || st.daysUntil > d.reminderDays) return did;
     var month = st.today.slice(0, 7);
-    // 一个月最多一张卡片，由一个月度 char 发一次
+    // 一个月最多一张「快要来了」的卡片，由一个月度 char 发一次
     if (String(d.lastCardMonth || '') !== month) {
       var card = deliverCycleCard(d, st);
       if (card) {

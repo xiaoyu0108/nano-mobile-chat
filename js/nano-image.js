@@ -388,6 +388,15 @@
         hit(/广角|全景/, ['wide shot']);
         hit(/景深|虚化|散景/, ['depth of field', 'bokeh']);
         if (!seen['close-up'] && !seen['full body'] && !seen['upper body']) add('upper body');
+        // 保留提示词里已经写好的英文 tag（画师串 / 质量 / 外貌 / 服装等），
+        // 只把中文部分翻译成 tag，避免本地转换把用户原来的英文风格整体丢掉。
+        s.split(/[\n,，。；;]+/).forEach(function (seg) {
+            seg = String(seg || '').trim();
+            if (!seg || seg.length > 140) return;
+            if (!/[a-z]/i.test(seg)) return;
+            if (!/^[\x20-\x7E]+$/.test(seg)) return;
+            add(seg);
+        });
         add('cinematic lighting');
         add('detailed');
         return out.join(', ');

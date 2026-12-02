@@ -253,6 +253,18 @@
     } catch (e) {}
     return Promise.resolve(def);
   }
+  // 用户的生图外貌提示词：优先当前 user(mask) 的专用 key，旧全局 key 兜底。
+  function userImagePrompt() {
+    try {
+      var mask = currentMaskData();
+      var mid = mask && mask.id != null ? String(mask.id) : '';
+      if (mid) {
+        var v = localStorage.getItem('nano_user_image_prompt_' + mid);
+        if (v != null && v !== '') return String(v).trim();
+      }
+      return String(localStorage.getItem('nano_user_image_prompt') || '').trim();
+    } catch (e) { return ''; }
+  }
   function currentMaskData() {
     try {
       var raw = localStorage.getItem('nano_mask_data');
@@ -391,7 +403,9 @@
     var mode = String(await chatSettingAsync(charId, 'coupleFaceMode', 'none') || 'none');
     var charRef = '';
     try { charRef = await faceRefGet(charId); } catch (e) {}
-    if (!charRef) { try { charRef = String(await chatSettingAsync(charId, 'coupleFaceChar', '') || ''); } catch (e) {} }
+    // 用户如果明确清除了「锁脸参考」，不要再拿合照参考图顶上。
+    var noFaceRef = !!chatSettingSync(charId, 'noFaceRef', false);
+    if (!charRef && !noFaceRef) { try { charRef = String(await chatSettingAsync(charId, 'coupleFaceChar', '') || ''); } catch (e) {} }
     var charName = String(opts.charName || '当前角色');
     var mask = currentMaskData();
     var chars = [];
@@ -466,6 +480,10 @@
     }
     // 群聊默认是线上：除非剧情明确写到线下见面/现场，否则照片里不放用户。
     if (opts.groupOnline && !/(线下|见面|来到|现场|在一起|同居|约会)/.test(text)) userPresent = false;
+    // 锁脸模式只影响「用哪张参考图」，不影响场景里到底有谁。
+    // 例如选了「锁我」时，照片里仍然可以画角色，只是角色不再用参考图、改用文字外貌提示词。
+    var sceneUserPresent = userPresent;
+    var sceneCharPresent = charPresent;
     // 锁「我」只影响用户参考；单人照仍然锁角色。
     if (mode === 'none' || mode === 'char') userPresent = false;
     if (mode === 'user' && userPresent) charPresent = false;
@@ -474,7 +492,8 @@
       if (userPresent) {
         var userRef = '';
         try { userRef = String(await chatSettingAsync(charId, 'coupleFaceUser', '') || ''); } catch (e) {}
-        if (!userRef && mask) {
+        var noUserFallback = !!chatSettingSync(charId, 'noCoupleFaceUser', false);
+        if (!userRef && mask && !noUserFallback) {
           if (mask.id != null) { try { userRef = await maskAvatarById(mask.id); } catch (e) {} }
           if (!userRef) userRef = String(mask.avatar || '');
         }
@@ -526,7 +545,26 @@
       castLine = '【出场人物】' + (cast || '按画面描述') + (unnamed ? '，以及画面描述里提到的其他人物（不要求锁脸）' : '') + '。';
     }
     var note = [castLine, faceLockNote(labels)].filter(Boolean).join('\n');
-    return { refs: refs, labels: labels, faceRef: singleRef, note: note, sceneOnly: sceneOnly, userPresent: userPresent, charPresent: charPresent };
+    // 参考图优先；某个人没有参考图（或用户清除了参考图）时，改用外貌文字提示词。
+    var lookParts = [];
+    if (!sceneOnly) {
+      if (sceneUserPresent) {
+        var userLook = '';
+        try {
+          var userScope = String(await chatSettingAsync(charId, 'imagePromptUserScope', 'global') || 'global');
+          if (userScope === 'char') userLook = String(await chatSettingAsync(charId, 'imagePromptUser', '') || '').trim();
+          else userLook = userImagePrompt();
+        } catch (e) {}
+        if (userLook) lookParts.push('用户本人：' + userLook);
+      }
+      if (sceneCharPresent) {
+        var charLook = '';
+        try { charLook = String(await chatSettingAsync(charId, 'imagePrompt', '') || '').trim(); } catch (e) {}
+        if (charLook) lookParts.push(charName + '：' + charLook);
+      }
+    }
+    var appearance = lookParts.join('\n');
+    return { refs: refs, labels: labels, faceRef: singleRef, note: note, appearance: appearance, sceneOnly: sceneOnly, userPresent: userPresent, charPresent: charPresent };
   }
   window.NanoFaceLock = { build: buildFaceLocks, note: faceLockNote, getRef: faceRefGet, setting: chatSettingAsync };
 

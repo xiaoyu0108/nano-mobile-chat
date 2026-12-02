@@ -1477,7 +1477,7 @@
         } catch (e) {}
 
         prompt += '\n【严格输出纪律】\n';
-        prompt += '只输出角色本人的对话内容。严禁把思考过程、分析、推理、计划、内部标签写进正文；如果开启了思维链，思考只能写在 [think]…[/think] 里。正文里严禁出现 [Info、[Thought、[思考、[推理 等字样（思维链标签除外），也严禁输出 HTML/XML 标签。每段话直接以第一人称说出，不要带解释性前缀。\n';
+        prompt += '只输出角色本人的对话内容。严禁把思考过程、分析、推理、计划、内部标签写进正文；如果开启了思维链，思考只能写在 <think>…</think> 里。正文里严禁出现 [Info、[Thought、[思考、[推理 等字样（思维链标签 <think> 除外），也不要输出其它 HTML/XML 标签。每段话直接以第一人称说出，不要带解释性前缀。\n';
         prompt += '严禁把“心里所想”写进气泡：不要出现括号内心独白或旁白，如（心想：…）、（内心：…）、（其实…）、（他觉得…）、（分析：…）等；气泡里只写角色真正说出口的话和必要的动作/神态描写。\n';
 
         prompt += '\n【特殊消息格式 - 独占一行】\n';
@@ -1826,8 +1826,8 @@
         const cotOn = (cotSaved === null || cotSaved === undefined) ? !!cotPrompt : !!cotSaved;
         if (cotOn) {
             prompt += '\n【思维链 · 已开启（每一轮都必须做，哪怕只回一句话）】\n';
-            prompt += '你本轮回复的**第一个字符必须是 [think]**，先完成思考，再用 [/think] 收尾，思考必须独占在正文之前。\n';
-            prompt += '格式固定为 [think]...[/think]，只允许出现这一组；不要用 <think>、【思考】、（）或其它写法。\n';
+        prompt += '你本轮回复的**第一个字符必须是 <think>**，先完成思考，再用 </think> 收尾，思考必须独占在正文之前。\n';
+        prompt += '格式固定为 <think>...</think>，只允许出现这一组；不要用 [think]、【思考】、（）或其它写法。\n';
             if (cotPrompt) {
                 const __builtinCotText = (window.NanoBuiltinCot && window.NanoBuiltinCot.content) || '';
                 const __builtinCotName = (window.NanoBuiltinCot && window.NanoBuiltinCot.name) || '';
@@ -1850,12 +1850,12 @@
             prompt += '6. 禁词 / 红线检索：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、三连排比、替对方说话/写心理、重复前文；发现就改。\n';
             prompt += '7. 本轮计划与自检：要发的具体气泡、语气、动作/卡片和情绪落点；最后确认 1~6 都检查过，thinking 只写结论不写心声，格式完整。\n';
             prompt += '必须严格套用下面的骨架，只把冒号后的内容换成你本轮的检查结论：\n';
-            prompt += '[think]\n1. 全局检查：…\n2. 文风：…\n3. 世界书：…\n4. OOC：…\n5. 剧情：…\n6. 禁词/红线：…\n7. 本轮计划：…\n[/think]\n';
+            prompt += '<think>\n1. 全局检查：…\n2. 文风：…\n3. 世界书：…\n4. OOC：…\n5. 剧情：…\n6. 禁词/红线：…\n7. 本轮计划：…\n</think>\n';
             prompt += '如果某一项没有可检查的内容，就写「无 / 未触发」，但 1~7 的编号一个都不能少、不能合并。\n';
             prompt += 'thinking 只写分析、判断、计划和下一步，绝对不要写成心声、情绪独白、身体感受或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想… / 看着他…」这类句子。\n';
             prompt += 'thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
-            prompt += '[/think] 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
-            prompt += '顺序只能是「先 [think]…[/think]，后正文」：绝对禁止把 [think] 或思考内容放到正文后面 / 结尾，也绝对禁止重复输出 [think]；缺少 [think] 视为本轮不合格。\n';
+        prompt += '</think> 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
+        prompt += '顺序只能是「先 <think>…</think>，后正文」：绝对禁止把 <think> 或思考内容放到正文后面 / 结尾，也绝对禁止重复输出 <think>；缺少 <think> 视为本轮不合格。\n';
         } else {
             // 思维链关闭：明确禁止任何思考标记，避免模型把 [think] 当作口头禅漏进正文
             prompt += '\n【禁止思考链】本轮不要输出任何思维链 / 思考标签：严禁出现 [think]、[/think]、<think>、<thinking>、[thinking]、[思考]、[思维链]、[thought]、[reasoning]、[analysis]、[cot] 等任何形式的思考标记或思考内容，请直接输出正文。\n';
@@ -2019,7 +2019,7 @@
 
         prompt += '\n\n【输出前最终自检 · 最高优先级】把下面几项过一遍再输出：①语气像普通人，没有命令、油腻称呼（女人/姑娘/女孩/丫头/低吼/揉碎/下巴抵在头顶/乖/听话）；②没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；③没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；④没有“这就够了/我接住你/你不一样”这类套话；⑤没有替用户做决定。' + (__vFreq !== 'off' ? ' 语音必须用 [voice:秒数|内容] 标签，严禁写成“对方发了一条语音（时长x秒），内容是：…”这种描述句。' : ' 本轮语音气泡已关闭，不要输出 [voice:…]。') + ' 发现任何一条就删掉重写。';
         if (cotOn) {
-            prompt += '\n【思维链格式铁律 · 最优先】本轮输出的第一个字符必须是 [think]，按 1~7 编号逐条写检查结论，全部写完后再输出 [/think]，然后才是正文。thinking 只写检查、判断、决定和计划，绝不能写成心声、情绪独白、身体感受或剧情；缺 [think] 或写成心声都算本轮不合格。';
+            prompt += '\n【思维链格式铁律 · 最优先】本轮输出的第一个字符必须是 <think>，按 1~7 编号逐条写检查结论，全部写完后再输出 </think>，然后才是正文。thinking 只写检查、判断、决定和计划，绝不能写成心声、情绪独白、身体感受或剧情；缺 <think> 或写成心声都算本轮不合格。';
         }
         return prompt;
     }
@@ -5337,10 +5337,10 @@
     function extractTagsFromText(text) {
         text = String(text == null ? '' : text).replace(/\[reply\s*\]/gi, '[reply:]');
         // 兼容全角括号 / 全角冒号：Claude、Gemini 偶尔会写成【voice：8|…】或 [语音：8|…]
-        text = text.replace(/[【［]\s*(voice|语音|语音消息|transfer|gift|call|image|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐)\s*[:：]\s*([^】］]*?)\s*[】］]/gi, function (m, k, v) {
+        text = text.replace(/[【［]\s*(voice|语音|语音消息|transfer|gift|call|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐)\s*[:：]\s*([^】］]*?)\s*[】］]/gi, function (m, k, v) {
             return '[' + k + ':' + v + ']';
         });
-        text = text.replace(/\[(voice|语音|语音消息|transfer|gift|call|image|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐)\s*：\s*/gi, '[$1:');
+        text = text.replace(/\[(voice|语音|语音消息|transfer|gift|call|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐)\s*：\s*/gi, '[$1:');
         const results = [];
         let cleaned = text;
 
@@ -5380,7 +5380,7 @@
             return ' ';
         });
 
-        const tagRegex = /\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|textimage|text-image|文字图|文字图片|图片|照片|自拍|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日)\s*:\s*([^\]]*?)(?:\]|$)/gi;
+        const tagRegex = /\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日)\s*:\s*([^\]]*?)(?:\]|$)/gi;
         let match;
         while ((match = tagRegex.exec(text)) !== null) {
             const kind = match[1].toLowerCase();
@@ -5403,7 +5403,7 @@
                 results.push({ kind: 'call', payload: payload });
             } else if (kind === 'heart') {
                 results.push({ kind: 'heart', payload: payload });
-            } else if (kind === 'image' || kind === '图片' || kind === '照片' || kind === '自拍') {
+            } else if (kind === 'image' || kind === 'img' || kind === 'pic' || kind === 'photo' || kind === '图片' || kind === '照片' || kind === '自拍' || kind === '图像') {
                 if (payload) results.push({ kind: 'image', payload: payload });
             } else if (kind === 'textimage' || kind === 'text-image' || kind === '文字图' || kind === '文字图片') {
                 if (payload) results.push({ kind: 'textimage', payload: payload });
@@ -7937,7 +7937,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202f';
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202k';
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -8231,10 +8231,10 @@
             instr += '- 先定住你的性格底色，再用只有你会用的措辞；不要写成同一种温柔 AI 腔。\n';
             instr += '- 先看最近聊天里对方的情绪：TA 在难过、生气、忙或在说很重的事时，不要搞笑、不要挑刺、不要催办、不要连环反问。\n';
             instr += '- 禁止“我理解你的感受 / 你现在需要的是 / 首先…其次…最后 / 总的来说 / 值得一提 / 希望这些对你有帮助”这类 AI 作文腔。\n';
-            if (cotOn) instr += '- 第一个字符必须是 [think]，用 [/think] 收尾：先完成思考，再说话；思考不得出现在结尾，也不得重复输出。\n';
+            if (cotOn) instr += '- 第一个字符必须是 <think>，用 </think> 收尾：先完成思考，再说话；思考不得出现在结尾，也不得重复输出。\n';
             if (cotOn) instr += '- 思考必须按 1~7 自检清单逐条写（全局设置 / 文风 / 世界书 / OOC / 剧情 / 违禁词 / 本轮计划），只写结论和决定，不能写成心声、情绪独白或第一人称抒情。\n';
             instr += '输出格式（严格）：\n';
-            if (cotOn) instr += '[think]……你的思考……[/think]\n';
+            if (cotOn) instr += '<think>……你的思考……</think>\n';
             instr += '每行一条气泡，共 1~3 条，每条 1~2 句、口语自然。\n';
             instr += '如果这一轮确实适合主动发特殊卡片（语音 / 外卖 / 礼物 / 一起听 / 亲属卡 / 商城等），可以按系统提示里的格式额外单独输出一个标签行；只在自然合适时用，不要为了用而用。\n';
             instr += '极偶尔可以分享一件刚和朋友聊到的趣事：单独输出一行 [分享聊天:朋友名|发生了什么]，系统会生成聊天记录卡片；不要连续使用。\n';
@@ -8264,8 +8264,11 @@
             let think = '';
             const THINK_W = 'think(?:ing)?|thought|reasoning|analysis|cot|思考|思维链';
             body = body.replace(new RegExp('\\[\\s*(?:' + THINK_W + ')\\s*\\]([\\s\\S]*?)\\[\\s*\\/\\s*(?:' + THINK_W + ')\\s*\\]', 'gi'), function (m, inner) { if (!think && inner && String(inner).trim()) think = String(inner).trim(); return ' '; });
+            body = body.replace(new RegExp('<\\s*(?:' + THINK_W + ')\\s*>([\\s\\S]*?)<\\s*\\/\\s*(?:' + THINK_W + ')\\s*>', 'gi'), function (m, inner) { if (!think && inner && String(inner).trim()) think = String(inner).trim(); return ' '; });
             body = body.replace(new RegExp('\\[\\s*(?:' + THINK_W + ')\\s*\\]([\\s\\S]*)$', 'i'), function (m, inner) { if (!think && inner && String(inner).trim()) think = String(inner).trim(); return ' '; });
+            body = body.replace(new RegExp('<\\s*(?:' + THINK_W + ')\\s*>([\\s\\S]*)$', 'i'), function (m, inner) { if (!think && inner && String(inner).trim()) think = String(inner).trim(); return ' '; });
             body = body.replace(new RegExp('\\[\\s*\\/?\\s*(?:' + THINK_W + ')\\s*\\]', 'gi'), ' ');
+            body = body.replace(new RegExp('<\\s*\\/?\\s*(?:' + THINK_W + ')\\s*>', 'gi'), ' ');
             if (cotOn && !think && lastReplyReasoning) think = lastReplyReasoning;
             lastReplyReasoning = '';
             // 提取心声
@@ -10546,6 +10549,8 @@
                     faceRef = lock.faceRef || faceRefs[0] || '';
                 }
                 if (lock.note) { prompt += '\n' + lock.note; body.prompt = prompt; }
+                // 参考图优先；没有参考图（或参考图被清除）时，把角色/用户的外貌提示词一起发给 AI。
+                if (lock.appearance) { prompt += '\n' + lock.appearance; body.prompt = prompt; }
             }
         } catch (e) {}
         const hasFace = !!(faceRef && faceRef.trim() !== '');
@@ -11535,6 +11540,14 @@
         }
     }
 
+    // Anthropic 必须传 max_tokens。按模型给该模型可接受的高值，避免 3.7/4 系列被 8192 过早截断；
+    // 老模型仍用 8192，避免超出模型上限直接 400。
+    function anthropicMaxOutput(model) {
+        const m = String(model || '').toLowerCase();
+        if (/claude.*(?:4|3[.-]7)/.test(m)) return 32000;
+        return 8192;
+    }
+
     function buildAnthropicBody(model, history, maxTokens, temperature) {
         const sys = [];
         const msgs = [];
@@ -11791,7 +11804,7 @@
             } catch (e) {}
             // 空回兜底：有些模型（尤其推理模型）会把额度全用在 [think]/[heart]/状态栏上，
             // 结果没有一个正文气泡。把「正文优先」钉在系统提示最后，降低空回概率。
-            __sys += '\n\n【本轮硬性要求 · 正文优先】无论你是否输出 [think]、[heart]、[xinsu] 或状态栏，都必须先用 1~3 条真正的对话气泡回应用户。只输出标签、思考、心声而没有正文，视为本轮失败。如果长度快用完，优先保证正文气泡完整，再省略其它可选内容。\n';
+            __sys += '\n\n【本轮硬性要求 · 正文优先】无论你是否输出 <think>、[heart]、[xinsu] 或状态栏，都必须先用 1~3 条真正的对话气泡回应用户。只输出标签、思考、心声而没有正文，视为本轮失败。如果长度快用完，优先保证正文气泡完整，再省略其它可选内容。\n';
             // 用户刚换了头像：把新头像本身作为图片发给模型，让角色真正「看清」对方的新头像
             let avatarImageMsg = null;
             try {
@@ -11936,18 +11949,11 @@
                 const m = messages[i];
                 if (m && m.type === 'right' && !m.recalled) { __lastUserId = m.id || ''; break; }
             }
-            let __maxTokens = isNanoChat ? (function () {
-                const v = parseInt(getChatSetting('nanoMaxTokens', 0), 10);
-                return Math.min(v > 0 ? v : 32768, 131072);
-            })() : (function () {
-                const v = parseInt(getChatSetting('replyMaxTokens', 0), 10);
-                if (v > 0) return Math.min(v, 32768);
-                return 8192;
-            })();
-            // 心愫正文约 500~1000 字，别被用户的低字数上限截断。
-            if (__xinsuAsked) __maxTokens = Math.max(__maxTokens, 4096);
             const __temp = (typeof config.mainTemp === 'number' ? config.mainTemp : parseFloat(config.mainTemp)) || 0.7;
             const __isAnthropic = String(config.mainApiType || '').toLowerCase() === 'anthropic';
+            // 不限制主聊天输出的 max_tokens：OpenAI 兼容接口直接省略该字段，让模型用它自己的上限。
+            // Anthropic 的接口强制要求 max_tokens，按模型给到该模型支持的较高值。
+            const __maxTokens = __isAnthropic ? anthropicMaxOutput(model) : 0;
             const __token = 'creq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
             const payload = __isAnthropic ? {
                 token: __token,
@@ -11969,13 +11975,11 @@
                 url: baseUrl + '/chat/completions',
                 method: 'POST',
                 headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+                body: JSON.stringify(Object.assign({
                     model: model,
                     messages: history,
-                    // 纳米要输出完整 CSS + action；普通聊天默认给足 token，避免长回复被截断。
-                    max_tokens: __maxTokens,
                     temperature: __temp
-                })
+                }, __maxTokens > 0 ? { max_tokens: __maxTokens } : {}))
             };
             storeChatRequest(payload);
             // 强制一次请求：不再因为 max_tokens 400 自动降档重试，避免一次回复偷偷扣多次 API。
@@ -12013,10 +12017,26 @@
             if (!content && picked.reasoning.trim()) content = picked.reasoning.trim();
             if (!content) {
                 lastEmptyReplyInfo = picked.finish === 'length'
-                    ? '模型把这一轮的 max_tokens 全部用完了，正文没有输出（常见于推理模型）。请到「聊天设置 → 回复字数上限」调高后重试，或换一个非推理模型。'
+                    ? '模型把这一轮的输出额度全部用完了，正文没有输出（常见于推理模型，或服务端/模型自身有输出上限）。可以换一个非推理模型，或检查中转站的模型默认输出上限。'
                     : (picked.refusal || '模型返回成功，但正文为空。可能被内容过滤、模型参数不兼容，或该中转站没有正确返回 choices[0].message.content。');
                 const rawHint = String(result.text || '').replace(/\s+/g, ' ').slice(0, 200);
                 if (rawHint) lastEmptyReplyInfo += '\n\n服务器原始返回：' + rawHint;
+                return null;
+            }
+            // 只有思维链 / 心声 / 状态标签，没有任何正文：按“空回”处理，直接把原因返回给用户，
+            // 不自动重试。图片 / 语音 / 卡片等标签不会被这组正则清掉，所以纯卡片回复仍会正常保留。
+            var __onlyMeta = String(content)
+                .replace(/<think(?:ing)?[\s\S]*?<\/think(?:ing)?>/gi, ' ')
+                .replace(/\[think(?:ing)?[\s\S]*?\[\/think(?:ing)?\]/gi, ' ')
+                .replace(/【\s*(?:思考|思维链)\s*】[\s\S]*?【\s*\/\s*(?:思考|思维链)\s*】/gi, ' ')
+                .replace(/\[heart\s*:[\s\S]*?\]/gi, ' ')
+                .replace(/\[plot\s*:[\s\S]*?\]/gi, ' ')
+                .replace(/\[xinsu[\s\S]*?\]/gi, ' ')
+                .replace(/<[^>]*(?:status|状态栏)[^>]*>[\s\S]*?<\/[^>]*(?:status|状态栏)[^>]*>/gi, ' ')
+                .replace(/\s+/g, '')
+                .trim();
+            if (!__onlyMeta) {
+                lastEmptyReplyInfo = '模型只输出了思维链 / 心声 / 状态标签，没有正文。';
                 return null;
             }
             return content;
@@ -13412,7 +13432,13 @@
             if (roundXinsu) addXinSuCard(roundXinsu, timeStr);
             // 已经付过费的响应不能静默消失：这一轮一个正文气泡都没生成时给用户一个可见提示。
             if (!roundXinsu && !messages.some(function (m) { return m && m.turn === currentTurn && m.type === 'left'; })) {
-                try { addSystemNotice('（这一轮没有生成正文，可以点重roll重试）'); } catch (e) {}
+                try {
+                    var __emptyWhy = String(lastEmptyReplyInfo || '').trim();
+                    if (!__emptyWhy) __emptyWhy = roundThink
+                        ? '模型只输出了思维链/心声/系统标签，没有可显示的正文。'
+                        : '模型返回的内容解析后没有可显示的正文（可能只有标签或被过滤）。';
+                    addSystemNotice('（这一轮没有正文。原因：' + __emptyWhy + ' 可点重roll重试。）');
+                } catch (e) {}
             }
             addScheduleChangeCard(__schedChanges, timeStr);
             saveMessages();
@@ -13572,7 +13598,13 @@
             }
             if (roundXinsu) addXinSuCard(roundXinsu, timeStr);
             if (!roundXinsu && !messages.some(function (m) { return m && m.turn === currentTurn && m.type === 'left'; })) {
-                try { addSystemNotice('（这一轮没有生成正文，可以点重roll重试）'); } catch (e) {}
+                try {
+                    var __emptyWhy = String(lastEmptyReplyInfo || '').trim();
+                    if (!__emptyWhy) __emptyWhy = roundThink
+                        ? '模型只输出了思维链/心声/系统标签，没有可显示的正文。'
+                        : '模型返回的内容解析后没有可显示的正文（可能只有标签或被过滤）。';
+                    addSystemNotice('（这一轮没有正文。原因：' + __emptyWhy + ' 可点重roll重试。）');
+                } catch (e) {}
             }
             addScheduleChangeCard(__schedChanges, timeStr);
             console.log('[Chat] 回复完成，共 ' + sentCount + ' 条消息');
@@ -14022,17 +14054,19 @@
         } catch (e) {}
     }
 
-    function addNanoErrorNotice() {
+    function addNanoErrorNotice(reason) {
         try {
             for (let i = messages.length - 1; i >= 0; i--) {
                 if (nanoIsErrorMsg(messages[i])) messages.splice(i, 1);
             }
         } catch (e) {}
         try {
+            var __reason = String(reason || '').trim();
+            var __text = '这次没有回复成功。' + (__reason ? '\n原因：' + __reason : '') + '\n请再点一次“回复”。';
             messages.push({
                 id: 'msg_' + (++messageIdCounter),
                 type: 'left',
-                text: '这次没有回复成功，请再点一次“回复”。',
+                text: __text,
                 time: nowHHMM(),
                 status: null,
                 recalled: false,
@@ -14110,7 +14144,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202f&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261202k&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14257,7 +14291,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202f&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261202k&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 
@@ -14471,7 +14505,7 @@
                 if (!content && picked.reasoning.trim()) content = picked.reasoning.trim();
                 if (!content) {
                     lastEmptyReplyInfo = picked.finish === 'length'
-                        ? '模型把这一轮的 max_tokens 全部用完了，正文没有输出（常见于推理模型）。请到「聊天设置 → 回复字数上限」调高后重试，或换一个非推理模型。'
+                        ? '模型把这一轮的输出额度全部用完了，正文没有输出（常见于推理模型，或服务端/模型自身有输出上限）。可以换一个非推理模型，或检查中转站的模型默认输出上限。'
                         : (picked.refusal || '模型返回成功，但正文为空。可能被内容过滤、模型参数不兼容，或该中转站没有正确返回 choices[0].message.content。');
                 }
             } catch (e) {}
@@ -15337,7 +15371,7 @@
             let reply = await callApi(describeMsgForAI(lastUserMsg) || lastUserMsg.text, __mcpCtx || undefined);
             if (genCancelled) return;
             if (!reply) {
-                if (isNanoChat) addNanoErrorNotice();
+                if (isNanoChat) addNanoErrorNotice(lastEmptyReplyInfo);
                 else { try { showAlert('生成失败', lastEmptyReplyInfo || '模型没有返回内容，请稍后重试。'); } catch (e) {} }
                 return;
             }
@@ -15353,7 +15387,7 @@
             }
             if (genCancelled) return;
             if (!reply) {
-                if (isNanoChat) addNanoErrorNotice();
+                if (isNanoChat) addNanoErrorNotice(lastEmptyReplyInfo);
                 else { try { showAlert('生成失败', lastEmptyReplyInfo || '模型没有返回内容，请稍后重试。'); } catch (e) {} }
                 return;
             }
@@ -15361,7 +15395,7 @@
         } catch (error) {
             console.error('[Chat] 触发回复异常', error);
             if (isNanoChat) {
-                if (!genCancelled) addNanoErrorNotice();
+                if (!genCancelled) addNanoErrorNotice(error && error.message ? error.message : '');
             } else {
                 showAlert('错误', error.message || '未知错误');
             }

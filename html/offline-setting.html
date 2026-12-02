@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script defer src="../js/nano-runtime.js?v=20261118j"></script>
+<script defer src="../js/nano-runtime.js?v=20261202k"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f5f0f0">
@@ -54,10 +54,6 @@
 <select class="search-input" id="person" style="width:45%;text-align:right">
 <option value="auto">自动</option><option value="first">第一人称</option><option value="second">第二人称</option><option value="third">第三人称</option>
 </select>
-</div>
-<div class="row">
-      <div class="row-label">输出上限<span class="row-desc">线下单次最多生成的 token；留空自动（约 4096～8192，长文自动分段续写）；超过模型上限会自动减半重试</span></div>
-<div style="width:45%"><input class="search-input" id="maxTokens" type="number" min="1024" max="32768" step="512" placeholder="自动" style="text-align:right"></div>
 </div>
 <div class="row">
 <div class="row-label">用户行动预测<span class="row-desc">是否允许描写用户的行动：禁止＝只写 char；中度＝可少量带出 user 的言行以推进剧情；高度＝可像写小说一样同时描写 char 与 user</span></div>
