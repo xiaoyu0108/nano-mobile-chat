@@ -7937,7 +7937,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202c';
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202f';
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -10564,6 +10564,32 @@
             body.reference_images = refs;
             body.ref_image = faceRef;
         }
+
+        // NAI 只认英文 tag：私聊里 AI 写的画面描述通常是中文，直接发过去
+        // 只会画眼睛/脸。这里用本地词表转 tag，不再额外调用一次文本 API。
+        const naiImage = isNaiImageModel || /^nai-/i.test(String(config.imgApiMode || ''));
+        if (naiImage && window.NanoImage && NanoImage.localTags && /[\u3400-\u9fff]/.test(prompt)) {
+            const tags = NanoImage.localTags(prompt);
+            if (tags) prompt = tags;
+        }
+
+        // 统一走 NanoImage：它已经处理 NovelAI 官方 ZIP、NAI 中转 JSON、普通 OpenAI
+        // images/generations、正/反面提示词和参考图字段；线上聊天原来自己拼的
+        // body 对很多 NAI 中转不兼容，会出现「扣了额度但没图」。
+        if (window.NanoImage && NanoImage.generate) {
+            try {
+                const u = await NanoImage.generate(prompt, {
+                    size: '1024x1024',
+                    faceRef: faceRef,
+                    faceRefs: refs,
+                    nsfw: false
+                });
+                return await registerImage(u);
+            } catch (e) {
+                throw e;
+            }
+        }
+
             let baseUrl = toV1Base(resolveApiHost(imgUrl));
 
         // 锁脸优先走图生图 /images/edits（multipart），失败再退回普通生图。
@@ -14084,7 +14110,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261202f&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14231,7 +14257,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261202f&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 

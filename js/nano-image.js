@@ -67,6 +67,16 @@
         if (Array.isArray(v)) return v.filter(Boolean).join(', ');
         return String(v == null ? '' : v).trim();
     }
+    // 合并调用方（生图室）和 API 预设的正/反面词，避免同一段重复两遍。
+    function mergePrompt(a, b) {
+        a = String(a == null ? '' : a).trim();
+        b = String(b == null ? '' : b).trim();
+        if (!a) return b;
+        if (!b) return a;
+        if (a.indexOf(b) >= 0) return a;
+        if (b.indexOf(a) >= 0) return b;
+        return a + ', ' + b;
+    }
     function toV1(url) {
         url = String(url || '').trim().replace(/\/+$/, '');
         if (/\/v1$/i.test(url)) return url;
@@ -95,9 +105,9 @@
             buildPayload: null
         };
     }
-    function buildNaiBody(cfg, prompt, negative, width, height) {
+    function buildNaiBody(cfg, prompt, negative, width, height, opts) {
         var meta = naiMeta();
-        if (meta.buildPayload) return meta.buildPayload(cfg, prompt, negative, width, height);
+        if (meta.buildPayload) return meta.buildPayload(cfg, prompt, negative, width, height, opts);
         // 兜底：即使 nano-nai.js 没加载，也能发出一个可用的 V3 请求
         return {
             input: String(prompt || ''),
@@ -169,9 +179,21 @@
         if (ct.indexOf('json') !== -1 || ct.indexOf('text/') !== -1) {
             var data = null;
             try { data = await resp.json(); } catch (e) { throw new Error('生图接口返回的不是有效 JSON'); }
-            var item = (data && data.data && data.data[0]) || data;
+            // 兼容不同中转的返回结构：OpenAI data[] / images[] / output[] / artifacts[]
+            var item = (data && data.data && data.data[0]) ||
+                (data && data.images && data.images[0]) ||
+                (data && data.output && data.output[0]) ||
+                (data && data.artifacts && data.artifacts[0]) ||
+                data;
+            if (typeof item === 'string') {
+                if (/^data:image\//i.test(item)) return item;
+                if (/^https?:\/\//i.test(item)) return await persist(item);
+                return 'data:image/png;base64,' + item;
+            }
             if (item && item.url) return await persist(item.url);
+            if (item && item.image_url) return await persist(item.image_url);
             if (item && item.b64_json) return 'data:image/png;base64,' + item.b64_json;
+            if (item && item.base64) return 'data:image/png;base64,' + item.base64;
             if (item && item.image) {
                 var raw = String(item.image);
                 return raw.indexOf('data:') === 0 ? raw : ('data:image/png;base64,' + raw);
@@ -185,6 +207,192 @@
         var blob = new Blob([buf], { type: ct.indexOf('image/') === 0 ? ct.split(';')[0] : 'image/png' });
         return await blobToDataUrl(blob);
     }
+    // 无网络 / 不想多调用一次文本 API 时，本地把常见中文场景转成英文 Danbooru tag。
+    // 只做“看图写 tag”级别的词表映射，不追求逐字翻译；复杂句子仍会保留主要场景/动作。
+    function localTags(input) {
+        var s = String(input == null ? '' : input);
+        if (!s.trim()) return '';
+        var out = [], seen = {};
+        function add(t) {
+            t = String(t || '').trim();
+            if (t && !seen[t]) { seen[t] = 1; out.push(t); }
+        }
+        function hit(re, list) { if (re.test(s)) list.forEach(add); }
+        var female = /她|女生|女孩|少女|女性|女朋友|女友|老婆|姐姐|妹妹|妈妈|女士|姑娘/.test(s);
+        var male = /他|男生|男孩|少年|男性|男朋友|男友|老公|哥哥|弟弟|爸爸|先生|男人/.test(s);
+        var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻|靠在一起/.test(s);
+        if (couple) add(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
+        else { add(female ? '1girl' : (male ? '1boy' : '1girl')); add('solo'); }
+
+        // 头发 / 眼睛 / 皮肤
+        hit(/黑茶色|深棕.*发|茶色.*发|棕.*发|褐色.*发/, ['brown hair']);
+        hit(/黑发|黑色.*发|乌黑/, ['black hair']);
+        hit(/银.*发|白发|银白.*发/, ['silver hair']);
+        hit(/金发|金色.*发|黄发/, ['blonde hair']);
+        hit(/红发|红色.*发|赤发/, ['red hair']);
+        hit(/蓝发|蓝色.*发/, ['blue hair']);
+        hit(/粉发|粉色.*发/, ['pink hair']);
+        hit(/紫发|紫色.*发/, ['purple hair']);
+        hit(/绿发|绿色.*发/, ['green hair']);
+        hit(/长发|及腰|披肩/, ['long hair']);
+        hit(/短发|齐耳|利落.*发/, ['short hair']);
+        hit(/双马尾|双马尾/, ['twintails']);
+        hit(/马尾/, ['ponytail']);
+        hit(/丸子头|盘发|发髻/, ['hair bun']);
+        hit(/齐刘海|刘海|碎发|凌乱|乱发/, ['messy hair', 'bangs']);
+        hit(/卷发|波浪发|微卷/, ['wavy hair']);
+        hit(/直发/, ['straight hair']);
+        hit(/蓝眼|蓝色.*眼|蓝眸/, ['blue eyes']);
+        hit(/绿眼|绿色.*眼|碧眼/, ['green eyes']);
+        hit(/红眼|红色.*眼|赤瞳/, ['red eyes']);
+        hit(/金眼|金色.*眼|琥珀.*眼/, ['amber eyes']);
+        hit(/紫眼|紫色.*眼/, ['purple eyes']);
+        hit(/灰眼|灰色.*眼/, ['grey eyes']);
+        hit(/异色瞳|异瞳/, ['heterochromia']);
+        hit(/冷白|白皙|苍白|白皮/, ['pale skin']);
+        hit(/小麦色|古铜|晒黑/, ['tan skin']);
+        hit(/雀斑/, ['freckles']);
+
+        // 服装 / 配饰
+        hit(/校服|制服/, ['school uniform']);
+        hit(/西装|正装|西服/, ['suit']);
+        hit(/连衣裙|裙子|长裙|短裙/, ['dress']);
+        hit(/百褶裙/, ['pleated skirt']);
+        hit(/衬衫|衬衣/, ['shirt']);
+        hit(/T恤|t恤|短袖/, ['t-shirt']);
+        hit(/卫衣|连帽衫/, ['hoodie']);
+        hit(/毛衣|针织/, ['sweater']);
+        hit(/外套|夹克|风衣|大衣/, ['jacket', 'coat']);
+        hit(/睡衣|睡裙|家居服/, ['pajamas']);
+        hit(/浴巾|浴袍/, ['towel', 'bathrobe']);
+        hit(/泳衣|泳装|比基尼/, ['swimsuit']);
+        hit(/和服|浴衣/, ['kimono']);
+        hit(/汉服/, ['hanfu']);
+        hit(/旗袍/, ['qipao']);
+        hit(/牛仔裤|牛仔/, ['jeans']);
+        hit(/短裤/, ['shorts']);
+        hit(/丝袜|连裤袜|黑丝|白丝/, ['pantyhose', 'stockings']);
+        hit(/高跟鞋|高跟/, ['high heels']);
+        hit(/靴子|长靴|短靴/, ['boots']);
+        hit(/眼镜/, ['glasses']);
+        hit(/银色.*耳|耳饰|耳钉|耳环/, ['earrings']);
+        hit(/项链/, ['necklace']);
+        hit(/项圈|choker/i, ['choker']);
+        hit(/帽子|鸭舌帽|贝雷帽/, ['hat']);
+        hit(/围巾/, ['scarf']);
+        hit(/手套/, ['gloves']);
+        hit(/舌钉/, ['tongue piercing']);
+        hit(/唇钉/, ['lip piercing']);
+        hit(/纹身/, ['tattoo']);
+        // NSFW 场景：只在提示词明确写到时才补对应 tag（不主动加）。
+        hit(/裸体|全裸|赤裸|没穿衣服|不穿衣服|脱光/, ['nude']);
+        hit(/半裸|只穿内衣/, ['topless']);
+        hit(/情趣内衣|内衣|内裤|蕾丝/, ['lingerie']);
+        hit(/乳房|胸部|乳头/, ['nipples']);
+        hit(/做爱|性交|交合|插入|进入身体/, ['sex']);
+        hit(/口交/, ['fellatio']);
+        hit(/高潮|射精|体液/, ['cum']);
+
+        // 表情 / 动作
+        hit(/笑|微笑|轻笑|大笑/, ['smile']);
+        hit(/哭|泪|流泪/, ['crying', 'tears']);
+        hit(/生气|愤怒|恼/, ['angry']);
+        hit(/脸红|害羞|羞/, ['blush', 'shy']);
+        hit(/惊讶|吃惊|愣/, ['surprised']);
+        hit(/困|睡眼|打哈欠/, ['sleepy']);
+        hit(/冷漠|面无表情|冷淡/, ['expressionless']);
+        hit(/得意|坏笑|勾唇/, ['smug']);
+        hit(/看镜头|看向镜头|盯着你|望着你|直视/, ['looking at viewer']);
+        hit(/看向别处|移开视线|侧目/, ['looking away']);
+        hit(/侧脸|侧颜/, ['profile']);
+        hit(/仰头|抬头/, ['head tilt']);
+        hit(/低头|垂眸/, ['head down']);
+        hit(/闭眼/, ['closed eyes']);
+        hit(/站着|站立|站起身|站在/, ['standing']);
+        hit(/坐着|坐下|坐在/, ['sitting']);
+        hit(/躺|躺下|躺着|卧倒|卧在|卧床|趴|趴着/, ['lying', 'on bed']);
+        hit(/倚|斜靠|靠在|靠着|靠墙|靠窗|靠门/, ['leaning']);
+        hit(/跪/, ['kneeling']);
+        hit(/走|行走/, ['walking']);
+        hit(/跑|奔跑/, ['running']);
+        hit(/回头|转身/, ['looking back']);
+        hit(/拥抱|抱住|抱着/, ['hug']);
+        hit(/牵手|十指相扣/, ['holding hands']);
+        hit(/接吻|亲吻|吻/, ['kiss']);
+        hit(/看书|阅读|读书/, ['reading', 'book']);
+        hit(/看手机|刷手机|玩手机|手机/, ['smartphone']);
+        hit(/对镜|镜子/, ['mirror', 'mirror selfie']);
+        hit(/自拍/, ['selfie']);
+        hit(/撑伞|雨伞/, ['umbrella']);
+        hit(/抽烟|吸烟|香烟/, ['smoking', 'cigarette']);
+        hit(/喝酒|酒杯|红酒|啤酒/, ['drinking', 'wine glass']);
+        hit(/吃东西|吃饭|吃|食物|美食/, ['eating', 'food']);
+        hit(/喝咖啡|咖啡/, ['coffee', 'cafe']);
+        hit(/抱猫|猫/, ['cat']);
+        hit(/抱狗|狗/, ['dog']);
+        hit(/花|玫瑰/, ['flowers']);
+
+        // 场景 / 时间 / 光线 / 天气
+        hit(/卧室|房间|床上|床/, ['bedroom', 'indoors']);
+        hit(/客厅|沙发/, ['living room', 'sofa']);
+        hit(/厨房/, ['kitchen']);
+        hit(/浴室|洗手间|淋浴|浴缸/, ['bathroom']);
+        hit(/教室|校园|学校/, ['classroom', 'school']);
+        hit(/图书馆/, ['library']);
+        hit(/办公室|公司|工位/, ['office']);
+        hit(/咖啡馆|咖啡店|咖啡厅/, ['cafe']);
+        hit(/餐厅|饭店|食堂/, ['restaurant']);
+        hit(/酒吧|夜店/, ['bar', 'nightclub']);
+        hit(/街|马路|巷|路口/, ['street']);
+        hit(/公园/, ['park']);
+        hit(/海边|沙滩|海|海浪/, ['beach', 'ocean']);
+        hit(/森林|树林|林间/, ['forest']);
+        hit(/山|山顶|山间/, ['mountain']);
+        hit(/湖|河边|河/, ['lake', 'river']);
+        hit(/花园|庭院/, ['garden']);
+        hit(/天台|屋顶/, ['rooftop']);
+        hit(/阳台/, ['balcony']);
+        hit(/泳池|游泳池/, ['pool']);
+        hit(/神社|寺庙|寺院/, ['shrine', 'temple']);
+        hit(/城堡|宫殿/, ['castle']);
+        hit(/车里|车内|汽车/, ['car', 'interior']);
+        hit(/地铁|公交|列车|火车|车站/, ['train', 'station']);
+        hit(/酒店|旅馆/, ['hotel']);
+        hit(/医院|病房/, ['hospital']);
+        hit(/雪|下雪|积雪/, ['snow']);
+        hit(/雨|下雨|雨天/, ['rain']);
+        hit(/雾|薄雾/, ['fog']);
+        hit(/风|微风/, ['wind']);
+        hit(/夕阳|日落|黄昏/, ['sunset', 'golden hour']);
+        hit(/日出|清晨|早晨|黎明/, ['sunrise', 'morning']);
+        hit(/中午|正午|午后|下午/, ['day', 'afternoon']);
+        hit(/傍晚/, ['evening']);
+        hit(/夜|深夜|凌晨|午夜/, ['night']);
+        hit(/关灯|熄灯/, ['night', 'dark', 'dim lighting']);
+        hit(/黑暗|漆黑|暗/, ['dark', 'dim lighting']);
+        hit(/微光|月光|月光下/, ['moonlight', 'dim lighting']);
+        hit(/霓虹|霓虹灯/, ['neon lights']);
+        hit(/烛光|蜡烛/, ['candlelight']);
+        hit(/逆光/, ['backlight']);
+        hit(/阳光|日光|自然光/, ['sunlight', 'soft lighting']);
+        hit(/手机屏幕|屏幕光/, ['screen light']);
+
+        // 镜头 / 构图
+        hit(/特写|近景|靠近镜头|面部特写/, ['close-up']);
+        hit(/全身|全身照/, ['full body']);
+        hit(/半身|上半身/, ['upper body']);
+        hit(/俯拍|从上往下|俯视/, ['from above']);
+        hit(/仰拍|从下往上|仰视/, ['from below']);
+        hit(/背影|从背后|身后/, ['from behind']);
+        hit(/过肩/, ['over-the-shoulder']);
+        hit(/广角|全景/, ['wide shot']);
+        hit(/景深|虚化|散景/, ['depth of field', 'bokeh']);
+        if (!seen['close-up'] && !seen['full body'] && !seen['upper body']) add('upper body');
+        add('cinematic lighting');
+        add('detailed');
+        return out.join(', ');
+    }
+
     async function generate(prompt, opts) {
         opts = opts || {};
         var cfg = await getConfig();
@@ -209,7 +417,9 @@
         var prompts = {};
         try { prompts = await getPrompts(); } catch (e) { prompts = {}; }
         var positive = joinPrompt(prompts && prompts.positive);
-        var negative = joinPrompt(prompts && prompts.negative);
+        // 生图室自己的反面词要单独传给 NAI / 不支持 negative_prompt 的模型，
+        // 绝不能像以前那样拼进正面提示词（否则 lowres / blurry / ugly 反而变成正向词）。
+        var negative = mergePrompt(opts.negative, joinPrompt(prompts && prompts.negative));
         var finalPrompt = String(prompt || '').trim();
         // 已由生图室等调用方自己拼过的不要重复加；否则把 API 里的画师串/风格词放在最前面。
         if (positive && finalPrompt.indexOf(positive) < 0) finalPrompt = positive + ', ' + finalPrompt;
@@ -258,7 +468,7 @@
         // NovelAI 原生 / 自定义 Worker：POST /ai/generate-image，返回 ZIP 或图片。
         if (isNaiMode && mode !== 'nai-relay') {
             var endpoint = naiEndpoint(rawUrl, mode);
-            var naiBody = buildNaiBody(cfg, finalPrompt, negative, width, height);
+            var naiBody = buildNaiBody(cfg, finalPrompt, negative, width, height, opts);
             var naiResp;
             try {
                 var naiHeaders = {
@@ -297,7 +507,7 @@
                 if (er.ok) return await readImageResponse(er, persist);
             } catch (e) {}
         }
-        var params = buildNaiBody(cfg, finalPrompt, negative, width, height);
+        var params = buildNaiBody(cfg, finalPrompt, negative, width, height, opts);
         var body = {
             model: model,
             prompt: finalPrompt,
@@ -315,7 +525,10 @@
             if (params.v4_negative_prompt) body.v4_negative_prompt = params.v4_negative_prompt;
         }
         if (faceRefs.length) {
-            body.image = faceRef;
+            // 只把「单张参考图」放进 image 字段。多人的 faceRef 是程序拼出来的
+            // 左/右或网格拼图，很多中转会把 image 当图生图底图，于是输出也变成
+            // 一张眼睛/人脸拼贴。多人时只发独立 reference_image 数组。
+            if (faceRefs.length === 1) body.image = faceRefs[0];
             body.reference_image = faceRefs.slice();
             body.input_reference_image = faceRefs.slice();
             body.reference_images = faceRefs.slice();
@@ -343,6 +556,7 @@
         generate: generate,
         getConfig: getConfig,
         getPrompts: getPrompts,
-        buildNaiBody: buildNaiBody
+        buildNaiBody: buildNaiBody,
+        localTags: localTags
     };
 })();

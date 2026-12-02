@@ -6016,6 +6016,69 @@ async function buildOfflineImageTags(recent, charName) {
   } catch (e) { return ''; }
 }
 
+// 主 API 改写失败时的本地兜底：至少把常见中文场景翻成 NAI 能看懂的英文 tag，
+// 避免整段中文发给 NovelAI 后只剩画师串 / 眼睛 / 脸被放大。
+function offlineLocalImageTags(text, charName) {
+  var s = String(text || '');
+  if (!s.trim()) return '';
+  var tags = [];
+  var female = /她|女生|女孩|少女|女性|女朋友|女友|老婆|姐姐|妹妹|妈妈|女士/.test(s);
+  var male = /他|男生|男孩|少年|男性|男朋友|男友|老公|哥哥|弟弟|爸爸|先生/.test(s);
+  var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻/.test(s);
+  if (couple) {
+    tags.push(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
+  } else {
+    tags.push(female ? '1girl' : (male ? '1boy' : '1girl'), 'solo');
+  }
+  if (/卧室|房间|床上|床/.test(s)) tags.push('bedroom', 'indoors');
+  if (/关灯|熄灯|黑暗|暗|微光/.test(s)) tags.push('dark', 'dim lighting');
+  if (/手机|屏幕/.test(s)) tags.push('smartphone', 'screen light');
+  if (/夜|深夜|凌晨/.test(s)) tags.push('night');
+  if (/浴室|洗手间|淋浴/.test(s)) tags.push('bathroom');
+  if (/教室|校园|学校/.test(s)) tags.push('classroom', 'school');
+  if (/办公室|公司|工位/.test(s)) tags.push('office');
+  if (/咖啡|咖啡馆|奶茶/.test(s)) tags.push('cafe');
+  if (/街|路|巷/.test(s)) tags.push('street');
+  if (/海边|海|沙滩/.test(s)) tags.push('beach', 'ocean');
+  if (/夕阳|日落|黄昏/.test(s)) tags.push('sunset', 'golden hour');
+  if (/雨/.test(s)) tags.push('rain');
+  if (/雪/.test(s)) tags.push('snow');
+  if (/食物|早餐|午餐|晚餐|饭|蛋糕|甜点/.test(s)) tags.push('food');
+  if (/猫/.test(s)) tags.push('cat');
+  if (/狗/.test(s)) tags.push('dog');
+  if (/镜/.test(s)) tags.push('mirror', 'selfie');
+  if (/侧脸|侧颜/.test(s)) tags.push('profile');
+  if (/仰头|抬头/.test(s)) tags.push('head tilt');
+  if (/靠近镜头|特写|近景/.test(s)) tags.push('close-up');
+  else if (/全身/.test(s)) tags.push('full body');
+  else tags.push('upper body');
+  if (/看镜头|看向镜头|看着你/.test(s)) tags.push('looking at viewer');
+  if (/黑茶色|黑发|黑色头发|乌黑/.test(s)) tags.push('black hair');
+  if (/碎发|凌乱|乱发/.test(s)) tags.push('messy hair');
+  if (/银.*(耳|耳饰|耳钉)/.test(s)) tags.push('earrings');
+  if (/舌钉/.test(s)) tags.push('tongue piercing');
+  if (/冷白|白皙|苍白/.test(s)) tags.push('pale skin');
+  if (/笑/.test(s)) tags.push('smile');
+  if (/哭|泪/.test(s)) tags.push('crying');
+  if (/生气|怒/.test(s)) tags.push('angry');
+  if (/脸红|害羞/.test(s)) tags.push('blush');
+  tags.push('cinematic lighting', 'depth of field', 'detailed');
+  return tags.filter(Boolean).join(', ');
+}
+
+// 当前生图配置是不是 NovelAI（直连 / 代理 / 中转 / 模型名或地址带 nai）。
+async function offlineImageIsNai() {
+  try {
+    if (!window.NanoImage || !NanoImage.getConfig) return false;
+    var cfg = await NanoImage.getConfig();
+    if (!cfg) return false;
+    var mode = String(cfg.imgApiMode || '').toLowerCase();
+    var model = String(cfg.imgNaiModelCustom || cfg.imgModel || cfg.imgNaiModel || '');
+    var url = String(cfg.imgUrl || '');
+    return mode.indexOf('nai-') === 0 || /(?:^|[^a-z])(?:nai|novelai)/i.test(model) || /novelai/i.test(url);
+  } catch (e) { return false; }
+}
+
 function attachOfflineSceneImage(url, prompt, charName, targetMsgId) {
   if (!url) return '';
   var idx = -1;
@@ -6071,10 +6134,16 @@ async function generateSceneImage(opts) {
   const charName = settings.charName || '角色';
   const fallbackPrompt = '根据下面的线下剧情，生成一张电影感的画面。画面里如果有角色，要符合角色人设和当前场景；不要出现文字、字幕、水印。\n角色：' + charName + '\n最近剧情：\n' + (recent || '两人安静地待在一起') + '\n\n画面要求：自然光、真实质感、构图完整，情绪贴合当前对话。';
   setGenStatus(true);
+  const naiImage = await offlineImageIsNai();
+  // NAI 只认英文 tag。这里直接用本地词表转换，不再额外调用一次文本 API，
+  // 避免每生一张图都多花一次额度、多等一轮。
+  const localTagFn = (window.NanoImage && NanoImage.localTags) ? NanoImage.localTags : offlineLocalImageTags;
   let prompt = String(opts.promptOverride || '').trim();
   if (!prompt) {
-    const tagPrompt = await buildOfflineImageTags(recent, charName);
-    prompt = tagPrompt || fallbackPrompt;
+    prompt = naiImage ? (localTagFn(recent + '\n' + fallbackPrompt, charName) || fallbackPrompt) : fallbackPrompt;
+  } else if (naiImage && /[\u3400-\u9fff]/.test(prompt)) {
+    const tags = localTagFn(prompt + '\n' + recent, charName);
+    if (tags) prompt = tags;
   }
   let faceRef = '';
   let faceRefs = [];

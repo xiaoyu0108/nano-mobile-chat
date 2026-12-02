@@ -639,6 +639,7 @@
   }
   async function buildPrompt(userPrompt) {
     var parts = [];
+    var negative = '';
     if (state.useBasePrompt) {
       var pos = String(state.basePositive || '').trim();
       var neg = String(state.baseNegative || '').trim();
@@ -651,10 +652,11 @@
         }
       }
       if (pos) parts.push(pos);
-      if (neg) parts.push('避免：' + neg);
+      // 反面词必须作为 negative_prompt 单独发送，不能塞进正面。
+      negative = neg;
     }
     parts.push(String(userPrompt || '').trim());
-    return parts.filter(Boolean).join('\n');
+    return { prompt: parts.filter(Boolean).join('\n'), negative: negative };
   }
 
   /* ---------- 聊天（主 API） ---------- */
@@ -1031,13 +1033,15 @@
       var ctx = recentStudioContext(text);
       var promptText = (ctx ? ('【最近生图上下文，用于保持人物/场景一致】\n' + ctx + '\n') : '')
         + (quote ? ('引用内容：' + quote.text + '\n') : '') + text;
-      var full = await buildPrompt(promptText);
+      var built = await buildPrompt(promptText);
+      var full = built.prompt;
+      var negative = built.negative;
       if (images.length) {
         full = (images.length > 1 ? ('参考上传的 ' + images.length + ' 张图片的画风、配色、构图与光线，并保持其中的人物一致。') : '参考上传图片的画风、配色、构图与光线，但不要照搬具体内容。') + '\n' + full;
       }
       ai.fullPrompt = full;
       var size = detectSize(text, state.size);
-      var url = await NanoImage.generate(full, { size: size, faceRef: images[0] || '', faceRefs: images });
+      var url = await NanoImage.generate(full, { size: size, negative: negative, faceRef: images[0] || '', faceRefs: images });
       if (!url) throw new Error('接口没有返回图片');
       ai.url = url;
       ai.size = size;

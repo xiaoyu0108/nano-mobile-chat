@@ -64,12 +64,24 @@
     function isV4(model) { return /nai-diffusion-4/i.test(String(model || '')); }
     function num(v, d) { var n = Number(v); return isFinite(n) ? n : d; }
     function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+    // NAI 的 Heavy UC（ucPreset=0）会强烈压制 NSFW；如果提示词里明确有成人 tag
+    // 又用默认 Heavy，模型会一边想画一边被负面词拉扯，容易出现畸形/鬼图。
+    function wantsNsfw(prompt) {
+        var s = String(prompt || '');
+        if (/(?:^|[^a-z])(?:nsfw|nude|naked|topless|nipples?|pussy|penis|cum|sex|explicit|lingerie|panties|areola|cleavage|fellatio|paizuri)(?:[^a-z]|$)/i.test(s)) return true;
+        return /(裸体|全裸|赤裸|没穿衣服|不穿衣服|脱光|做爱|性交|口交|下体|私处|情趣内衣|勃起|插入身体|乳交)/.test(s);
+    }
 
     function buildPayload(cfg, prompt, negative, width, height, opts) {
         cfg = cfg || {};
         opts = opts || {};
         var model = String(cfg.imgNaiModelCustom || cfg.imgNaiModel || cfg.imgModel || '').trim();
         var v4 = isV4(model);
+        var nsfwWanted = !!opts.nsfw || wantsNsfw(prompt);
+        var ucPreset = Math.round(clamp(num(cfg.imgNaiUcPreset, DEFAULTS.ucPreset), 0, 3));
+        // 默认 Heavy(0) 会压制成人内容；明确要 NSFW 时自动切到 None(3)，
+        // 避免 Heavy 和 NSFW 正面词互相拉扯导致畸形图。用户手动选了 Light/Human Focus 则尊重。
+        if (nsfwWanted && (!cfg.imgNaiUcPreset || Number(cfg.imgNaiUcPreset) === 0)) ucPreset = 3;
         var w = Math.round(clamp(num(width, DEFAULTS.width), 64, 2048));
         var h = Math.round(clamp(num(height, DEFAULTS.height), 64, 2048));
         var seed = cfg.imgNaiSeed === '' || cfg.imgNaiSeed == null ? DEFAULTS.seed : Math.round(clamp(num(cfg.imgNaiSeed, DEFAULTS.seed), 0, 4294967295));
@@ -80,7 +92,7 @@
             sampler: String(cfg.imgNaiSampler || DEFAULTS.sampler),
             steps: Math.round(clamp(num(cfg.imgNaiSteps, DEFAULTS.steps), 1, 50)),
             n_samples: 1,
-            ucPreset: Math.round(clamp(num(cfg.imgNaiUcPreset, DEFAULTS.ucPreset), 0, 3)),
+            ucPreset: ucPreset,
             qualityToggle: cfg.imgNaiQuality !== false,
             dynamic_thresholding: !!cfg.imgNaiDynamicThresholding,
             controlnet_strength: 1,
