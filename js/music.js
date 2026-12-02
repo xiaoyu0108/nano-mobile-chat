@@ -369,16 +369,20 @@
   // ============================================================
   // Tab
   // ============================================================
+  function switchMainTab(target) {
+    if (!target || !pages[target]) return;
+    currentTab = target;
+    tabs.forEach(function(t) { t.classList.toggle('active', t.dataset.tab === target); });
+    Object.keys(pages).forEach(function(key) {
+      pages[key].classList.toggle('active', key === target);
+    });
+    updateMiniPlayerVisibility();
+  }
   tabs.forEach(function(tab) {
     tab.addEventListener('click', function() {
       var target = this.dataset.tab;
       if (target === currentTab) return;
-      currentTab = target;
-      tabs.forEach(function(t) { t.classList.toggle('active', t.dataset.tab === target); });
-      Object.keys(pages).forEach(function(key) {
-        pages[key].classList.toggle('active', key === target);
-      });
-      updateMiniPlayerVisibility();
+      switchMainTab(target);
     });
   });
 
@@ -2014,10 +2018,12 @@
     musicFloatBall.classList.toggle('playing', isPlaying);
     if (listenWave) listenWave.classList.toggle('playing', isPlaying);
     postMusicBallState();
+    try { persistListenState(); } catch (e) {}
   }
 
   function updateNowPlayingUI() {
     var song = (currentSongIndex >= 0 && currentSongIndex < songs.length) ? songs[currentSongIndex] : null;
+    try { persistListenState(); } catch (e) {}
     if (!song) {
       listenSong.textContent = '未选择歌曲';
       listenArtist.textContent = '点击播放';
@@ -2781,14 +2787,24 @@
       }, '*');
     } catch (e) {}
   }
+  var lastDuoStartSig = '';
+  var lastDuoStartAt = 0;
   async function startDuoFromOutside(charId, charName) {
+    // 外壳为了防丢消息会补发多次，这里做个短时间去重，避免同一场一起听被重复初始化。
+    var sig = String(charId || '') + '|' + String(charName || '');
+    if (sig === lastDuoStartSig && Date.now() - lastDuoStartAt < 4000) return;
+    lastDuoStartSig = sig;
+    lastDuoStartAt = Date.now();
+    try { sessionStorage.removeItem('nano_pending_music_start'); } catch (e) {}
     var char = { id: charId, name: charName || '伙伴', avatar: '' };
     try {
       var chars = await loadCharList();
       var found = (chars || []).filter(function (c) { return String(c.id) === String(charId); })[0];
       if (found) char = found;
     } catch (e) {}
-    try { setListenTab('chat'); } catch (e) {}
+    // 从聊天接受邀请后，直接切到音乐 App 底部中间的「一起听」tab，
+    // 而不是停在单人播放页。参与人由 enterDuoMode 设置为邀请的角色和当前 user。
+    try { switchMainTab('listen'); } catch (e) {}
     enterDuoMode(char, true);
   }
   function postListenNotice(chatId, text) {
@@ -2854,6 +2870,32 @@
       })
       .catch(function () { addListenStatusLine('搜索《' + name + '》失败，检查音乐 API 是否可用'); });
   }
+  // 私聊里角色下达的音乐指令（由外壳从 chat_inner 转发进来）。
+  // 只有当前确实在跟这个角色一起听时才执行，避免串到别的会话。
+  function externalListenAction(d) {
+    if (!duoActive || !partnerInfo) return;
+    var cid = String(partnerInfo.id || partnerInfo.name || '');
+    if (d.charId && cid && String(d.charId) !== cid) return;
+    var cmd = String(d.cmd || '');
+    var name = String(d.name || '').trim();
+    var step = function (delta) {
+      if (!songs.length) return;
+      var next = currentSongIndex + delta;
+      if (next < 0) next = songs.length - 1;
+      if (next >= songs.length) next = 0;
+      playSong(next);
+    };
+    if (cmd === 'next') { step(1); addListenStatusLine('TA 切了一首歌'); }
+    else if (cmd === 'prev') { step(-1); addListenStatusLine('TA 切回了上一首'); }
+    else if (cmd === 'play') { if (!isPlaying) togglePlay(); }
+    else if (cmd === 'pause') { if (isPlaying) togglePlay(); }
+    else if (cmd === 'toggle') { togglePlay(); }
+    else if (cmd === 'playByName') { if (name) playSongByName(name); }
+    else if (cmd === 'mode') { cyclePlayMode(); }
+    else return;
+    persistListenState();
+  }
+
   function addListenStatusLine(text) {
     var el = document.createElement('div');
     el.className = 'chat-status';
@@ -2980,11 +3022,36 @@
     }
   }
 
+  // 把「正在一起听」的状态镜像到 localStorage，供私聊里的角色读取当前歌曲，
+  // 并通过外壳把 [切歌] / [播放:歌名] 等指令转回音乐 App 执行。
+  function listenStateKey() { return 'nano_music_listen_state'; }
+  function persistListenState() {
+    try {
+      if (!duoActive || !partnerInfo) {
+        localStorage.removeItem(listenStateKey());
+        return;
+      }
+      var cid = String(partnerInfo.id || partnerInfo.name || '');
+      if (!cid) return;
+      var song = currentSongInfo();
+      localStorage.setItem(listenStateKey(), JSON.stringify({
+        active: true,
+        charId: cid,
+        charName: partnerInfo.name || '',
+        song: song.name || '',
+        artist: song.artist || '',
+        playing: !!isPlaying,
+        updatedAt: Date.now()
+      }));
+    } catch (e) {}
+  }
+
   function listenClockKey() {
     var cid = partnerInfo && (partnerInfo.id || partnerInfo.name) ? String(partnerInfo.id || partnerInfo.name) : '';
     return 'nano_music_listen_start_' + cid;
   }
   function updateListenDuration() {
+    try { persistListenState(); } catch (e) {}
     if (!listenDuration) return;
     if (!listenStartedAt) { listenDuration.textContent = '一起听了 0 分钟'; return; }
     var mins = Math.floor((Date.now() - listenStartedAt) / 60000);
@@ -3045,8 +3112,11 @@
     var hh = ('0' + now.getHours()).slice(-2), mm = ('0' + now.getMinutes()).slice(-2);
     listenChatBody.innerHTML = '<div class="chat-status">今天 ' + hh + ':' + mm + '</div>';
     updateNowPlayingUI();
-    // 跳到聊天页（只有对方同意后才会走到这里）
-    setListenTab('chat');
+    // 只有对方同意后才会走到这里：确保停在音乐 App 的「一起听」主 tab，
+    // 内层默认展示正在听的歌（想聊天可再切到内层的聊天 tab）。
+    setListenTab('music');
+    try { switchMainTab('listen'); } catch (e) {}
+    persistListenState();
     addListenStatusLine('和 ' + (char.name || '对方') + ' 一起听开始～');
   }
 
@@ -3350,6 +3420,7 @@
     if (d.type === 'musicBallToggle') { try { togglePlay(); } catch (err) {} return; }
     if (d.type === 'startDuo') { startDuoFromOutside(d.charId, d.charName); return; }
     if (d.type === 'endDuo') { try { endDuoMode(); } catch (err) {} return; }
+    if (d.type === 'nanoMusicControl') { try { externalListenAction(d); } catch (err) {} return; }
     if (d.type === 'musicBallCmd') {
       try {
         if (d.cmd === 'play') togglePlay();
@@ -3462,6 +3533,7 @@
     var wasActive = duoActive;
     duoActive = false;
     stopListenClock();
+    try { localStorage.removeItem(listenStateKey()); } catch (e) {}
     // 结束一起听：把这段对话收尾进 char 的长期记忆
     if (wasActive && prevPartner) {
       try {
@@ -4066,6 +4138,21 @@
     updateNowPlayingUI();
     updatePlayBtn();
     updateMiniPlayerVisibility();
+
+    // 从聊天接受一起听邀请时，外壳会把启动请求暂存在 sessionStorage。
+    // 如果音乐页是刚创建的，startDuo 消息可能比监听器更早到达，这里自取兜底。
+    try {
+      var pendingStart = sessionStorage.getItem('nano_pending_music_start');
+      if (pendingStart) {
+        sessionStorage.removeItem('nano_pending_music_start');
+        var pd = JSON.parse(pendingStart);
+        if (pd && pd.charId && Date.now() - (Number(pd.ts) || 0) < 60000) {
+          setTimeout(function () {
+            try { startDuoFromOutside(pd.charId, pd.charName, pd.song); } catch (e) {}
+          }, 80);
+        }
+      }
+    } catch (e) {}
   }
 
   init();

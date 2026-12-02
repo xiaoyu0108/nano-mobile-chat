@@ -80,7 +80,7 @@ async function saveMessages(msgs) {
       keep.forEach(m => store.put(m));
       msgs.forEach(m => store.put(m));
     };
-    tx.oncomplete = function () { saveOfflineRecentMirror(msgs); resolve(); };
+    tx.oncomplete = function () { saveOfflineRecentMirror(msgs); saveOfflineLastPosition(); resolve(); };
     tx.onerror = e => reject(e.target.error);
   });
 }
@@ -102,6 +102,20 @@ function saveOfflineRecentMirror(msgs) {
     const key = 'nano_recent_offline_' + cid;
     if (recent.length) localStorage.setItem(key, JSON.stringify({ at: Date.now(), items: recent }));
     else localStorage.removeItem(key);
+  } catch (e) {}
+}
+
+// 记录当前会话最后聊到的场景，备份 / 导入时据此恢复到最新位置。
+// 只写 story 系和 theater 系都会写的同一个 SCENE_KEY，不额外改变现有读取逻辑。
+function saveOfflineLastPosition() {
+  try {
+    const cid = offlineChatId || '';
+    if (!cid) return;
+    localStorage.setItem('offline_scene_' + cid, offlineScene || 'story');
+    localStorage.setItem('nano_offline_last_position_' + cid, JSON.stringify({
+      scene: offlineScene || 'story',
+      ts: Date.now()
+    }));
   } catch (e) {}
 }
 
@@ -442,6 +456,11 @@ try {
     let _sid = _s.slice(8);
     if (!loadTheaters().some(function (t) { return t.id === _sid; })) _sid = newTheater();
     offlineScene = 'theater:' + _sid;
+  } else if (_s && _s.indexOf('story:') === 0) {
+    // 线下多存档：故事存档（story:<sid>）以前没有在这里恢复，
+    // 重新进入线下会退回空的主线并再次弹开场白。这里按存档列表恢复。
+    const _sid = _s.slice(6);
+    offlineScene = loadStories().some(function (x) { return x.id === _sid; }) ? _s : 'story';
   } else {
     offlineScene = 'story';
   }
@@ -1813,7 +1832,7 @@ function offlineVoiceHTML(raw, role) {
   let body = String(raw == null ? '' : raw).trim();
   let duration = '';
   let text = body;
-  const dm = body.match(/^(\d+(?:\.\d+)?)\s*[|｜]\s*([\s\S]*)$/);
+  const dm = body.match(/^(\d+(?:\.\d+)?)\s*(?:秒|s|″|")?\s*[|｜]\s*([\s\S]*)$/i);
   if (dm) { duration = dm[1]; text = dm[2]; }
   let translation = '';
   const parts = text.split(/\|\|/);
@@ -1871,6 +1890,40 @@ function offlineNarrationHTML(rawLine) {
   return '<span class="narration-block">' + processed + '</span>';
 }
 
+// 兼容旧导入卡 / 中文模型把语音、通话写成自然语言（而不是 [voice:秒数|内容]）。
+// 线上聊天早已支持这种写法，线下之前只认标签，所以看起来“模拟的语音/通话没有渲染”。
+function offlineNormalizeSpecialTags(input) {
+  let s = String(input == null ? '' : input);
+  if (!s) return '';
+  // 中文全角括号 / 冒号 → 统一标签
+  s = s.replace(/[【［]\s*(voice|语音|语音消息|call|通话|电话|视频)\s*[:：]\s*([^】］]*?)\s*[】］]/gi,
+    function (m, k, v) { return '[' + k + ':' + v + ']'; });
+  s = s.replace(/\[(voice|语音|语音消息|call|通话|电话|视频)\s*：\s*/gi, '[$1:');
+  // “发来一条语音（8秒），内容是：……” / “语音（8秒）：……” → 真正的语音标签
+  const voiceTag = function (dur, content) {
+    const d = Math.max(1, Math.min(120, parseInt(dur, 10) || 6));
+    const c = String(content || '')
+      .replace(/^[“"'「『（(]+/, '')
+      .replace(/[”"'」』）)]+$/, '')
+      .trim();
+    return c ? '[voice:' + d + '|' + c + ']' : '';
+  };
+  s = s.replace(/(?:^|\n)\s*(?:对方|TA|ta|他|她|角色)?\s*(?:发来|发了|发送|发)\s*(?:了)?\s*一?条?\s*语音(?:消息)?\s*[（(]\s*(?:时长\s*)?(\d{1,3})\s*秒\s*[)）]\s*[，,。:：]?\s*(?:内容(?:是)?|说的是|说)\s*[：:]?\s*([^\n]+)/gi,
+    function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
+  s = s.replace(/(?:^|\n)\s*(?:对方|TA|ta|他|她|角色)?\s*(?:发来|发了|发送|发)\s*(?:了)?\s*一?条?\s*语音(?:消息)?\s*[，,]\s*(?:时长\s*)?(\d{1,3})\s*秒\s*[，,]\s*(?:内容(?:是)?|说的是|说)\s*[：:]?\s*([^\n]+)/gi,
+    function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
+  s = s.replace(/(?:^|\n)\s*(?:对方|TA|ta|他|她|角色)?\s*(?:发来|发了|发送|发)\s*(?:了)?\s*一?条?\s*(?:时长\s*)?(\d{1,3})\s*秒(?:的)?\s*语音(?:消息)?\s*[，,。:：]\s*([^\n]+)/gi,
+    function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
+  s = s.replace(/(?:^|\n)\s*语音\s*[（(]\s*(\d{1,3})\s*秒\s*[)）]\s*[：:]\s*([^\n]+)/gi,
+    function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
+  s = s.replace(/(?:^|\n)\s*(?:【|\[)?\s*(?:语音|语音消息)(?:】|\])?\s*[：:，,]?\s*(?:时长\s*)?(\d{1,3})\s*(?:秒|s|″|")\s*[，,。:：]?\s*(?:内容(?:是)?|说的是|说)?\s*[：:]\s*([^\n]+)/gi,
+    function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
+  // 标签内容里偶发换行：合并成一行，否则逐行解析会漏渲染并露出原始 [voice:…]。
+  s = s.replace(/\[(voice|语音|语音消息|call|通话|电话|视频)\s*:\s*([\s\S]*?)\]/gi,
+    function (m, k, v) { return '[' + k + ':' + String(v).replace(/\s*\n+\s*/g, ' ') + ']'; });
+  return s.replace(/\n{3,}/g, '\n\n');
+}
+
 function parseContent(text, role) {
   if (!text) return '';
   const lines = text.split('\n');
@@ -1888,15 +1941,26 @@ function parseContent(text, role) {
     pendingBlank = false;
     hasBlock = true;
 
+    // 模型有时只写 [通话中] / 【通话结束】，没有冒号，也按通话分割线渲染。
+    if (/^[[【]\s*(?:通话中|视频通话中|语音通话中|通话开始|来电)\s*[\]】]$/.test(trimmed)) {
+      result += offlineCallHTML(/视频/.test(trimmed) ? '视频' : '通话中', role);
+      continue;
+    }
+    if (/^[[【]\s*(?:通话结束|结束通话|通话已结束|已挂断|挂断)\s*[\]】]$/.test(trimmed)) {
+      result += offlineCallHTML('结束', role);
+      continue;
+    }
     // 线下语音 / 通话标记：独占一行或和正文混排都支持
-    const specialRe = /[[【]\s*(voice|call)\s*[:：]\s*([\s\S]*?)[\]】]/gi;
+    const specialRe = /[[【]\s*(voice|call|语音通话|视频通话|语音|通话|电话|视频)\s*[:：]\s*([\s\S]*?)[\]】]/gi;
     if (specialRe.test(rawLine)) {
       specialRe.lastIndex = 0;
       let last = 0, m, buf = '';
       while ((m = specialRe.exec(rawLine))) {
         const before = rawLine.slice(last, m.index);
         if (before.trim()) buf += offlineNarrationHTML(before);
-        buf += String(m[1]).toLowerCase() === 'call'
+        const kind = String(m[1] || '').toLowerCase();
+        const isCall = kind === 'call' || /通话|电话|视频/.test(kind);
+        buf += isCall
           ? offlineCallHTML(m[2], role)
           : offlineVoiceHTML(m[2], role);
         last = m.index + m[0].length;
@@ -2013,7 +2077,7 @@ function renderOfflineContent(text, role) {
   s = s.replace(/```[a-zA-Z0-9_-]*[ \t]*\n?([\s\S]*?)```/g, '$1')
        .replace(/~~~[a-zA-Z0-9_-]*[ \t]*\n?([\s\S]*?)~~~/g, '$1');
   s = maybeDecodeMarkup(stripStrayMacros(s));
-  return parseContent(stripCardMarkup(s), role);
+  return parseContent(offlineNormalizeSpecialTags(stripCardMarkup(s)), role);
 }
 // 开场白在列表里的预览：始终去掉代码，只给人看文字
 function openingPreview(text) {
@@ -4596,6 +4660,9 @@ function buildTavernSystemPrompt(wb, charSetting) {
   if (wbText) parts.push('[World info]\n' + wbText);
   if (persona) parts.push('[User persona: ' + user + ']\n' + persona);
   if (post) parts.push(post);
+  // 即使是酒馆兼容线（旧导入的角色卡默认会走这条线），也保留 Nano 的线下
+  // 语音 / 通话模拟格式，否则旧卡永远只会输出纯文字，看起来像“语音/通话没渲染”。
+  parts.push('[线下互动格式]\n当你想发语音时，单独一行写 [voice:秒数|要读的文字]（例如 [voice:6|我到了，你下来吧]）；当你想模拟通话时，单独一行写 [call:通话中]，通话内容照常写，结束时单独一行写 [call:结束]。普通对白不要加这些标记，也不要每句话都发语音。这些标记会被系统渲染成语音气泡 / 通话分割线，不要解释它们。');
   const macros = {
     char: name, user: user, description: description, personality: personality,
     scenario: scenario, persona: persona, mesexamples: mesExample, mes_example: mesExample
@@ -6644,6 +6711,29 @@ async function init() {
   refreshActiveCharRegex();
 
   let stored = await getMessages();
+  // 导入单角色备份后：回到备份里最后一条线下消息所在的存档（剧情 / 番外 / 多存档）。
+  // 用一次性标记触发，避免用户平时主动切换存档时被强制跳回。
+  if (offlineChatId) {
+    try {
+      const restoreKey = 'nano_offline_restore_latest_' + offlineChatId;
+      if (localStorage.getItem(restoreKey)) {
+        localStorage.removeItem(restoreKey);
+        const all = await getAllMessagesRaw();
+        let latest = null;
+        all.forEach(m => {
+          if ((m && m.chatId || '') !== offlineChatId) return;
+          const ts = offlineMsgTs(m);
+          if (!latest || ts >= latest.ts) latest = { scene: String(m.scene || 'story'), ts: ts };
+        });
+        if (latest && latest.scene !== offlineScene) {
+          offlineScene = latest.scene;
+          try { localStorage.setItem(SCENE_KEY, offlineScene); } catch (e) {}
+          updateSceneTabs();
+          stored = await getMessages();
+        }
+      }
+    } catch (e) {}
+  }
   if ((!stored || !stored.length) && offlineScene === 'story') {
     try {
       const legacy = JSON.parse(localStorage.getItem('offline-chat-v2') || '[]');

@@ -599,7 +599,17 @@ const APP_ICONS = {
               }
               return;
             }
-            if (!j.configured || !j.enabled) { status.textContent = '已开启 · 主动消息尚未同步（打开一次私聊后生效）'; return; }
+            if (!j.configured) { status.textContent = '已开启 · 主动消息尚未同步（打开一次私聊后生效）'; return; }
+            if (!j.enabled) {
+              if (!anyAutoPushFlagOn()) {
+                status.textContent = '已开启 · 还没有为任何角色打开「主动消息 / 朋友圈」';
+              } else if (!j.chars) {
+                status.textContent = '已开启 · 没有可参与后台推送的在线角色（线下角色不参与主动消息）';
+              } else {
+                status.textContent = '已开启 · 主动消息尚未同步（打开一次私聊后生效）';
+              }
+              return;
+            }
             var when = '';
             if (j.nextMsgAt) {
               var d = new Date(j.nextMsgAt);
@@ -969,6 +979,23 @@ const APP_ICONS = {
     renderValues();
     notifyHome(true);
     toast('已还原默认桌面');
+  }
+
+  // 设置页本地判断：有没有任何一个角色真的开了「主动消息 / 主动朋友圈」。
+  // Worker 只回传同步过去的角色数量，无法区分“角色在但开关全关”，这里直接读开关。
+  function anyAutoPushFlagOn() {
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i) || '';
+        if (/^chat_setting_autoMsg_/.test(k) && !/^chat_setting_autoMsgInterval_/.test(k)) {
+          if (localStorage.getItem(k) === 'true' || localStorage.getItem(k) === '1') return true;
+        }
+        if (/^chat_setting_autoMoment_/.test(k) && !/^chat_setting_autoMomentInterval_/.test(k)) {
+          if (localStorage.getItem(k) === 'true' || localStorage.getItem(k) === '1') return true;
+        }
+      }
+    } catch (e) {}
+    return false;
   }
 
   function pushEndpoint() {

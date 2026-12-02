@@ -1012,7 +1012,7 @@
                 return;
             }
         } catch (e) {}
-        location.href = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(nm);
+        location.href = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(nm);
     }
     function openMemberProfile(who){
         if (!who) return;
@@ -2399,7 +2399,7 @@
             } catch (e) {}
         }
         try {
-            location.href = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
         } catch (e) {}
     }
 
@@ -2491,7 +2491,7 @@
                 return;
             }
             try {
-                location.href = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
+                location.href = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
             } catch (e) {}
         }).catch(function(){});
     }
@@ -3930,7 +3930,7 @@
 
     // ========== 线下 / 记忆 ==========
     function openOffline(){
-        var url = 'offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(group.name || '群聊') + '&v=20261126e';
+        var url = 'offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(group.name || '群聊') + '&v=20261202c';
         if (window.parent !== window) window.parent.postMessage({ type:'openFullscreen', url:url, title:'线下' }, '*');
         else location.href = url;
     }

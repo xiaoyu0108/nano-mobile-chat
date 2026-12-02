@@ -1,6 +1,7 @@
 package online.nano315.nano;
 
 import android.app.Notification;
+import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
@@ -33,6 +34,17 @@ public class KeepAliveService extends Service {
             ctx.startService(i);
         } catch (Exception ignored) {
         }
+        // 兜底：即使 ACTION_STOP 因为后台限制没能送达，也直接停掉服务，
+        // 避免用户关闭保活 / 退出 App 后前台通知还一直挂在通知栏。
+        try {
+            ctx.stopService(new Intent(ctx, KeepAliveService.class));
+        } catch (Exception ignored) {
+        }
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(NOTIFICATION_ID);
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -46,6 +58,11 @@ public class KeepAliveService extends Service {
         if (ACTION_STOP.equals(action)) {
             releaseLock();
             stopForegroundCompat();
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(NOTIFICATION_ID);
+            } catch (Exception ignored) {
+            }
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -134,6 +151,12 @@ public class KeepAliveService extends Service {
     @Override
     public void onDestroy() {
         releaseLock();
+        try {
+            stopForegroundCompat();
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(NOTIFICATION_ID);
+        } catch (Exception ignored) {
+        }
         super.onDestroy();
     }
 }

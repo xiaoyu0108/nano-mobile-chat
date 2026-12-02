@@ -2596,8 +2596,8 @@ setTimeout(function () {
             try {
                 // chat.html / chat_inner.html 这次有结构性改动：强制带上版本，
                 // 避免旧 Service Worker 缓存继续返回旧聊天页。
-                if (/^(?:html\/)?(?:chat(?:\.html|_inner\.html)|groups\.html|settings(?:-desktop)?\.html)(?:\?|$)/.test(u) && !/[?&]v=/.test(u)) {
-                    u += (u.indexOf('?') > -1 ? '&' : '?') + 'v=20261126f';
+                if (/^(?:html\/)?(?:chat(?:\.html|_inner\.html)|groups\.html|settings(?:-[a-z-]+)?\.html|offline\.html|music\.html|backup\.html)(?:\?|$)/.test(u) && !/[?&]v=/.test(u)) {
+                    u += (u.indexOf('?') > -1 ? '&' : '?') + 'v=20261202c';
                 }
                 return pageUrl(u);
             } catch (e) { return u; }
@@ -2908,7 +2908,7 @@ setTimeout(function () {
                     if (!chatInfo) { try { chatInfo = JSON.parse(sessionStorage.getItem('last_chat_info') || 'null'); } catch(e){} }
                     const chatId = chatInfo && chatInfo.chatId ? chatInfo.chatId : 'default';
                     const chatName = chatInfo && chatInfo.chatName ? chatInfo.chatName : '聊天';
-                    let url = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
+                    let url = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
                     url += '&jump=' + encodeURIComponent(pendingJumpMsgId);
                     url = withBuild(url);
                     pendingJumpMsgId = null;
@@ -3604,7 +3604,7 @@ setTimeout(function () {
         }
         function __tkSay(chatId, name, text) {
             try {
-                var url = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '');
+                var url = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '');
                 openFullscreen(url, '', false, 'main');
                 setTimeout(function () {
                     try { postToChatFrame(String(chatId), { type: 'NANO_CHAR_SAY', chatId: String(chatId), text: String(text || '') }); } catch (e) {}
@@ -3809,7 +3809,7 @@ setTimeout(function () {
             if (target === 'books') { openFullscreen('books.html?v=20261126e', 'Books', false, 'discover'); return; }
             if (target === 'imessage') { openFullscreen('imessage.html', 'iMessage', false, 'more'); return; }
             if (target === 'meet') { openFullscreen('meet.html', 'Meet', false, 'more'); return; }
-            if (target === 'offline') { openFullscreen('offline.html?v=20261126e', '线下', false, 'more'); return; }
+            if (target === 'offline') { openFullscreen('offline.html?v=20261202c', '线下', false, 'more'); return; }
             if (target === 'wallet' || target === 'money') { openFullscreen('wallet.html', '钱包', false, 'more'); return; }
             // 查手机：支持 phone 以及 phone:<角色id>，进入后自动打开该角色的手机
             if (target === 'phone' || target.indexOf('phone:') === 0) {
@@ -3841,7 +3841,7 @@ setTimeout(function () {
                         chatAvatar: same ? (info.chatAvatar || '') : ''
                     }));
                 } catch (e) {}
-                openFullscreen('chat_inner.html?v=20261126f&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '聊天'), '', false, 'main');
+                openFullscreen('chat_inner.html?v=20261202c&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '聊天'), '', false, 'main');
             }
             if (target.indexOf('group:') === 0) {
                 const gid = target.slice(6);
@@ -3851,7 +3851,7 @@ setTimeout(function () {
             if (target.indexOf('offline:') === 0) {
                 const oid = target.slice(8);
                 // 进入线下：offline.html 加载后会标记状态并通知线上聊天补「已进入线下」。
-                openFullscreen('offline.html?chat=' + encodeURIComponent(oid) + '&v=20261126e', '线下聊天', false, 'main');
+                openFullscreen('offline.html?chat=' + encodeURIComponent(oid) + '&v=20261202c', '线下聊天', false, 'main');
                 return;
             }
             // 页面路径 / 链接兜底：刷新通知等直接打开对应页面
@@ -3881,7 +3881,7 @@ setTimeout(function () {
             } catch (e) {}
             try {
                 if (window.__nanoShell && __nanoShell.open) {
-                    window.__nanoShell.open('chat_inner.html?v=20261126f&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent('聊天'), '', 'main');
+                    window.__nanoShell.open('chat_inner.html?v=20261202c&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent('聊天'), '', 'main');
                     setTimeout(function () { try { window.__nanoShell.postToChat({ type: 'NANO_USER_SAY', chatId: String(chatId), text: text }); } catch (e) {} }, 1100);
                 }
             } catch (e) {}
@@ -4310,7 +4310,7 @@ setTimeout(function () {
             } catch(e) {}
             const chatId = chatInfo && chatInfo.chatId ? chatInfo.chatId : 'default';
             const chatName = chatInfo && chatInfo.chatName ? chatInfo.chatName : '聊天';
-            const url = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(chatId) +
+            const url = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(chatId) +
                         '&name=' + encodeURIComponent(chatName);
             isChatInnerActive = true;
             currentOverlaySource = 'main';
@@ -4335,6 +4335,35 @@ setTimeout(function () {
             }
             openFullscreen(u, name || '', true, 'home');
         }
+        // 打开音乐 App 并进入一起听。音乐 iframe 可能刚创建、脚本还没挂好监听，
+        // 只 post 一次容易丢；把请求暂存到 sessionStorage，音乐页初始化时自取，
+        // 同时多补发两次 postMessage，确保一定进入「一起听」而不是单人播放页。
+        function startMusicDuo(d) {
+            d = d || {};
+            const pending = {
+                charId: d.charId || d.chatId || '',
+                charName: d.charName || d.name || '',
+                song: d.song || '',
+                ts: Date.now()
+            };
+            try { sessionStorage.setItem('nano_pending_music_start', JSON.stringify(pending)); } catch (e) {}
+            openFullscreen('music.html', '', false, 'more');
+            const send = function () {
+                try {
+                    if (musicFrame && frameBase(musicFrame) === 'music.html' && musicFrame.contentWindow) {
+                        musicFrame.contentWindow.postMessage({
+                            type: 'startDuo',
+                            charId: pending.charId,
+                            charName: pending.charName,
+                            song: pending.song
+                        }, '*');
+                    }
+                } catch (e) {}
+            };
+            setTimeout(send, 450);
+            setTimeout(send, 1500);
+        }
+
         window.addEventListener('message', function(event) {
             const data = event.data;
             if (!data) return;
@@ -4582,18 +4611,7 @@ setTimeout(function () {
                             musicFrame.contentWindow.postMessage({ type: 'endDuo' }, '*');
                         }
                     } else if (data.action === 'start') {
-                        openFullscreen('music.html', '', false, 'more');
-                        setTimeout(function () {
-                            try {
-                                if (musicFrame && musicFrame.contentWindow) {
-                                    musicFrame.contentWindow.postMessage({
-                                        type: 'startDuo',
-                                        charId: data.chatId || '',
-                                        charName: data.name || ''
-                                    }, '*');
-                                }
-                            } catch (e) {}
-                        }, 450);
+                        startMusicDuo(data);
                     }
                 } catch (e) {}
                 return;
@@ -4613,7 +4631,7 @@ setTimeout(function () {
                             ts: Date.now()
                         }));
                     } catch (e) {}
-                    const url = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname);
+                    const url = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname);
                     openFullscreen(url, cname, false, 'main');
                     setTimeout(function () {
                         try {
@@ -4636,21 +4654,7 @@ setTimeout(function () {
             }
 
             if (data.type === 'listenAccepted') {
-                try {
-                    openFullscreen('music.html', '', false, 'more');
-                    setTimeout(function () {
-                        try {
-                            if (musicFrame && musicFrame.contentWindow) {
-                                musicFrame.contentWindow.postMessage({
-                                    type: 'startDuo',
-                                    charId: data.chatId || '',
-                                    charName: data.charName || '',
-                                    song: data.song || ''
-                                }, '*');
-                            }
-                        } catch (e) {}
-                    }, 450);
-                } catch (e) {}
+                try { startMusicDuo(data); } catch (e) {}
                 return;
             }
 
@@ -4659,6 +4663,16 @@ setTimeout(function () {
                 if (nf && frameBase(nf) === 'chat_inner.html') {
                     try { nf.contentWindow.postMessage(data, '*'); } catch (e) {}
                 }
+                return;
+            }
+
+            // 私聊里角色操控一起听：转发给常驻的音乐 iframe（切歌 / 暂停 / 指定播放）。
+            if (data.type === 'nanoMusicControl') {
+                try {
+                    if (musicFrame && frameBase(musicFrame) === 'music.html' && musicFrame.contentWindow) {
+                        musicFrame.contentWindow.postMessage(data, '*');
+                    }
+                } catch (e) {}
                 return;
             }
 
@@ -4927,7 +4941,7 @@ setTimeout(function () {
                     let chatInfo = null;
                     try { chatInfo = JSON.parse(sessionStorage.getItem('last_chat_info') || 'null'); } catch (e) {}
                     const name = (chatInfo && chatInfo.chatId === chatId && chatInfo.chatName) || data.name || '聊天';
-                    const url = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(chatId || 'default') + '&name=' + encodeURIComponent(name);
+                    const url = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(chatId || 'default') + '&name=' + encodeURIComponent(name);
                     // 新聊天帧由 chat_inner 启动时消费 nano_pending_offline_return_<chatId>，
                     // 不再用 readyState 猜时机（会投递到 about:blank 丢掉）。
                     openFullscreen(url, '', false, 'main');
@@ -5095,10 +5109,10 @@ setTimeout(function () {
                 if (chatMode === 'offline') {
                     isChatInnerActive = false;
                     currentOverlaySource = 'main';
-                    openFullscreen('offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName) + '&v=20261126e', '线下聊天', false, 'main');
+                    openFullscreen('offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName) + '&v=20261202c', '线下聊天', false, 'main');
                     return;
                 }
-                const url = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
+                const url = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
                 isChatInnerActive = true;
                 currentOverlaySource = 'main';
                 openFullscreen(url, '', false, 'main');
@@ -5126,7 +5140,7 @@ setTimeout(function () {
                 if (groupMode === 'offline') {
                     isChatInnerActive = false;
                     currentOverlaySource = 'main';
-                    openFullscreen('offline.html?chat=' + encodeURIComponent(groupId) + '&name=' + encodeURIComponent(data.groupName || '群聊') + '&v=20261126e', '线下聊天', false, 'main');
+                    openFullscreen('offline.html?chat=' + encodeURIComponent(groupId) + '&name=' + encodeURIComponent(data.groupName || '群聊') + '&v=20261202c', '线下聊天', false, 'main');
                     return;
                 }
                 lastGroupUrl = 'groups.html?group=' + encodeURIComponent(groupId);
@@ -5235,7 +5249,7 @@ setTimeout(function () {
                 const name = data.name || '对方';
                 const isVideo = !!data.video;
                 console.log('[Index] 群聊转私聊来电:', chatId, name);
-                openFullscreen('chat_inner.html?v=20261126f&chat=' + encodeURIComponent(chatId) +
+                openFullscreen('chat_inner.html?v=20261202c&chat=' + encodeURIComponent(chatId) +
                                '&name=' + encodeURIComponent(name), '', false, 'main');
                 const callPage = isVideo ? 'video-call.html' : 'voice-call.html';
                 const callUrl = callPage + '?chat=' + encodeURIComponent(chatId) +
@@ -5288,7 +5302,7 @@ setTimeout(function () {
                 if (_callFrame && frameBase(_callFrame) === 'chat_inner.html') {
                     activateChatFrame(_callFrame);
                 } else {
-                    openChatFrame(withBuild('chat_inner.html?v=20261126f&chat=' + encodeURIComponent(_callCid) + '&name=' + encodeURIComponent(_callName)));
+                    openChatFrame(withBuild('chat_inner.html?v=20261202c&chat=' + encodeURIComponent(_callCid) + '&name=' + encodeURIComponent(_callName)));
                 }
                 showChatInnerFrame();
                 overlay.classList.add('no-header');
@@ -5658,7 +5672,7 @@ setTimeout(function () {
 // 避免和首页 iframe 抢带宽，也避免启动时长时间占用主线程。
 (function () {
     var files = [
-        'js/keep-alive.js?v=20261201a',
+        'js/keep-alive.js?v=20261202c',
         'js/char-takeover.js?v=20261126e',
         'js/screen-share.js?v=20261201a',
         'js/float-chat.js?v=20261118a',

@@ -1727,6 +1727,22 @@
         }
         prompt += '你也可以主动邀请对方一起听歌：只在氛围自然、你真的想和对方分享音乐时才用，单独一行输出 [邀请一起听] 并配一句自然的话，频率要低，不要反复邀请。\n';
         prompt += '如果你们正在一起听，而你想结束（要去忙、想睡觉、音乐不合适、心情变了），可以单独一行输出 [结束一起听] 并自然说一句；不要不打招呼就消失。\n';
+        // 当前确实在跟这个角色一起听：把实时歌曲信息交给角色，并允许它在私聊里直接操控音乐。
+        try {
+            const __musicState = getActiveMusicListenState();
+            if (__musicState) {
+                prompt += '\n【你们正在一起听】\n';
+                if (__musicState.song) {
+                    prompt += '你正在和对方一起听《' + __musicState.song + '》' +
+                        (__musicState.artist ? (' - ' + __musicState.artist) : '') +
+                        '，当前' + (__musicState.playing ? '正在播放' : '已暂停') + '。\n';
+                } else {
+                    prompt += '你们已经进入一起听，但当前还没有选择歌曲。\n';
+                }
+                prompt += '你可以直接读取当前歌曲信息，自然地聊歌词、旋律、心情或歌手。对方在私聊里让你切歌、问你在听什么、讨论这首歌时，直接回应并操作，不要说自己看不到音乐状态。\n';
+                prompt += '想操控播放时，单独输出标记（不会显示给对方）：[切歌] 换下一首，[上一首] 回到上一首，[播放:歌名] 播放指定歌曲，[暂停音乐] 暂停，[继续音乐] 继续播放。频率自然，不要每轮都切。\n';
+            }
+        } catch (e) {}
         if (!isNanoChat) {
             prompt += '\n【线下 · 见面 · 必须按具体情境判断】\n';
             prompt += '你们可以从线上走到线下。出现下面任何一种情况时，不要只把「见面」写在台词里：必须在回复里单独一行输出 [邀请线下:一句自然的理由或想做的事]，系统会生成邀请卡片，由对方决定同意或拒绝。\n';
@@ -7155,6 +7171,66 @@
         msg.cardData.status = status;
         try { renderMessages(); saveMessages(); } catch (e) {}
     }
+
+    // 音乐 App 一起听时会把当前状态镜像到 localStorage。
+    // 私聊里据此让角色读到当前歌曲，并能通过外壳操控音乐（切歌 / 暂停 / 指定播放）。
+    function getActiveMusicListenState() {
+        try {
+            const raw = localStorage.getItem('nano_music_listen_state');
+            if (!raw) return null;
+            const s = JSON.parse(raw);
+            if (!s || !s.active) return null;
+            if (String(s.charId || '') !== String(chatId || '')) return null;
+            if (s.updatedAt && Date.now() - Number(s.updatedAt) > 12 * 3600 * 1000) return null;
+            return s;
+        } catch (e) { return null; }
+    }
+    function sendMusicControl(cmd, name) {
+        if (!cmd) return;
+        if (window.parent === window) return;
+        try {
+            window.parent.postMessage({
+                type: 'nanoMusicControl',
+                chatId: chatId,
+                charId: chatId,
+                cmd: cmd,
+                name: name || ''
+            }, '*');
+        } catch (e) {}
+    }
+    // 解析角色在私聊里下达的音乐控制标记（与音乐页一起听聊天里的标记保持一致）。
+    function settleMusicControlFromReplyText(rawText) {
+        let body = String(rawText || '');
+        if (!getActiveMusicListenState()) return { body: body, acted: 0 };
+        let acted = 0;
+        const doCmd = function (cmd, name) {
+            acted++;
+            try { sendMusicControl(cmd, name); } catch (e) {}
+        };
+        if (/\[(?:切歌|下一首|nextsong)\]/i.test(body)) {
+            body = body.replace(/\[(?:切歌|下一首|nextsong)\]/gi, ' ').trim();
+            doCmd('next');
+        }
+        if (/\[(?:上一首|prevsong)\]/i.test(body)) {
+            body = body.replace(/\[(?:上一首|prevsong)\]/gi, ' ').trim();
+            doCmd('prev');
+        }
+        let m = body.match(/\[(?:播放|听|放)\s*[:：]\s*([^\]]+)\]/);
+        if (m) {
+            const name = String(m[1] || '').trim();
+            body = body.replace(m[0], ' ').trim();
+            if (name) doCmd('playByName', name);
+        }
+        if (/\[(?:暂停音乐|暂停播放|暂停)\]/i.test(body)) {
+            body = body.replace(/\[(?:暂停音乐|暂停播放|暂停)\]/gi, ' ').trim();
+            doCmd('pause');
+        }
+        if (/\[(?:继续音乐|继续播放|播放音乐|继续)\]/i.test(body)) {
+            body = body.replace(/\[(?:继续音乐|继续播放|播放音乐|继续)\]/gi, ' ').trim();
+            doCmd('play');
+        }
+        return { body: body.replace(/\n{3,}/g, '\n\n').trim(), acted: acted };
+    }
     // 一起听：居中系统提示（同时写入聊天记录，角色能读到）
     function addSystemNotice(text) {
         const now = new Date();
@@ -7861,7 +7937,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261126e';
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202c';
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -13130,6 +13206,10 @@
         replyBody = listenSettle.body;
         const listenEndSettle = settleListenEndFromReplyText(replyBody);
         replyBody = listenEndSettle.body;
+        // 一起听中：角色可以在私聊里直接切歌 / 暂停 / 指定播放
+        const musicControlSettle = settleMusicControlFromReplyText(replyBody);
+        replyBody = musicControlSettle.body;
+        if (musicControlSettle.acted && !replyBody.trim()) replyBody = '好，听你的。';
 
         // 线下邀请 / 强制线下（[邀请线下:理由] / [强制线下:理由]）
         const offlineSettle = settleOfflineFromReplyText(replyBody);
@@ -14004,7 +14084,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14151,7 +14231,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261202c&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 
@@ -14800,6 +14880,21 @@
     }
 
     let lastAutoPushConfigAt = 0;
+    let lastAutoPushHadWebPush = true;
+    // chat_inner 是后加载的 iframe：外壳的 nano-push.js 有时还没挂好，
+    // 这时直接判断「没有 Web Push」会把服务端配置写成 enabled:false，
+    // 表现就是设置页一直提示「打开一次私聊后生效」。这里等一小会儿再判断。
+    async function waitForNanoPush(timeoutMs) {
+        const deadline = Date.now() + (timeoutMs || 3500);
+        while (true) {
+            try {
+                const np = window.NanoPush || (window.parent && window.parent.NanoPush);
+                if (np && np.status) return np;
+            } catch (e) {}
+            if (Date.now() >= deadline) return null;
+            await new Promise(function (r) { setTimeout(r, 250); });
+        }
+    }
     async function syncAutoPushConfig(opts) {
         if (autoPushSyncing) return;
         if (!allCharacters || !allCharacters.length) {
@@ -14812,8 +14907,10 @@
             return;
         }
         syncAutoPushConfig.__retry = false;
-        // 普通上下文同步最多 10 分钟一次，避免每次聊天/切前后台都写 KV；开关变动(reset)立即同步
-        if (!(opts && opts.reset) && Date.now() - lastAutoPushConfigAt < 10 * 60 * 1000) return;
+        // 普通上下文同步最多 10 分钟一次，避免每次聊天/切前后台都写 KV；开关变动(reset)立即同步。
+        // 上一次没检测到 Web Push 时用更短的窗口，订阅刚开好可以尽快补同步，而不是等 10 分钟。
+        const syncWindow = lastAutoPushHadWebPush ? 10 * 60 * 1000 : 60 * 1000;
+        if (!(opts && opts.reset) && Date.now() - lastAutoPushConfigAt < syncWindow) return;
         autoPushSyncing = true;
         try {
             const globals = readAutoPushGlobals();
@@ -15014,13 +15111,33 @@
             // 只有 Web Push 真的订阅成功时才让 Worker 生成，否则服务端和本机会同时各生成一份，
             // 直接翻倍消耗 API。没有 Web Push 时只保留本机定时器。
             let hasWebPush = false;
+            let pushStatusKnown = false;
             try {
-                var NP0 = window.NanoPush || (window.parent && window.parent.NanoPush);
+                var NP0 = await waitForNanoPush(3500);
                 if (NP0 && NP0.status) {
-                    var ps = await Promise.resolve(NP0.status());
-                    hasWebPush = !!(ps && ps.subscribed);
+                    var ps = await Promise.race([
+                        Promise.resolve(NP0.status()),
+                        new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 4000); })
+                    ]);
+                    if (ps) {
+                        hasWebPush = !!(ps.subscribed);
+                        pushStatusKnown = true;
+                    }
                 }
-            } catch (e) { hasWebPush = false; }
+            } catch (e) { hasWebPush = false; pushStatusKnown = false; }
+            if (!pushStatusKnown) {
+                // 无法确认订阅状态时绝不能把服务端开关写成 false（那会让推送彻底停掉）。
+                // 再补试几次；仍拿不到时保底按「没有 Web Push」走本机定时器。
+                var tries = Number(syncAutoPushConfig.__pushRetryN) || 0;
+                if (tries < 5) {
+                    syncAutoPushConfig.__pushRetryN = tries + 1;
+                    setTimeout(function () { try { syncAutoPushConfig(); } catch (e) {} }, 3000);
+                    return;
+                }
+            } else {
+                syncAutoPushConfig.__pushRetryN = 0;
+            }
+            lastAutoPushHadWebPush = hasWebPush;
             const payload = {
                 token: autoPushToken(),
                 appId: autoAppId(),

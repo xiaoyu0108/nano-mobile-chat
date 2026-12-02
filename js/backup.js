@@ -1983,6 +1983,8 @@ function offlineStorageKeysForChat(chatId) {
         'offline_scene_' + cid,
         'offline_theaters_' + cid,
         'offline_stories_' + cid,
+        'nano_offline_last_position_' + cid,
+        'nano_offline_restore_latest_' + cid,
         'nano_offline_invited_' + cid,
         'nano_chat_mode_' + cid,
         'nano_recent_offline_' + cid,
@@ -2007,6 +2009,30 @@ function offlineStorageKeysForChat(chatId) {
         }
     } catch (e) {}
     return out;
+}
+
+// 线下消息的时间戳：新消息 id 以毫秒时间戳开头（offline.js 的 `Date.now()-随机串`），
+// 旧记录可能只有 ts 字段。统一取一个可比较的数字，用来找「最后聊到哪一份存档」。
+function offlineMsgTsValue(m) {
+    const head = parseInt(String((m && m.id) || '').split('-')[0], 10);
+    if (head > 1000000000000) return head;
+    const ts = Number(m && (m.ts || m.time)) || 0;
+    return ts > 0 ? ts : 0;
+}
+
+// 按 chatId 找出每种会话「最后一条消息」所在的场景（story / theater / story:<sid>）。
+// 单角色备份会用它恢复 offline_scene，导入后打开线下直接落到最新的聊天位置。
+function latestOfflineSceneByChat(rows) {
+    const map = {};
+    (rows || []).forEach((r) => {
+        const v = (r && r.value) || {};
+        const cid = String(v.chatId || '');
+        if (!cid) return;
+        const ts = offlineMsgTsValue(v);
+        const scene = String(v.scene || 'story');
+        if (!map[cid] || ts >= map[cid].ts) map[cid] = { scene: scene, ts: ts };
+    });
+    return map;
 }
 
 function charLocalStorageKeys(charId) {
@@ -2370,7 +2396,23 @@ async function collectCharBackup(charId) {
     // 以前单角色备份没带这一块，所以「只在线下聊过」的角色导入后楼层是空的。
     const offRows = (await idbReadAll('MeetSettingsDB', 'messages')).filter((r) =>
         r && r.value && idMatches(r.value.chatId));
-    if (offRows.length) indexedDBData['MeetSettingsDB'] = { messages: offRows };
+    if (offRows.length) {
+        indexedDBData['MeetSettingsDB'] = { messages: offRows };
+        // 记录每个会话最后一条消息所在的场景，导入后据此恢复 offline_scene，
+        // 打开线下才会直接回到备份时的最新聊天位置，而不是停在别的空存档。
+        const latestByChat = latestOfflineSceneByChat(offRows);
+        Object.keys(latestByChat).forEach((cid) => {
+            const info = latestByChat[cid];
+            try {
+                localStorageData['offline_scene_' + cid] = info.scene;
+                localStorageData['nano_offline_last_position_' + cid] = JSON.stringify({
+                    scene: info.scene,
+                    ts: info.ts,
+                    savedAt: new Date().toISOString()
+                });
+            } catch (e) {}
+        });
+    }
 
     // 群聊的本地缓存镜像（GroupStore 会把 group_* 写进 nano_groups_db.kv）
     let groupRegistry = groupRegistryEntries(groupIds);
@@ -2595,6 +2637,44 @@ async function refreshCharSelect() {
     if (prev) { try { sel.value = prev; } catch (e) {} }
 }
 
+// 导入后恢复「最后聊到哪」：
+// 1) 备份里带了 nano_offline_last_position_* 就用它；
+// 2) 否则直接用备份消息里每个会话最新一条消息的 scene。
+// 同时写入一个一次性标记，让已经打开的线下页/首次打开时也能切到最新存档。
+function applyOfflineLatestPositions(ls, idbData) {
+    const latestByChat = latestOfflineSceneByChat(
+        (idbData && idbData.MeetSettingsDB && idbData.MeetSettingsDB.messages) || []
+    );
+    Object.keys(ls || {}).forEach((k) => {
+        const m = k.match(/^nano_offline_last_position_(.+)$/);
+        if (!m) return;
+        try {
+            const rec = JSON.parse(ls[k] || 'null');
+            if (rec && rec.scene) {
+                const prevTs = (latestByChat[m[1]] && latestByChat[m[1]].ts) || 0;
+                latestByChat[m[1]] = {
+                    scene: String(rec.scene),
+                    ts: Number(rec.ts) || prevTs
+                };
+            }
+        } catch (e) {}
+    });
+    Object.keys(latestByChat).forEach((cid) => {
+        const info = latestByChat[cid];
+        if (!info || !info.scene) return;
+        try { localStorage.setItem('offline_scene_' + cid, info.scene); } catch (e) {}
+        try {
+            localStorage.setItem('nano_offline_last_position_' + cid, JSON.stringify({
+                scene: info.scene,
+                ts: info.ts || 0,
+                savedAt: new Date().toISOString()
+            }));
+            // 线下页启动时消费：即使 offline_scene 被其它页面覆盖，也会回到最新存档。
+            localStorage.setItem('nano_offline_restore_latest_' + cid, String(Date.now()));
+        } catch (e) {}
+    });
+}
+
 async function importCharBackup(data) {
     if (!data || !data.meta || data.meta.type !== CHAR_BACKUP_TYPE) throw new Error('不是「单个角色」备份文件');
     const ls = data.localStorage || {};
@@ -2635,6 +2715,8 @@ async function importCharBackup(data) {
             try { await idbPutRecordsEnsured(dbName, storeName, rows, storeSchemaFor(dbName, storeName)); } catch (e) {}
         }
     }
+    // 恢复每个会话最后聊到的线下存档位置（剧情 / 番外 / 多存档）。
+    applyOfflineLatestPositions(ls, idb);
     await mergeGroupRegistry(data.groupRegistry, data.character && data.character.bindUser);
     await mergeWorldbookFiles(data.worldbookFiles);
     const maskInfo = await mergeMask(data.mask, data.maskAvatar);

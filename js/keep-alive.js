@@ -83,6 +83,36 @@
         try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {}
     }
 
+    // 多个 Nano 页面/标签同时开着时，只能有一个页面真正播放保活音频、持有
+    // 锁屏媒体卡片。否则两个媒体会话互相抢，锁屏通知会一直闪「播放/暂停」，
+    // 关掉其中一个后另一个的「Nano 保活中」还留着。
+    var OWNER_KEY = 'nano_keep_alive_owner';
+    var OWNER_TTL = 12000;
+    var ownerId = 'ka_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    var lastOwnerWriteAt = 0;
+    function keepAliveOwner(claim) {
+        try {
+            var now = Date.now();
+            var rec = null;
+            try { rec = JSON.parse(localStorage.getItem(OWNER_KEY) || 'null'); } catch (e) { rec = null; }
+            var stale = !rec || !rec.id || !rec.at || (now - Number(rec.at) > OWNER_TTL);
+            if (stale || rec.id === ownerId) {
+                if (claim !== false && now - lastOwnerWriteAt > 3000) {
+                    lastOwnerWriteAt = now;
+                    localStorage.setItem(OWNER_KEY, JSON.stringify({ id: ownerId, at: now }));
+                }
+                return true;
+            }
+            return false;
+        } catch (e) { return true; }
+    }
+    function releaseKeepAliveOwner() {
+        try {
+            var rec = JSON.parse(localStorage.getItem(OWNER_KEY) || 'null');
+            if (!rec || rec.id === ownerId) localStorage.removeItem(OWNER_KEY);
+        } catch (e) {}
+    }
+
     // ===== 调度队列（持久化在 localStorage，跨页面共享）=====
     function readTasks() {
         try {
@@ -112,7 +142,7 @@
     function wavUrl() {
         if (audioUrl) return audioUrl;
         try {
-            var rate = 8000, seconds = 10, n = rate * seconds;
+            var rate = 8000, seconds = 60, n = rate * seconds;
             var buf = new ArrayBuffer(44 + n);
             var dv = new DataView(buf);
             function put(off, s) { for (var i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); }
@@ -145,12 +175,15 @@
             (document.body || document.documentElement).appendChild(audioEl);
 
             // 【核心】用音频播放进度驱动心跳：后台 setInterval 会被降权，timeupdate 不会
+            var __ua = navigator.userAgent || '';
+            var __isIOS = /iPad|iPhone|iPod/.test(__ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
             audioEl.addEventListener('timeupdate', function () {
                 if (!enabled() && !npActive) return;
                 tick();
-                // 关键修复：防止 iOS 后台播放结束前无法自动 loop，提前 0.4 秒手动倒回
+                // 只有 iOS 后台 loop 不稳时才手动倒回；Android/桌面让原生 loop 无缝循环，
+                // 避免每次倒回都让锁屏媒体卡片“跳一下/闪一下暂停”。
                 var d = audioEl.duration;
-                if (d && d > 0 && (d - audioEl.currentTime) < 0.4) {
+                if (__isIOS && d && d > 0 && (d - audioEl.currentTime) < 0.4) {
                     try { audioEl.currentTime = 0; } catch (e) {}
                     play();
                 }
@@ -234,6 +267,8 @@
     // 真·自定义灵动岛仍需原生 App（ActivityKit），见 docs/ios-shortcuts.md。
     function applyNowPlaying(o) {
         o = o || {};
+        // 不是唯一的媒体会话持有者时不要接手，否则锁屏/通知栏会出现两份 Nano。
+        if (!keepAliveOwner(true)) return false;
         npActive = true;
         try { ensureAudio(); bindUnlock(); } catch (e) {}
         play();
@@ -246,10 +281,43 @@
         try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
         return true;
     }
+    // 彻底清掉锁屏 / 通知栏里的「Nano 保活中」媒体卡片。
+    // 只把 playbackState 设成 paused 不够：Android 仍会保留这张「划不掉」的媒体通知，
+    // 点开会回到拥有媒体会话的页面。必须清 metadata + 停掉并释放静音音频。
+    function clearMediaSession() {
+        try {
+            if (navigator.mediaSession) {
+                try { navigator.mediaSession.metadata = null; } catch (e) {}
+                try { navigator.mediaSession.playbackState = 'none'; } catch (e) {}
+                ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack'].forEach(function (action) {
+                    try { navigator.mediaSession.setActionHandler(action, null); } catch (e) {}
+                });
+            }
+        } catch (e) {}
+        try {
+            if (audioEl) {
+                audioEl.pause();
+                audioEl.removeAttribute('src');
+                audioEl.load();
+                try { audioEl.remove(); } catch (e) {}
+                audioEl = null;
+            }
+        } catch (e) {}
+        try { if (audioUrl) { URL.revokeObjectURL(audioUrl); audioUrl = ''; } } catch (e) {}
+        mediaSet = false;
+    }
     function applyNowPlayingClear() {
         npActive = false;
-        mediaSet = false;
-        applyMetadata(null);
+        // 保活还开着：把媒体卡片恢复成「Nano 保活中」继续后台运行；
+        // 保活已经关了：连媒体会话一起清掉，避免退出 App 后通知还挂着划不掉。
+        if (enabled()) {
+            if (!keepAliveOwner(true)) return;
+            mediaSet = false;
+            play();
+            setMediaSession();
+            return;
+        }
+        clearMediaSession();
     }
 
     // 灵动岛 / 锁屏的媒体会话必须由顶层 Nano 页面持有。
@@ -287,6 +355,15 @@
     // ===== 心跳 & 到期执行 =====
     function tick() {
         if (!enabled()) return;
+        if (!keepAliveOwner(true)) {
+            // 别的标签页持有媒体会话：本页不播放、不弹通知，只保留一个轻量检查。
+            if (audioEl && !audioEl.paused) { try { audioEl.pause(); } catch (e) {} }
+            return;
+        }
+        if (!isRunning()) {
+            // 原持有者关闭后接管，继续保活并显示媒体卡片。
+            try { play(); setMediaSession(); requestWakeLock(); } catch (e) {}
+        }
         var now = Date.now();
         if (now - lastTick < TICK_MS) return;
         lastTick = now;
@@ -297,6 +374,7 @@
 
     function runDueTasks(now) {
         if (!isTop) return;                  // 只有外壳负责执行队列，避免多个 iframe 重复弹通知
+        if (!keepAliveOwner(true)) return;    // 多个标签页时只由持有媒体会话的那一个执行
         var list = readTasks();
         if (!list.length) return;
         var due = [], pending = [];
@@ -470,15 +548,17 @@
     function enableLocal() {
         setFlag(true);
         bindUnlock();
-        play();
-        setMediaSession();
-        requestWakeLock();
         ensureLoop();
         // APK：前台服务 + WakeLock，避免 WebView 被系统冻结/回收。
         try {
             var na = nativeApp();
             if (na && na.setKeepAlive) na.setKeepAlive(true);
         } catch (e) {}
+        // 已有别的标签页在播放时，本页只保留检查循环，由 tick 在对方退出后接管。
+        if (!keepAliveOwner(true)) return;
+        play();
+        setMediaSession();
+        requestWakeLock();
     }
 
     function start() {
@@ -496,8 +576,11 @@
         npActive = false;
         stopLoop();
         releaseWakeLock();
-        try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
-        try { if (audioEl) audioEl.pause(); } catch (e) {}
+        // 必须彻底清媒体会话，否则「已关闭保活 / 已退出 App」后锁屏和通知栏还会留着
+        // 「Nano 保活中」，而且那张媒体通知通常划不掉。
+        clearMediaSession();
+        try { writeState(false); } catch (e) {}
+        releaseKeepAliveOwner();
         try {
             var na = nativeApp();
             if (na && na.setKeepAlive) na.setKeepAlive(false);
@@ -512,7 +595,7 @@
         if (unlocked) return;
         unlocked = true;
         var handler = function () {
-            if (enabled()) { play(); setMediaSession(); if (isTop) ensureLoop(); }
+            if (enabled() && keepAliveOwner(true)) { play(); setMediaSession(); if (isTop) ensureLoop(); }
             document.removeEventListener('touchend', handler, true);
             document.removeEventListener('click', handler, true);
         };
@@ -553,20 +636,45 @@
     // 切回前台 / 切页面时：恢复播放并补跑已到期任务（这就是「切页面也不丢推送」的关键）
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState !== 'visible' || !enabled() || !isTop) return;
+        ensureLoop();
+        if (!keepAliveOwner(true)) return;
         play();
         setMediaSession();
         requestWakeLock();
-        ensureLoop();
         runDueTasks(Date.now());
     });
     window.addEventListener('pageshow', function () {
         if (!enabled() || !isTop) return;
-        play();
         ensureLoop();
+        if (!keepAliveOwner(true)) return;
+        play();
         runDueTasks(Date.now());
     });
     window.addEventListener('focus', function () {
         if (enabled() && isTop) runDueTasks(Date.now());
+    });
+
+    // 同一站点多个标签页 / APK + 浏览器同时打开时，关闭其中一个的保活，
+    // 其它页面也要立刻停掉自己的静音音频和媒体会话。
+    window.addEventListener('storage', function (e) {
+        if (e.key === KEY && e.newValue !== '1') {
+            npActive = false;
+            stopLoop();
+            releaseWakeLock();
+            try { clearMediaSession(); } catch (err) {}
+            try { writeState(false); } catch (err) {}
+            return;
+        }
+        if (e.key === OWNER_KEY) {
+            try {
+                var rec = JSON.parse(e.newValue || 'null');
+                if (rec && rec.id && rec.id !== ownerId && rec.at && (Date.now() - Number(rec.at) < OWNER_TTL)) {
+                    // 别的页面接管了唯一媒体会话：本页让出，避免锁屏通知来回闪。
+                    if (audioEl && !audioEl.paused) audioEl.pause();
+                    try { clearMediaSession(); } catch (err) {}
+                }
+            } catch (err) {}
+        }
     });
 
     window.NanoKeepAlive = {
