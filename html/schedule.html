@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="../js/nano-runtime.js?v=20261203b"></script>
+<script src="../js/nano-runtime.js?v=20261203e"></script>
   <script src="../js/nano-idb.js"></script>
-  <script src="../js/nano-gallery.js?v=20261102a"></script>
+  <script src="../js/nano-gallery.js?v=20261203e"></script>
 <script>window.__NANO_FONT_ONLY = true;</script>
-<script src="../js/appearance.js?v=20261203b"></script>
+<script src="../js/appearance.js?v=20261203e"></script>
 <script src="../js/schedule-bridge.js?v=20261119b"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
@@ -1602,7 +1602,7 @@ $('#list').addEventListener('click',e=>{
     if(!q)setTimeout(openCharSheet,120);
   }else{renderCharPlaceholder();openCharSheet()}
   setTimeout(()=>{try{autoReportTick()}catch(e){}},5000);
-  setInterval(()=>{try{autoReportTick()}catch(e){}},45000);
+  setInterval(()=>{if(document.visibilityState!=='hidden')try{autoReportTick()}catch(e){}},90000);
 })();
 })();
 </script>

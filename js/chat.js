@@ -665,7 +665,7 @@
         } catch (e) {}
     }
     updateMeetBadge();
-    setInterval(updateMeetBadge, 5000);
+    setInterval(function () { if (document.visibilityState !== 'hidden') updateMeetBadge(); }, 15000);
 
     // ===== 渲染聊天列表（改为异步） =====
     async function renderChatList() {
@@ -1580,8 +1580,8 @@
     renderAll();
 
     setInterval(function() {
-        renderAll();
-    }, 5000);
+        if (document.visibilityState !== 'hidden') renderAll();
+    }, 15000);
 
     window.NanoChatBridge = {
         getCurrentUser: getCurrentUser,

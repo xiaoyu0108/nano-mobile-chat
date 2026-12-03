@@ -1,5 +1,5 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
-/* 隐藏所有滚动条（聊天页内的消息区、输入框、面板等） */
+/* 隐藏扢�有滚动条（聊天页内的消息区��输入框、面板等＄1�7 */
 * { scrollbar-width: none; -ms-overflow-style: none; }
 *::-webkit-scrollbar { width: 0 !important; height: 0 !important; display: none !important; }
 /* 隐藏数字输入框的上下调节按钮 */
@@ -22,8 +22,8 @@ html, body {
     transition: height 0.18s ease;
 }
 /* 背景图专用底层（.chat-bg）：
-   z-index:0 → 气泡(message-scroll z-index:1) → 顶/底栏(30/40)。
-   背景图只画在这一层，不会跨层级遮住气泡；美化可继续给 .topbar/.bottom-bar 加遮罩。 */
+   z-index:0 ↄ1�7 气泡(message-scroll z-index:1) ↄ1�7 顄1�7/底栏(30/40)〄1�7
+   背景图只画在这一层，不会跨层级遮住气泡；美化可继续给 .topbar/.bottom-bar 加遮罩��1�7 */
 .chat-bg {
     position: absolute; inset: 0;
     z-index: 0;
@@ -91,18 +91,18 @@ html, body {
 .link-preview.no-thumb { width: min(268px, 72vw); }
 .link-preview.no-thumb .link-preview-body { padding: 2px 2px; }
 
-/* 键盘弹出：整体收缩到键盘上方，输入栏不被遮住。
-   --nano-kb-chat 由 chat_inner.html 计算：安卓布局视口已经缩小时不再重复减键盘高度。 */
+/* 键盘弹出：整体收缩到键盘上方，输入栏不被遮住〄1�7
+   --nano-kb-chat 甄1�7 chat_inner.html 计算：安卓布屢�视口已经缩小时不再重复减键盘高度〄1�7 */
 html.keyboard-open .chat-container {
-    /* 优先按可视视口高度对齐（键盘/悬浮工具栏上沿）；旧浏览器回退到键盘高度估算。
-       --nano-kb-chat 在 chat_inner.html 里按「布局视口底边 - 可视视口底边」计算，
-       iOS / 安卓布局视口是否随键盘缩放都能得到正确高度，不会在输入框和键盘之间留空。 */
+    /* 优先按可视视口高度对齐（键盘/悬浮工具栏上沿）；旧浏览器回逢�到键盘高度估算��1�7
+       --nano-kb-chat 圄1�7 chat_inner.html 里按「布屢�视口底边 - 可视视口底边」计算，
+       iOS / 安卓布局视口是否随键盘缩放都能得到正确高度，不会在输入框和键盘之间留空��1�7 */
     height: var(--nano-vv-height, calc(100% - var(--nano-kb-chat, var(--nano-kb, 0px))));
     --chat-bottom-extra: 2px;
     transition: none;
 }
 html.keyboard-open body.nano-chat-inner .bottom-bar {
-    /* 键盘已经盖住 Home 指示条：输入栏直接贴着键盘上沿，不留安全区空白 */
+    /* 键盘已经盖住 Home 指示条：输入栏直接贴睢�键盘上沿，不留安全区空白 */
     padding-bottom: 0 !important;
 }
 html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
@@ -110,7 +110,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 }
 .topbar {
     position: relative; z-index: 30; width: 100%; flex-shrink: 0;
-    /* 可用 --chat-topbar-pad 在美化里调整顶部间距（默认贴着灵动岛安全区，不留空隙） */
+    /* 可用 --chat-topbar-pad 在美化里调整顶部间距（默认贴睢�灵动岛安全区，不留空隙） */
     padding: var(--chat-topbar-pad, max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 12px 6px;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
@@ -143,7 +143,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 }
 .topbar-avatar:active { transform: scale(0.92); }
 .topbar-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-/* 多选栏：放在顶栏下方的正常文档流里，避免与顶栏重叠导致「取消/删除」点不到 */
+/* 多��栏：放在顶栏下方的正常文档流里，避免与顶栏重叠导致「取涄1�7/删除」点不到 */
 .multi-select-bar {
     display: none; position: relative; z-index: 31; flex-shrink: 0;
     margin: 0 12px 6px; height: 48px;
@@ -166,8 +166,8 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .message-scroll {
     flex: 1; overflow-y: auto; padding: 8px 14px 22px 14px;
     overflow-anchor: none;
-    /* 不用 -webkit-overflow-scrolling:touch：它会生成合成滚动层，安卓 WebView 上会残留旧像素
-       （最后几条消息文字错乱、头像点不动）。iOS 13+ 默认就有惯性滚动。 */
+    /* 不用 -webkit-overflow-scrolling:touch：它会生成合成滚动层，安卄1�7 WebView 上会残留旧像約1�7
+       （最后几条消息文字错乱��头像点不动）��iOS 13+ 默认就有惯��滚动��1�7 */
     background: transparent; position: relative;
 }
 .message-scroll::-webkit-scrollbar { width: 0; }
@@ -198,8 +198,8 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 }
 .message-row.left { justify-content: flex-start; }
 .message-row.right { justify-content: flex-end; }
-/* 系统类卡片（如“我邀请你加入群聊”）居中显示，不带头像。
-   永久居中：撤回 / 系统提示 / 居中卡片一律居中，!important 保证美化不能改位置。 */
+/* 系统类卡片（如��我邢�请你加入群聊”）居中显示，不带头像��1�7
+   永久居中：撤囄1�7 / 系统提示 / 居中卡片丢�律居中，!important 保证美化不能改位置��1�7 */
 .message-row.centered,
 .message-row.recalled,
 .message-row.sys-notice { justify-content: center !important; }
@@ -209,7 +209,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .message-row.centered .message-content,
 .message-row.sys-notice .message-content { max-width: 88% !important; align-items: center !important; }
 
-/* 时间分隔（隔开超过 5 分钟显示一次） */
+/* 时间分隔（隔弢�超过 5 分钟显示丢�次） */
 .chat-time-divider {
     text-align: center;
     font-size: 11px;
@@ -260,7 +260,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
 }
 
-/* 自己‑黑灰色，靠右 */
+/* 自己‑黑灰色，靠叄1�7 */
 .bubble.me {
   background: #2c2c2e;
   color: #ffffff;
@@ -277,12 +277,12 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
   clip-path: polygon(0 0, 100% 100%, 0 100%);
 }
 
-/* 连续消息(同一人连发)—— 隐藏尾巴 */
+/* 连续消息(同一人连叄1�7)—��1�7 隐藏尾巴 */
 .bubble.grouped::after {
   display: none;
 }
 
-/* 被角色拉黑：我发出的气泡显示红色感叹号 + “您的消息已被拒收” */
+/* 被角色拉黑：我发出的气泡显示红色感叹叄1�7 + “您的消息已被拒收��1�7 */
 .reject-badge {
     position: absolute; left: -24px; top: 4px;
     width: 18px; height: 18px; border-radius: 50%;
@@ -347,12 +347,12 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 }
 
 /* ============================================================
-   卡片：通用模板（深色状态栏 + 主内容 + 两列信息 + 留言 + 按钮）
-   结构与根目录「通用模板.html」一致；宽度按聊天区缩小，不撑屏。
+   卡片：��用模板（深色状态栏 + 主内宄1�7 + 两列信息 + 留言 + 按钮＄1�7
+   结构与根目录「��用模板.html」一致；宽度按聊天区缩小，不撑屏〄1�7
    ============================================================ */
 .bubble-card {
-    /* 卡片尺寸完全可 DIY：--card-width 控制宽度（方形/长方形/更宽都行），
-       高度由内容自适应；旧美化直接写 width/height 也不会被这里压住。 */
+    /* 卡片尺寸完全叄1�7 DIY＄1�7--card-width 控制宽度（方彄1�7/长方彄1�7/更宽都行），
+       高度由内容自适应；旧美化直接冄1�7 width/height 也不会被这里压住〄1�7 */
     position: relative; width: var(--card-width, 300px); max-width: 100%;
     height: auto; min-height: var(--card-min-height, 0); aspect-ratio: auto;
     box-sizing: border-box;
@@ -365,7 +365,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .bubble-card.left { align-self: flex-start; }
 .bubble-card::before, .bubble-card::after { content: none !important; display: none !important; }
 
-/* 顶部状态栏 */
+/* 顶部状��栏 */
 .bubble-card .card-header {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 10px 14px; background: #111111; color: #ffffff;
@@ -378,17 +378,17 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .bubble-card .status span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bubble-card .time { flex-shrink: 0; font-size: 12px; color: #b0b0b0; }
 
-/* 主内容 */
+/* 主内宄1�7 */
 .bubble-card .main-section {
-    /* 初始模板：图标 + 文字上下居中排列（与根目录通用卡片模板一致）。
-       想做长方形：见 nano-chat-template.js 里的「长方形卡片配方」。 */
+    /* 初始模板：图栄1�7 + 文字上下居中排列（与根目录��用卡片模板丢�致）〄1�7
+       想做长方形：规1�7 nano-chat-template.js 里的「长方形卡片配方」��1�7 */
     display: flex; flex-direction: column; align-items: center;
     gap: 0; padding: 16px 14px 12px; text-align: center;
     border-bottom: 1px solid #f0f0f0;
 }
 .bubble-card .main-text {
-    /* 默认不生成盒子，子元素直接参与 main-section 的纵向排列；
-       长方形配方里可改成 display:flex 放在图标右侧。 */
+    /* 默认不生成盒子，子元素直接参丄1�7 main-section 的纵向排列；
+       长方形配方里可改戄1�7 display:flex 放在图标右侧〄1�7 */
     display: contents;
 }
 .bubble-card .main-icon,
@@ -487,7 +487,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .bubble-card .card-btn.secondary:active,
 .bubble-card .card-btn.return-btn:active { background: #e8e8e8; }
 
-/* 已处理 / 已结束状态：统一降低存在感，但保持通用版式 */
+/* 已处琄1�7 / 已结束状态：统一降低存在感，但保持��用版式 */
 .bubble-card.claimed .card-header,
 .bubble-card.response .card-header,
 .bubble-card.received .card-header,
@@ -588,7 +588,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
     pointer-events: none;
 }
 
-/* 生图操作按钮（取消/重roll/查看/保存） */
+/* 生图操作按钮（取涄1�7/重roll/查看/保存＄1�7 */
 .image-wrapper { display: flex; flex-direction: column; gap: 6px; max-width: 140px; }
 .image-wrapper.left { align-self: flex-start; }
 .image-wrapper.right { align-self: flex-end; }
@@ -601,7 +601,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 }
 .image-actions button:active { background: rgba(120,120,128,0.22); }
 .image-actions button svg { width: 15px; height: 15px; }
-/* 文字图：淡淡的粉色方块 + 黑灰色艺术字（发出即为最终样式） */
+/* 文字图：淡淡的粉色方坄1�7 + 黑灰色艺术字（发出即为最终样式） */
 .text-image-bubble {
     position: relative;
     width: 150px; aspect-ratio: 1 / 1;
@@ -620,7 +620,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
     user-select: none;
 }
 
-/* 多图消息：折叠照片墙（叠成一小摞），左右滑动切换最前面的图 */
+/* 多图消息：折叠照片墙（叠成一小摞），左右滑动切换朢�前面的图 */
 .image-group {
     position: relative; width: 184px; height: 182px;
     align-self: flex-end; cursor: pointer;
@@ -643,7 +643,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
     padding: 3px 9px; border-radius: 999px;
 }
 
-/* 发送图片弹窗里的多选缩略图 */
+/* 发��图片弹窗里的多选缩略图 */
 .ios-img-thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .ios-img-thumbs img { width: 54px; height: 54px; object-fit: cover; border-radius: 8px; }
 .ios-img-thumb { position: relative; width: 54px; height: 54px; border-radius: 8px; overflow: hidden; background: #e5e5ea; }
@@ -743,7 +743,7 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 }
 .typing-indicator .dot:nth-child(2) { animation-delay: 0.2s; }
 .typing-indicator .dot:nth-child(3) { animation-delay: 0.4s; }
-/* 「停止生成」按钮：红色圆点，点一下中止本次 API 调用 */
+/* 「停止生成��按钮：红色圆点，点丢�下中止本欄1�7 API 调用 */
 .typing-indicator .ti-stop {
     align-self: center; flex-shrink: 0; cursor: pointer; position: relative;
     appearance: none; -webkit-appearance: none; border: 0;
@@ -766,9 +766,9 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 body.popup-open .bottom-bar { display: none !important; }
 .bottom-bar {
     position: relative; z-index: 40; width: 100%; flex-shrink: 0;
-    /* 默认不写 background（=透明，别挡住气泡）；美化里可直接写
-       .bottom-bar{background:#fff}，或用变量 --chat-bottom-mask 做渐变遮罩 */
-    /* 默认带上 iPhone 底部安全区，避免输入栏被 Home 指示条/底部栏压住 */
+    /* 默认不写 background＄1�7=透明，别挡住气泡）；美化里可直接冄1�7
+       .bottom-bar{background:#fff}，或用变釄1�7 --chat-bottom-mask 做渐变遮罄1�7 */
+    /* 默认带上 iPhone 底部安全区，避免输入栏被 Home 指示杄1�7/底部栏压佄1�7 */
     padding: var(--chat-bottombar-pad, 6px 14px calc(4px + var(--nano-safe-bottom, env(safe-area-inset-bottom, 0px))));
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }
@@ -814,7 +814,7 @@ body.popup-open .bottom-bar { display: none !important; }
 .send-btn.disabled { background: #8e8e93; box-shadow: none; }
 .send-btn.reply-mode { background: #2c2c2e; box-shadow: 0 4px 16px rgba(44,44,46,0.28); }
 
-/* ===== 发送语音气泡弹窗 ===== */
+/* ===== 发��语音气泡弹窄1�7 ===== */
 .voice-sheet-overlay {
     position: fixed; inset: 0; z-index: 300;
     background: rgba(0,0,0,0.12); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
@@ -890,8 +890,8 @@ body.popup-open .bottom-bar { display: none !important; }
 }
 .emoji-recommend.hidden { display: none; }
 .emoji-recommend::-webkit-scrollbar { display: none; }
-/* 表情推荐固定在底栏上方：锚定 .bottom-bar（它已 position:relative），
-   底栏高度怎么调都不影响，不会被遮挡，只留一点点空隙。 */
+/* 表情推荐固定在底栏上方：锚定 .bottom-bar（它巄1�7 position:relative），
+   底栏高度怎么调都不影响，不会被遮挡，只留丢�点点空隙〄1�7 */
 .bottom-bar > .emoji-recommend {
     position: absolute;
     left: 12px; right: 12px;
@@ -913,7 +913,7 @@ body.popup-open .bottom-bar { display: none !important; }
 .er-item:active { background: rgba(120,120,128,0.18); }
 .er-item img { width: 46px; height: 46px; object-fit: cover; border-radius: 6px; }
 
-/* ===== 表情包弹窗 ===== */
+/* ===== 表情包弹窄1�7 ===== */
 .emoji-panel-overlay {
     position: fixed; inset: 0; z-index: 300;
     background: rgba(0,0,0,0.12); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
@@ -936,7 +936,7 @@ body.popup-open .bottom-bar { display: none !important; }
 }
 .ep-close svg { width: 15px; height: 15px; }
 .ep-groups {
-    /* 关键：不允许被下方网格挤压，否则分组名会被裁切/压扁 */
+    /* 关键：不允许被下方网格挤压，否则分组名会被裁刄1�7/压扁 */
     flex: 0 0 auto; display: flex; align-items: center; overflow-x: auto; gap: 6px; padding: 2px 0 10px;
 }
 .ep-groups::-webkit-scrollbar { display: none; }
@@ -945,7 +945,7 @@ body.popup-open .bottom-bar { display: none !important; }
     padding: 6px 14px; font-size: 13px; color: #6c6c70; cursor: pointer; white-space: nowrap;
 }
 .ep-group-tab.active { background: #007aff; color: #fff; }
-/* 网格自己在面板里滚动；格子用绝对定位的图片，避免被图片高度撑高/塌成一条线（iOS） */
+/* 网格自己在面板里滚动；格子用绝对定位的图片，避免被图片高度撑髄1�7/塌成丢�条线（iOS＄1�7 */
 .ep-grid {
     flex: 1 1 auto; min-height: 0;
     display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1011,7 +1011,7 @@ body.popup-open .bottom-bar { display: none !important; }
 }
 .ios-alert-button:active { opacity: 0.7; transform: scale(0.96); }
 
-/* ===== 内嵌弹窗（样式对齐「发送语音」底部弹窗） ===== */
+/* ===== 内嵌弹窗（样式对齐��发送语音��底部弹窗） ===== */
 .ios-popup-overlay {
     display: none;
     position: fixed;
@@ -1042,7 +1042,7 @@ body.popup-open .bottom-bar { display: none !important; }
     from { transform: translateY(40px); opacity: 0; }
     to { transform: translateY(0); opacity: 1; }
 }
-/* 隐藏数字输入的上下箭头和所有滚动条 */
+/* 隐藏数字输入的上下箭头和扢�有滚动条 */
 .ios-popup-overlay input[type=number]::-webkit-outer-spin-button,
 .ios-popup-overlay input[type=number]::-webkit-inner-spin-button,
 input[type=number]::-webkit-outer-spin-button,
@@ -1130,7 +1130,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .loc-status { font-size: 12px; color: #8e8e93; }
 
 /* ============================================================
-   外卖卡片：独立暖色设计（不使用转账卡片的模板）
+   外卖卡片：独立暖色设计（不使用转账卡片的模板＄1�7
    ============================================================ */
 .bubble-card.takeout {
     width: var(--card-width, 268px);
@@ -1178,7 +1178,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .tk-bubble-status { padding: 9px 14px 12px; font-size: 11.5px; color: #a58a79; }
 
 /* ============================================================
-   定位卡片：独立冷色地图设计
+   定位卡片：独立冷色地图设讄1�7
    ============================================================ */
 .bubble-card.location {
     width: var(--card-width, 258px);
@@ -1222,7 +1222,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     box-shadow: inset 0 0 0 1px rgba(0, 122, 255, 0.55), 0 0 0 3px rgba(0, 122, 255, 0.12);
 }
 
-/* 顶栏标题 / 输入框强制深色，避免被美化 CSS 覆盖成白色看不见 */
+/* 顶栏标题 / 输入框强制深色，避免被美匄1�7 CSS 覆盖成白色看不见 */
 .topbar-title { color: #1c1c1e !important; }
 .input { color: #1c1c1e !important; }
 .input::placeholder { color: #aeaeb2 !important; }
@@ -1255,7 +1255,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 }
 .ios-img-preview-box img { width: 100%; height: 100%; object-fit: cover; }
 .ios-img-preview-box.is-video::after {
-    content: "▶";
+    content: "▄1�7";
     position: absolute;
     left: 50%;
     top: 50%;
@@ -1278,7 +1278,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     color: #8e8e93;
 }
 
-/* ===== 底部更多菜单 - 从底部整条弹起（底部弹层） ===== */
+/* ===== 底部更多菜单 - 从底部整条弹起（底部弹层＄1�7 ===== */
 .more-overlay {
     display: none;
     position: absolute;
@@ -1342,7 +1342,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     color: #1c1c1e;
 }
 
-/* ===== 图片查看器 ===== */
+/* ===== 图片查看噄1�7 ===== */
 .image-viewer {
     position: fixed;
     inset: 0;
@@ -1441,7 +1441,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     z-index: 2001;
 }
 
-/* ===== 图片相关底部半屏弹窗（重roll / 保存兜底） ===== */
+/* ===== 图片相关底部半屏弹窗（重roll / 保存兜底＄1�7 ===== */
 .iv-sheet {
     position: fixed;
     inset: 0;
@@ -1558,7 +1558,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     to { transform: translateY(0); opacity: 1; }
 }
 
-/* ===== 弹窗导航栏 ===== */
+/* ===== 弹窗导航栄1�7 ===== */
 .call-sheet-nav {
     height: 52px;
     padding: 0 12px;
@@ -1616,7 +1616,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     stroke: #FF3B30;
 }
 
-/* 顶栏右侧：下载全部语音 + 编辑（SVG 必须有尺寸，否则会被浏览器当成 300x150 大图，看起来像乱码） */
+/* 顶栏右侧：下载全部语韄1�7 + 编辑（SVG 必须有尺寸，否则会被浏览器当戄1�7 300x150 大图，看起来像乱码） */
 .call-sheet-nav .call-sheet-nav-right {
     display: flex;
     align-items: center;
@@ -1646,7 +1646,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     opacity: 0.55;
 }
 
-/* ===== 弹窗内容区 ===== */
+/* ===== 弹窗内容匄1�7 ===== */
 .call-sheet-body {
     flex: 1;
     overflow-y: auto;
@@ -1656,7 +1656,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     gap: 8px;
 }
 
-/* ===== 通话时长（小尺寸） ===== */
+/* ===== 通话时长（小尺寸＄1�7 ===== */
 .call-duration {
     background: #e5e5ea;
     border-radius: 8px;
@@ -1697,7 +1697,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     border-bottom-left-radius: 4px;
 }
 
-/* ===== 编辑模式 - 复选 ===== */
+/* ===== 编辑模式 - 复��1�7 ===== */
 .call-msg-row {
     display: flex;
     align-items: center;
@@ -1752,7 +1752,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     max-width: 78%;
 }
 
-/* 本轮语音：播放 / 下载按钮放在最后一个气泡右侧外部 */
+/* 本轮语音：播攄1�7 / 下载按钮放在朢�后一个气泡右侧外郄1�7 */
 .call-msg-audio {
     display: flex;
     align-items: center;
@@ -1795,7 +1795,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     margin-top: 60px;
 }
 
-/* ===== 悬浮删除栏 ===== */
+/* ===== 悬浮删除栄1�7 ===== */
 .call-sheet-toolbar {
     display: none;
     position: absolute;
@@ -1852,7 +1852,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     cursor: default;
 }
 
-/* ===== 撤回消息：页面中间小框 ===== */
+/* ===== 撤回消息：页面中间小桄1�7 ===== */
 .message-row.recalled {
     display: flex;
     justify-content: center;
@@ -1878,7 +1878,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     overflow: hidden;
     text-overflow: ellipsis;
 }
-/* 系统提示：完整显示，过长自动换行，避免把聊天页撑出横向滚动 */
+/* 系统提示：完整显示，过长自动换行，避免把聊天页撑出横向滚劄1�7 */
 .message-row.sys-notice .message-content { max-width: 94% !important; }
 .message-row.sys-notice .recall-notice {
     display: inline-block;
@@ -1904,7 +1904,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     max-width: 90%;
     word-break: break-all;
 }
-/* 线上动描：强制居中、完整显示不折叠、小号粗体、满约 20 字换行 */
+/* 线上动描：强制居中��完整显示不折叠、小号粗体��满纄1�7 20 字换衄1�7 */
 .message-row.action-note { justify-content: center !important; }
 .message-row.action-note .message-avatar { display: none !important; }
 .message-row.action-note .message-content {
@@ -1930,7 +1930,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     background: transparent;
 }
 
-/* ===== 气泡/卡片/照片左滑出的“引用”按钮 ===== */
+/* ===== 气泡/卡片/照片左滑出的“引用��按钄1�7 ===== */
 .message-row {
     position: relative;
 }
@@ -1948,10 +1948,10 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
         max-width: none;
     }
 }
-/* ===== 已安装 PWA：内容避让灵动岛区域 ===== */
-/* 顶栏已改为常规流式布局，安全区在 .topbar padding 内处理 */
+/* ===== 已安裄1�7 PWA：内容避让灵动岛区域 ===== */
+/* 顶栏已改为常规流式布屢�，安全区圄1�7 .topbar padding 内处琄1�7 */
 
-/* 气泡长文本自动换行，不撑出屏幕 */
+/* 气泡长文本自动换行，不撑出屏幄1�7 */
 .message-content .bubble {
     word-break: break-word;
     overflow-wrap: anywhere;
@@ -1964,7 +1964,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     font-size: 14px;
 }
 
-/* ===== 思维链（气泡上方，小且可折叠） ===== */
+/* ===== 思维链（气泡上方，小且可折叠＄1�7 ===== */
 .msg-think {
     max-width: 100%;
     margin: 0 0 4px 0;
@@ -2015,6 +2015,19 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .msg-think.open .msg-think-body {
     display: block;
 }
+.message-row.think-row {
+    display: flex;
+    justify-content: flex-start;
+    padding: 2px 0;
+    min-height: 0;
+}
+.message-row.think-row .think-content {
+    max-width: 100%;
+    width: auto;
+}
+.message-row.think-row .msg-think {
+    margin: 0;
+}
 
 /* ===== MCP 工具调用块（复用思维链样式，内联在气泡上方，不悬空） ===== */
 .msg-tools .msg-tool {
@@ -2037,7 +2050,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     width: 88px; height: 88px; object-fit: cover; border-radius: 8px;
     background: #eee; display: block;
 }
-/* MCP 工具调用：长条悬浮框，单独占一行并居中（在消息气泡上方） */
+/* MCP 工具调用：长条悬浮框，单独占丢�行并居中（在消息气泡上方＄1�7 */
 .message-row.has-tools .message-content {
     width: 92%;
     max-width: 92%;
@@ -2076,7 +2089,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 }
 .message-row .msg-tools .msg-tool:first-child { padding-top: 0; }
 
-/* ===== 语音转写 / 翻译气泡：不许超出屏幕；一行超过 20 字自动换行 ===== */
+/* ===== 语音转写 / 翻译气泡：不许超出屏幕；丢�行超迄1�7 20 字自动换衄1�7 ===== */
 .bubble { max-width: 100%; }
 .bubble.voice-transcript-bubble { max-width: min(88vw, 20em); }
 .bubble .translation-text,
@@ -2087,7 +2100,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     white-space: normal;
 }
 
-/* ===== 头像与气泡尺寸（收紧一点，别太占屏） ===== */
+/* ===== 头像与气泡尺寸（收紧丢�点，别太占屏＄1�7 ===== */
 .message-avatar { width: 36px; height: 36px; font-size: 15px; }
 .message-content { max-width: 58%; }
 .bubble { font-size: 14px; padding: 4px 9px; line-height: 1.24; border-radius: 14px; }
@@ -2112,7 +2125,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 }
 .translation-bubble.me { align-self: flex-end; background: rgba(0, 122, 255, 0.12); color: #0060df; }
 
-/* 纳米助手动作确认卡 */
+/* 纳米助手动作确认卄1�7 */
 .nano-action{margin-top:8px;background:rgba(255,77,148,.08);border:1px solid rgba(255,77,148,.3);border-radius:12px;padding:10px 12px;max-width:100%;box-sizing:border-box;width:100%;}
 .nano-action-title{font-size:13px;font-weight:600;color:#c2185b;display:flex;align-items:center;flex-wrap:wrap;gap:4px;}
 .nano-action-title.done{color:#1c7a3e;}
@@ -2129,14 +2142,14 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 /* =====================================================================
    悬浮顶栏 / 底栏（消息区铺满全屏，气泡可滚到栏的下面被看到）
    ---------------------------------------------------------------------
-   结构：.message-scroll 铺满整个 .chat-container；
-         .topbar / .multi-select-bar / .bottom-bar 悬浮在它上面，默认完全透明。
-   顶/底留白由 JS 实时量出 --chat-top-inset / --chat-bottom-inset，
-   所以初始内容不会被栏盖住，滑动时气泡会从栏的下方穿过（看得见）。
-   美化时想要遮挡：直接给 .topbar / .bottom-bar 加背景即可，例如
+   结构＄1�7.message-scroll 铺满整个 .chat-container＄1�7
+         .topbar / .multi-select-bar / .bottom-bar 悬浮在它上面，默认完全��明〄1�7
+   顄1�7/底留白由 JS 实时量出 --chat-top-inset / --chat-bottom-inset＄1�7
+   扢�以初始内容不会被栏盖住，滑动时气泡会从栏的下方穿过（看得见）〄1�7
+   美化时想要遮挡：直接组1�7 .topbar / .bottom-bar 加背景即可，例如
      .topbar { background: linear-gradient(#fff 60%, transparent); }
      .bottom-bar { background: linear-gradient(transparent, #fff 40%); }
-   想额外加大/减小留白：--chat-top-extra / --chat-bottom-extra
+   想额外加处1�7/减小留白＄1�7--chat-top-extra / --chat-bottom-extra
    ===================================================================== */
 .chat-container {
     /* JS 未运行时的兜底估值；JS 会用内联样式覆盖 */
@@ -2154,10 +2167,10 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 }
 .topbar {
     position: absolute; top: 0; left: 0; right: 0; width: auto;
-    /* 默认不写 background（=透明）；美化里可直接写 .topbar{background:#fff}，
-       或用变量 --chat-topbar-mask 做渐变遮罩 */
+    /* 默认不写 background＄1�7=透明）；美化里可直接冄1�7 .topbar{background:#fff}＄1�7
+       或用变量 --chat-topbar-mask 做渐变遮罄1�7 */
     z-index: 30;
-    pointer-events: none;            /* 透明空白处的手势穿透给下面的消息区 */
+    pointer-events: none;            /* 透明空白处的手势穿��给下面的消息区 */
 }
 .topbar > * { pointer-events: auto; }
 .multi-select-bar {
@@ -2202,7 +2215,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 
 /* 注释已清理（原文件编码损坏） */
 
-/* 外卖 / 跑腿小地图（干净的城市路线底图，所有主题通用；灰粉主题会覆盖配色） */
+/* 外卖 / 跑腿小地图（干净的城市路线底图，扢�有主题��用；灰粉主题会覆盖配色＄1�7 */
 .bubble-card.takeout .takeout-map {
     position: relative;
     height: 86px;
@@ -2309,7 +2322,7 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     box-shadow: 0 1px 4px rgba(0,0,0,.08);
 }
 
-/* 礼物清单 / 物流进度（礼物卡片、商城订单共用） */
+/* 礼物清单 / 物流进度（礼物卡片��商城订单共用） */
 .bubble-card .gift-items {
     margin: 0 14px 10px;
     padding: 8px 10px;
@@ -2369,7 +2382,7 @@ body.float-chat-mode .message-scroll { padding-top: 6px !important; }
 body.float-chat-mode .bottom-bar { padding-bottom: 6px !important; }
 body.float-chat-mode { background: #fff; }
 
-/* voice-bubble-fit-fix：美化模板常写 max-width:60%，会把语音气泡压窄导致波形/时长溢出到气泡外 */
+/* voice-bubble-fit-fix：美化模板常冄1�7 max-width:60%，会把语音气泡压窄导致波彄1�7/时长溢出到气泡外 */
 body.nano-chat-inner .voice-bubble,
 body.nano-groups .voice-bubble {
     flex: 0 0 auto !important;

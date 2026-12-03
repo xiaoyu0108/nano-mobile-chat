@@ -999,13 +999,13 @@
       params.set('date', String(cd.date || ''));
       if (cd.title) params.set('title', String(cd.title).slice(0, 120));
       if (cd.thought) params.set('thought', String(cd.thought).slice(0, 600));
-      params.set('v', '20261126e');
+      params.set('v', '20261203e');
       openFull('travel-chat.html?' + params.toString(), '旅途回顾');
       return;
     }
     // 主动报备 / 分享的旅程卡片：打开「旅途」App 里的这段记录。
     if (tripId) params.set('trip', tripId);
-    params.set('v', '20261126e');
+    params.set('v', '20261203e');
     openFull('travel.html?' + params.toString(), '旅途');
   }
   async function openTripChat(cardData) {
@@ -1218,7 +1218,7 @@
     setTimeout(function () { deliver().catch(function () {}); }, 2600);
     setTimeout(function () { maybeGenerateReport().catch(function () {}); }, 9000);
     setTimeout(function () { maybeInvite().catch(function () {}); }, 22000);
-    setInterval(function () { deliver().catch(function () {}); }, 45 * 1000);
+    setInterval(function () { deliver().catch(function () {}); }, 90 * 1000);
     // 到期检查：每个 char 报备 2 天一次、邀请 3 天一次，由各自的时间戳决定。
     setInterval(function () {
       maybeGenerateReport().catch(function () {});

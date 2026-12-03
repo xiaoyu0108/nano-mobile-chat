@@ -2215,7 +2215,7 @@ function previewChatUrl() {
   try { info = JSON.parse(sessionStorage.getItem('last_chat_info') || 'null'); } catch (e) {}
   const id = (info && info.chatId) ? info.chatId : 'default';
   const name = (info && info.chatName) ? info.chatName : '预览';
-  return 'chat_inner.html?v=20261126f&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+  return 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
 }
 
 function previewCssFor(target) {

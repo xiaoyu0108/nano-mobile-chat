@@ -504,10 +504,7 @@ let activeCharRegexEnabled = true;
 let offlineCharMode = 'nano';   // 'tavern' = 酒馆兼容线；'nano' = Nano 线
 
 function refreshOfflineCharMode() {
-    const rec = offlineCharRecord || charRecordCache || null;
-    let mode = rec && rec.charMode;
-    if (!mode && rec && rec.tavernCard) mode = 'tavern';
-    offlineCharMode = mode === 'tavern' ? 'tavern' : 'nano';
+    offlineCharMode = 'nano';
     try { updateTopTitle(); } catch (e) {}
 }
 
@@ -875,7 +872,7 @@ function saveCharRegexState() {
         if (!row) return;
         row.regexScripts = Array.isArray(rec.regexScripts) ? rec.regexScripts.map(function (s) { return Object.assign({}, s); }) : [];
         row.regexEnabled = rec.regexEnabled !== false;
-        row.charMode = (rec.charMode || offlineCharMode) === 'tavern' ? 'tavern' : 'nano';
+        row.charMode = 'nano';
         if (rec.tavernCard) row.tavernCard = rec.tavernCard;
         store.put(row);
       };
@@ -1114,19 +1111,8 @@ function openOpeningPickerLegacy(opts) {
       + '<div class="tv-hero">'
         + '<div class="tv-avatar">' + (avatar ? '<img src="' + safeAvatar(avatar) + '" alt="">' : '<span>' + escapeHTML(String(charName).slice(0, 1)) + '</span>') + '</div>'
         + '<div class="tv-hero-main"><div class="tv-hero-name">' + escapeHTML(charName) + '</div>'
-        + '<div class="tv-hero-meta">' + escapeHTML([rec.gender, rec.nationality].filter(Boolean).join(' · ') || '酒馆角色卡') + '</div>'
+        + '<div class="tv-hero-meta">' + escapeHTML([rec.gender, rec.nationality].filter(Boolean).join(' · ') || '角色') + '</div>'
         + (descShort ? '<div class="tv-hero-desc">' + escapeHTML(descShort) + '</div>' : '') + '</div>'
-      + '</div>'
-      + '<div class="tv-section">'
-        + '<div class="tv-sec-head"><span>兼容模式</span><span class="tv-count">' + (offlineCharMode === 'tavern' ? '酒馆' : 'Nano') + '</span></div>'
-        + '<div class="tv-toggle-list">'
-          + '<label class="tv-toggle-row"><input type="radio" name="tvCharMode" value="tavern"' + (offlineCharMode === 'tavern' ? ' checked' : '') + '>'
-          + '<span class="tv-toggle-main"><span class="tv-toggle-name">酒馆模式</span><span class="tv-toggle-sub">原卡 prompt / 正则 / HTML 状态栏，不强制 Nano 格式</span></span></label>'
-          + '<label class="tv-toggle-row"><input type="radio" name="tvCharMode" value="nano"' + (offlineCharMode !== 'tavern' ? ' checked' : '') + '>'
-          + '<span class="tv-toggle-main"><span class="tv-toggle-name">Nano 模式</span><span class="tv-toggle-sub">思维链 / 心声 / 剧情推荐 / Nano 状态栏</span></span></label>'
-        + '</div>'
-        + '<div class="tv-empty">两条线互不覆盖：酒馆线按角色卡原本的提示词和格式运行，Nano 线保留 Nano 的思维链、心声和剧情推荐。</div>'
-        + '<button class="tv-add" id="tvTavernImport" type="button">从角色卡补全酒馆资料</button>'
       + '</div>'
       + '<div class="tv-section">'
         + '<div class="tv-sec-head"><span>开场白</span><span class="tv-count">' + charGreetings.length + '</span></div>'
@@ -1144,7 +1130,7 @@ function openOpeningPickerLegacy(opts) {
               + '<span class="tv-toggle-main"><span class="tv-toggle-name">启用此角色的正则</span>'
               + '<span class="tv-toggle-sub">关闭后本角色卡的内嵌正则全部暂停，状态栏也不会生成</span></span></label>'
               + '<div class="tv-toggle-list">' + regexRows + '</div>'
-            : '<div class="tv-empty">没有检测到这张卡的内嵌正则。酒馆卡的正则通常存放在 extensions.regex_scripts；可以直接选原始角色卡文件补导一次。<button class="tv-add" id="tvRegexImport" type="button">从角色卡导入正则</button></div>')
+            : '<div class="tv-empty">没有检测到这张卡的内嵌正则。角色卡的正则通常存放在 extensions.regex_scripts；可以直接选原始角色卡文件补导一次。<button class="tv-add" id="tvRegexImport" type="button">从角色卡导入正则</button></div>')
       + '</div>'
       + '<div class="tv-section">'
         + '<div class="tv-sec-head"><span>世界书</span><span class="tv-count">' + wbList.length + '</span></div>'
@@ -1251,76 +1237,6 @@ function openOpeningPickerLegacy(opts) {
       input.click();
     };
   }
-
-  const tavernImportBtn = ov.querySelector('#tvTavernImport');
-  if (tavernImportBtn) {
-    tavernImportBtn.onclick = function () {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = '.png,.json,image/png,application/json';
-      input.style.display = 'none';
-      document.body.appendChild(input);
-      input.onchange = async function () {
-        const file = input.files && input.files[0];
-        try { input.remove(); } catch (e) {}
-        if (!file) return;
-        try {
-          let cardData = null;
-          if (/\.json$/i.test(file.name)) cardData = JSON.parse(await file.text());
-          else if (window.NanoPngJson && NanoPngJson.extractJson) {
-            const found = await NanoPngJson.extractJson(await file.arrayBuffer(),
-              ['ccv3', 'character_card_v3', 'chara', 'character', 'card', 'data', 'json', 'chub', 'character_card']);
-            cardData = found && found.value;
-          }
-          if (!cardData) { showToast('没有读到角色卡数据'); return; }
-          const target = offlineCharRecord || charRecordCache;
-          if (!target) { showToast('没有找到当前角色记录'); return; }
-          const t = tavernCardFromJson(cardData);
-          target.tavernCard = t;
-          target.charMode = 'tavern';
-          if (window.NanoTavernRegex && NanoTavernRegex.extract) {
-            const scripts = NanoTavernRegex.extract(cardData) || [];
-            if (scripts.length) target.regexScripts = scripts;
-          }
-          const gs = [];
-          if (t.first_mes) gs.push(t.first_mes);
-          (t.alternate_greetings || []).forEach(function (g) { if (typeof g === 'string' && g.trim()) gs.push(g.trim()); });
-          if (!charGreetings.length && gs.length) {
-            charGreetings = gs;
-            saveCharGreetings(charGreetings);
-          }
-          offlineCharRecord = target;
-          charRecordCache = target;
-          refreshActiveCharRegex();
-          saveCharRegexState();
-          close();
-          openOpeningPicker({ mode: switchMode ? 'switch' : undefined });
-          setTimeout(function () { try { reprocessLastAssistantWithRegex(); } catch (e) {} }, 80);
-          showToast('已补全酒馆资料，并切到酒馆模式');
-        } catch (e) {
-          showToast('导入失败：' + (e && e.message ? e.message : '文件无法解析'));
-        }
-      };
-      input.click();
-    };
-  }
-
-  // 兼容模式：酒馆 / Nano 两条线互不覆盖
-  ov.querySelectorAll('input[name="tvCharMode"]').forEach(function (box) {
-    box.onchange = function () {
-      if (!this.checked) return;
-      rec.charMode = this.value === 'tavern' ? 'tavern' : 'nano';
-      offlineCharRecord = rec;
-      charRecordCache = rec;
-      refreshOfflineCharMode();
-      refreshActiveCharRegex();
-      saveCharRegexState();
-      setTimeout(function () {
-        try { reprocessLastAssistantWithRegex(); } catch (e) {}
-      }, 60);
-      showToast(this.value === 'tavern' ? '已切换酒馆模式，下一轮按原卡 prompt 生成' : '已切换 Nano 模式，下一轮恢复思维链 / 心声');
-    };
-  });
 
   // 世界书开关：启用 = 正常发现/调用；关闭 = 暂时不被发现、不注入
   ov.querySelectorAll('[data-wb-id]').forEach(function (box) {
@@ -2327,6 +2243,7 @@ function graySakuraCardHTML(m, i, avatarHTML, displayName, isChar, showPlot, par
       <div class="more-menu">
         <button data-action="favorite">收藏这条</button>
         <button data-action="thinking">显示 / 隐藏思维链</button>
+        <button data-action="genImageMessage">文生图</button>
         <button data-action="select">加入多选</button>
       </div>
     `;
@@ -2495,6 +2412,7 @@ function render() {
       <div class="more-menu">
         <button data-action="favorite">收藏这条</button>
         <button data-action="thinking">显示 / 隐藏思维链</button>
+        <button data-action="genImageMessage">文生图</button>
         <button data-action="select">加入多选</button>
       </div>
     `;
@@ -2705,6 +2623,9 @@ chat.addEventListener('click', function(e) {
   } else if (action === 'favorite') {
     addOfflineFavorite(i);
     document.querySelectorAll('.more-menu.open').forEach(x => x.classList.remove('open'));
+  } else if (action === 'genImageMessage') {
+    document.querySelectorAll('.more-menu.open').forEach(x => x.classList.remove('open'));
+    generateSceneImage({ messageIndex: i, targetMsgId: (messages[i] && messages[i].id) || '' });
   } else if (action === 'thinking') toggleThinking(i);
   else if (action === 'select') enterSelect(i);
   else if (action === 'cancelEdit') cancelEdit(i);
@@ -2836,7 +2757,7 @@ document.getElementById('deleteSelected').onclick = () => {
 // ============================================================
 document.getElementById('settingsBtn').onclick = (e) => {
   try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
-  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261126e') : '?v=20261126e';
+  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261203e') : '?v=20261203e';
   location.href = 'offline-setting.html' + q;
 };
 // 灰樱：卡片 @ 展开/收起玻璃胶囊；char 卡点韩文展开剧情推荐
@@ -4573,7 +4494,7 @@ async function requestReply(opts) {
 // 线下外国人：判断当前角色是否外国人及其母语
 function offForeignInfo() {
   if (offlineIsGroup) return null;
-  const c = offlineCharRecord;
+  const c = offlineCharRecord || charRecordCache || offlineBaseCharData[offlineChatId];
   if (!c) return null;
   const n = String(c.nationality || '').trim();
   const chineseVariants = ['中国', '中国台湾', '中国（台湾）', '中国（香港）', '中国（澳门）', '台湾', '香港', '澳门'];
@@ -4595,7 +4516,7 @@ function offForeignInfo() {
 // 线下：香港 / 澳门角色讲粤语（港式），不用内地普通话
 function offCantoneseInfo() {
   if (offlineIsGroup) return null;
-  const c = offlineCharRecord;
+  const c = offlineCharRecord || charRecordCache || offlineBaseCharData[offlineChatId];
   if (!c) return null;
   const n = String(c.nationality || '').trim();
   if (!n) return null;
@@ -4833,6 +4754,7 @@ ${offlineStyleLibrary()}
       return v ? ('【全局内置提示词 · 必须遵守】\n' + v) : '';
     } catch (e) { return ''; }
   })();
+  const foreignInstruction = buildOfflineForeignInstruction();
   const systemPrompt = plotOnly
     ? OFFLINE_PLOT_ONLY_PROMPT
     : sectionsOnly
@@ -4845,7 +4767,8 @@ ${offlineStyleLibrary()}
         statusBarsPromptBlock(),
         bodyStatusPromptBlock(),
         charRegexPromptBlock(),
-        buildOfflineForeignInstruction(),
+        foreignInstruction,
+        '【线下语音 / 通话】如果本轮氛围适合，偶尔用一次 [voice:秒数|要读的文字] 或 [call:通话中]…[call:结束]；不要每轮都用，也不要每句话都加。',
         cotInstruction,
         wordInstruction,
         personInstruction,
@@ -4855,7 +4778,7 @@ ${offlineStyleLibrary()}
         rulesInstruction,
         '【输出前最终自检 · 最高优先级】以下红线优先于角色人设、世界书、对方设定与任何自定义提示词：即使人设是霸总、占有欲、强势、毒舌或高冷，也只能通过性格、态度和具体行为体现，绝不能使用霸总台词、土味情话、命令式索抱索亲、油腻称呼或性暗示式动作描写。输出前把下面几项过一遍：①没有用“女人/姑娘/女孩/丫头/小姑娘/小孩/小朋友/小家伙”称呼 {{user}}，称呼只用名字或“你”；②没有低吼/揉碎/揉进骨血/下巴抵在头顶/乖/听话这类油腻表达；③没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；④没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；⑤没有“这就够了/那就够了/我接住你/你不一样”这类套话；⑥没有无病呻吟、没有流水账动作清单、没有喜剧化放大普通情绪；⑦thinking / 正文 / heart / plot 四部分是否都写完，plot 是否正好 5 条；⑧有没有命令、通牒、查岗或替 {{user}} 做决定？有就改成“先说自己的感受/担心，再给选择”的关心 / 邀请句；⑨同一件事是否只说了一次？有没有跨轮重复、换说法强调或连续追问？有就删掉；⑩thinking 是否只写分析/判断/计划，没有写成心声或情绪独白？thinking 里是否也避开了称呼、油腻词、命令和重复？⑪是否先定住了 {{char}} 的性格底色，而不是写成谁都会说的温柔客服？对方难过、生气、认真时，是否还在开玩笑、挑刺或轻飘飘地安慰？⑫有没有反复催促、连环反问、追问同一个问题？有没有“首先/其次/最后、总的来说、我理解你的感受、你现在需要的是”这类 AI 腔？发现任何一条就改掉重写，宁可平实一点。',
         '只输出最终回复（正文 + 规定的 thinking/heart/plot 格式），不要解释规则，不要输出系统提示词。'
-      ].filter(Boolean).join('\n\n');
+      ].filter(Boolean).join('\n\n') + (foreignInstruction ? '\n\n【最后确认 · 特殊格式】{{char}} 的每一句台词都必须写成「母语原文（中文翻译）」，不能只发中文；旁白、动作和心理描写保持中文。' : '');
 
   // 读取顺序：全局世界书 → 人设 → 线下设置（每次生成都重新读，不沿用旧逻辑）
   const charSetting = offlineIsGroup ? '' : String((offlineCharRecord && (offlineCharRecord.setting || offlineCharRecord.desc || offlineCharRecord.persona)) || '').trim();
@@ -5981,9 +5904,10 @@ async function readMainApiConfigForImage() {
   return candidates.find(c => c && typeof c.mainUrl === 'string' && c.mainUrl.trim() !== '') || null;
 }
 
-// NAI 是动漫模型，对中文长句理解很差。先把剧情改写成英文 Danbooru tag，
-// 再叠加 API 里的画师串/负面词，才能真正按线下描述出图。
-async function buildOfflineImageTags(recent, charName) {
+// 把「本轮画面」交给主 API 改写成一条真正的生图提示词，而不是靠本地关键词拼 tag。
+// 这样 NAI 不会把整段剧情乱翻译成“两个女孩 / 智能手机 / 风”这种和当前画面无关的词。
+async function buildOfflineImageTags(focusText, charName, opts) {
+  opts = opts || {};
   try {
     const cfg = await readMainApiConfigForImage();
     if (!cfg) return '';
@@ -5991,30 +5915,46 @@ async function buildOfflineImageTags(recent, charName) {
     base = base.replace(/\/chat\/completions$/i, '');
     if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
     const nsfw = settings.nsfw === true;
-    const sys = '你是 NovelAI / Stable Diffusion 图像提示词工程师。把用户给的中文剧情改写成一行英文 Danbooru tag 串，用逗号分隔，只输出 tag 本身，不要解释、不要换行、不要中文。\n'
-      + '必须综合最近整段剧情的场景、人物状态和氛围，而不是只画最后一句话；保留最近几轮里仍然有效的地点、服装、动作和情绪。\n'
-      + '必须包含：角色人数、外貌特征、发型、服装、动作、表情、具体场景地点、时间与光线、镜头构图（如 close-up, full body, from behind）。\n'
+    const cast = Array.isArray(opts.characters) ? opts.characters : [];
+    const castLines = cast.map(function (c) {
+      return (c && c.isUser ? 'user' : 'char') + (c && c.name ? ('「' + c.name + '」') : '') + '：' + String(c && c.prompt || '');
+    }).filter(function (line) { return line.indexOf('：') !== line.length - 1; }).join('\n');
+    const sys = '你是电影分镜师和生图提示词工程师。根据「本轮画面」写出生图提示词。\n'
+      + '优先画着墨最多、最有张力的部分，但不要漏掉当前场景的关键人物、地点和动作。\n'
+      + '只写画面里实际出现的人、动作、表情、地点、光线、镜头和氛围；不要复述剧情，不要写心理总结。\n'
+      + '人物必须严格对应：char 用 char 的外貌设定，user 用 user 的外貌设定；性别、发色、发型、瞳色和服装禁止互换；不在画面里的人不要写。\n'
+      + (opts.nai
+        ? '输出一行英文 Danbooru tag 串，用逗号分隔；不要中文、不要解释、不要换行。\n'
+        : '输出一段简洁的英文自然语言画面描述，不超过 90 词；不要中文、不要解释、不要换行。\n')
       + '不要出现文字、字幕、水印、logo、边框。\n'
       + (nsfw
-        ? '本次允许成人向内容：如果剧情适合，加入对应的 NSFW 标签（如 nude, topless, lingerie, bed, sweat, explicit），但必须贴合剧情，不低俗、不夸张。'
-        : '本次禁止任何裸露或性暗示标签。');
-    const usr = '角色：' + charName + '\nNSFW：' + (nsfw ? 'ON' : 'OFF') + '\n最近线下剧情：\n' + (recent || '两人安静地待在一起');
-    const resp = await fetch(base + '/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + String(cfg.mainKey || '') },
-      body: JSON.stringify({
-        model: cfg.mainModel || 'gpt-4o-mini',
-        messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
-        max_tokens: 260,
-        temperature: 0.75,
-        stream: false
-      })
-    });
-    if (!resp.ok) return '';
+        ? '如果剧情适合成人向，可以加入贴合当下的 NSFW 描述，但不要低俗堆砌。'
+        : '禁止任何裸露或性暗示。');
+    const usr = 'char 名字：' + charName + '\n人物设定：\n' + (castLines || '（未提供）') + '\n本轮画面：\n' + String(focusText || '两人安静地待在一起');
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 20000) : null;
+    let resp;
+    try {
+      resp = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + String(cfg.mainKey || '') },
+        body: JSON.stringify({
+          model: cfg.mainModel || 'gpt-4o-mini',
+          messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
+          max_tokens: opts.nai ? 220 : 260,
+          temperature: 0.45,
+          stream: false
+        }),
+        signal: ctrl ? ctrl.signal : undefined
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!resp || !resp.ok) return '';
     const data = await resp.json();
     let text = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
-    text = String(text).replace(/```[a-zA-Z]*/g, '').replace(/^["“”'\s]+|["“”'\s]+$/g, '').replace(/\s*\n+\s*/g, ', ').trim();
-    return text.slice(0, 1200);
+    text = String(text).replace(/```[a-zA-Z]*/g, '').replace(/^["“”'\s]+|["“”'\s]+$/g, '').replace(/\s*\n+\s*/g, opts.nai ? ', ' : ' ').trim();
+    return text.slice(0, 1000);
   } catch (e) { return ''; }
 }
 
@@ -6089,7 +6029,17 @@ function attachOfflineSceneImage(url, prompt, charName, targetMsgId) {
       if (messages[k] && messages[k].id === targetMsgId) { idx = k; break; }
     }
   }
-  if (idx < 0) {
+  var forceNew = false;
+  if (idx >= 0 && messages[idx] && messages[idx].role === 'user') {
+    var nextChar = -1;
+    for (var j = idx + 1; j < messages.length; j++) {
+      var nm = messages[j];
+      if (nm && (nm.role === 'assistant' || nm.role === 'char')) { nextChar = j; break; }
+    }
+    if (nextChar < 0) forceNew = true;
+    idx = nextChar;
+  }
+  if (idx < 0 && !forceNew) {
     for (var i = messages.length - 1; i >= 0; i--) {
       var mm = messages[i];
       if (mm && (mm.role === 'assistant' || mm.role === 'char')) { idx = i; break; }
@@ -6166,27 +6116,53 @@ async function generateSceneImage(opts) {
   window.__offlineGenBusy = true;
   const charName = settings.charName || '角色';
   const userName = settings.userName || '用户';
-  let __lastUser = '', __lastChar = '';
-  (messages || []).slice().reverse().some(function (m) {
-    const txt = String((m && m.content) || '').trim();
-    if (!txt) return false;
-    if (m.role === 'user') { if (!__lastUser) __lastUser = txt; }
-    else if (!__lastChar) __lastChar = txt;
-    return __lastUser && __lastChar;
-  });
+  let __lastUser = '', __lastChar = '', targetMsgId = '';
+  if (typeof opts.messageIndex === 'number' && messages[opts.messageIndex]) {
+    const tm = messages[opts.messageIndex];
+    targetMsgId = tm.id || '';
+    const txt = String(tm.content || '').trim();
+    if (tm.role === 'user') {
+      __lastUser = txt;
+      for (let j = opts.messageIndex + 1; j < messages.length; j++) {
+        const nm = messages[j];
+        if (nm && (nm.role === 'assistant' || nm.role === 'char') && String(nm.content || '').trim()) { __lastChar = String(nm.content || '').trim(); break; }
+      }
+    } else {
+      __lastChar = txt;
+      for (let j = opts.messageIndex - 1; j >= 0; j--) {
+        const nm = messages[j];
+        if (nm && nm.role === 'user' && String(nm.content || '').trim()) { __lastUser = String(nm.content || '').trim(); break; }
+      }
+    }
+  } else {
+    (messages || []).slice().reverse().some(function (m) {
+      const txt = String((m && m.content) || '').trim();
+      if (!txt) return false;
+      if (m.role === 'user') { if (!__lastUser) __lastUser = txt; }
+      else if (!__lastChar) __lastChar = txt;
+      return __lastUser && __lastChar;
+    });
+  }
   const focusText = offlinePickFocusMoment(__lastChar) || offlinePickFocusMoment(__lastUser) || '两人安静地待在一起';
+  const roundDesc = String(__lastChar || __lastUser || focusText)
+    .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
+    .replace(/\[voice:\d+\|([^\]]+)\]/gi, '$1')
+    .replace(/\[(?:heart|plot|bar|call)[^\]]*\]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 2000) || focusText;
   const hasOverride = !!String(opts.promptOverride || '').trim();
-  const fallbackPrompt = '根据下面「本轮画面」生成一张电影感画面。只画这一轮着墨最多、最有张力的一个瞬间：如果本轮包含事前、过程中、事后多个阶段，不要画成分镜/拼图/连环画，只选最能代表角色关系和情绪的那一幕。亲密场景重点表现角色之间的缠绵、呼吸、体温、贴合和情绪，不要器官特写。画面里的人物必须严格对应：char 是「' + charName + '」，user 是「' + userName + '」，每个角色的性别、发色、发型、瞳色和服装各自独立，禁止互换或混用。不要出现文字、字幕、水印。\nchar：' + charName + '\nuser：' + userName + '\n本轮画面：\n' + focusText + '\n\n画面要求：自然光、真实质感、构图完整，情绪贴合当前对话。';
   setGenStatus(true);
   const naiImage = await offlineImageIsNai();
   const localTagFn = (window.NanoImage && NanoImage.localTags) ? NanoImage.localTags : offlineLocalImageTags;
-  const scenePrompt = hasOverride ? String(opts.promptOverride || '').trim() : fallbackPrompt;
+  const roundPrompt = '【本轮画面】\n' + roundDesc + '\n\n【要求】按本轮画面生成，人物、地点和动作以本轮描述为准，不要出现文字、字幕、水印。';
+  const scenePrompt = hasOverride ? String(opts.promptOverride || '').trim() : roundPrompt;
   let faceRef = '';
   let faceRefs = [];
   let lock = null;
   try {
     if (window.NanoFaceLock && NanoFaceLock.build) {
-      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt + '\n' + focusText, { charName: charName, userName: userName, offline: true, maxRefs: 4 });
+      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt + '\n' + roundDesc, { charName: charName, userName: userName, offline: true, maxRefs: 4 });
       faceRef = lock.faceRef || '';
       faceRefs = lock.refs || [];
     } else if (window.NanoFaceRef && NanoFaceRef.get) faceRef = await NanoFaceRef.get(offlineChatId || '');
@@ -6202,15 +6178,20 @@ async function generateSceneImage(opts) {
       prompt: String(c && (c.prompt || '') || '').trim()
     };
   }).filter(function (c) { return !!c.prompt; });
+  let aiPrompt = '';
+  if (!hasOverride && naiImage) {
+    try { aiPrompt = await buildOfflineImageTags(roundDesc, charName, { nai: true, characters: lockChars }); } catch (e) { aiPrompt = ''; }
+    if (aiPrompt && /[\u3400-\u9fff]/.test(aiPrompt)) aiPrompt = '';
+  }
   let prompt;
   if (naiImage) {
-    prompt = localTagFn(hasOverride ? scenePrompt : focusText, charName) || scenePrompt;
+    prompt = aiPrompt || localTagFn(hasOverride ? scenePrompt : roundPrompt, charName) || scenePrompt;
     if (!lockChars.length && lock && lock.appearance) {
       const look = String(lock.appearance);
       prompt += (look && /[\u3400-\u9fff]/.test(look)) ? (', ' + localTagFn(look, charName)) : ('\n' + look);
     }
   } else {
-    prompt = scenePrompt;
+    prompt = aiPrompt || scenePrompt;
     if (lock && lock.note) prompt += '\n' + lock.note;
     if (lock && lock.appearance && !lockChars.length) prompt += '\n' + lock.appearance;
   }
@@ -6220,14 +6201,14 @@ async function generateSceneImage(opts) {
       faceRefs: faceRefs,
       characters: lockChars,
       singleScene: true,
-      negative: 'comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, text, watermark',
+      negative: naiImage ? 'text, watermark' : '',
       nsfw: settings.nsfw === true
     });
     const fullPrompt = (window.NanoImage && window.NanoImage.lastPrompt) || prompt;
     try {
       if (window.NanoGallery) window.NanoGallery.add({ url: url, source: '线下', charName: charName, prompt: fullPrompt, generated: true });
     } catch (e) {}
-    const msgId = attachOfflineSceneImage(url, fullPrompt, charName, opts.targetMsgId);
+    const msgId = attachOfflineSceneImage(url, fullPrompt, charName, targetMsgId || opts.targetMsgId);
     showOfflineImageViewer(url, charName, fullPrompt, msgId);
   } catch (e) {
     showErrorModal('生图失败：' + (e && e.message ? e.message : e));

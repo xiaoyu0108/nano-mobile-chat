@@ -1645,14 +1645,14 @@
                     }
                     if (kind === 'tavern') {
                         if (nanoOnly) {
-                            showInfo('不是 Nano 票根', '没有检测到 Nano 票根数据。酒馆角色卡请使用右上角的「导入酒馆 PNG」入口。');
+                            showInfo('不是 Nano 票根', '没有检测到 Nano 票根数据。角色卡请使用右上角的「导入角色卡 PNG」入口。');
                         } else {
-                            showInfo('这是酒馆角色卡', '请使用右上角的「导入酒馆 PNG」入口导入（需要先完成设备激活）。');
+                            showInfo('这是角色卡', '请使用右上角的「导入角色卡 PNG」入口导入（需要先完成设备激活）。');
                         }
                         resolve(false);
                         return;
                     }
-                    showInfo('无法识别', '这张 PNG 里没有 Nano 票根或酒馆角色卡数据。请确认分享时发送的是原图 / 原文件；截图、微信压缩或从相册转存都会丢掉 PNG 里的数据。');
+                    showInfo('无法识别', '这张 PNG 里没有 Nano 票根或角色卡数据。请确认分享时发送的是原图 / 原文件；截图、微信压缩或从相册转存都会丢掉 PNG 里的数据。');
                     resolve(false);
                 } catch (err) {
                     console.error('PNG 导入失败:', err);
@@ -1685,7 +1685,7 @@
                         try { cardData = unwrapCard(JSON.parse(raw)); } catch (e) {}
                     }
                     if (!cardData) {
-                        showInfo('无法识别', '这个 JSON 不是有效的角色卡（酒馆 / Nano 角色卡 JSON 都可以）。');
+                        showInfo('无法识别', '这个 JSON 不是有效的角色卡（角色卡 JSON 都可以）。');
                         resolve(false);
                         return;
                     }
@@ -1804,12 +1804,12 @@
                         return;
                     }
                     if (kind !== 'tavern') {
-                        showInfo('导入失败', '无法解析此 PNG 图片的数据。请确保它是标准的酒馆角色卡。');
+                        showInfo('导入失败', '无法解析此 PNG 图片的数据。请确保它是标准的角色卡。');
                         return;
                     }
                     const cardData = parseCardDataFromChunks(chunks);
                     if (!cardData) {
-                        showInfo('导入失败', '无法解析此 PNG 图片的数据。请确保它是标准的酒馆角色卡。');
+                        showInfo('导入失败', '无法解析此 PNG 图片的数据。请确保它是标准的角色卡。');
                         return;
                     }
                     const parsed = parseCardData(cardData);
@@ -1821,7 +1821,7 @@
             };
             reader.readAsArrayBuffer(file);
         }).catch(function() {
-            showInfo('导入失败', 'PNG 解压库加载失败，无法导入酒馆 PNG');
+            showInfo('导入失败', 'PNG 解压库加载失败，无法导入角色卡 PNG');
         });
     });
 

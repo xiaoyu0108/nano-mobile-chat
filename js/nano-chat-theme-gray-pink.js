@@ -1488,7 +1488,7 @@ body.nano-chat-inner .bubble-card.location .loc-bubble-map {
       input.addEventListener(ev, onInput);
     });
   }
-  if ((isPrivate || isGroup) && !isNewNanoUI) interval = setInterval(syncComposer, 350);
+  if ((isPrivate || isGroup) && !isNewNanoUI) interval = setInterval(function () { if (document.visibilityState !== 'hidden') syncComposer(); }, 2000);
 
   // 顶栏右侧视频按钮 = 设置页（独立打开 chat_inner 时也能跳转）
   var gear = document.getElementById('topbarAvatar');

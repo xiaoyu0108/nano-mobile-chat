@@ -1012,7 +1012,7 @@
                 return;
             }
         } catch (e) {}
-        location.href = 'chat_inner.html?v=20261203b&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(nm);
+        location.href = 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(nm);
     }
     function openMemberProfile(who){
         if (!who) return;
@@ -2399,7 +2399,7 @@
             } catch (e) {}
         }
         try {
-            location.href = 'chat_inner.html?v=20261203b&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
         } catch (e) {}
     }
 
@@ -2491,7 +2491,7 @@
                 return;
             }
             try {
-                location.href = 'chat_inner.html?v=20261203b&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
+                location.href = 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
             } catch (e) {}
         }).catch(function(){});
     }
@@ -3930,7 +3930,7 @@
 
     // ========== 线下 / 记忆 ==========
     function openOffline(){
-        var url = 'offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(group.name || '群聊') + '&v=20261203b';
+        var url = 'offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(group.name || '群聊') + '&v=20261203e';
         if (window.parent !== window) window.parent.postMessage({ type:'openFullscreen', url:url, title:'线下' }, '*');
         else location.href = url;
     }
@@ -4234,7 +4234,7 @@ messageContainer.addEventListener('click', function(e){
         }, 450);
     });
     function openGroupSetting(){
-        var url = 'group-setting.html?chat=' + encodeURIComponent(chatId) + '&v=20261203b';
+        var url = 'group-setting.html?chat=' + encodeURIComponent(chatId) + '&v=20261203e';
         if (window.parent !== window) window.parent.postMessage({ type:'openFullscreen', url:url, title:'群设置', source:'groups' }, '*');
         else location.href = url;
     }
@@ -4335,7 +4335,7 @@ messageContainer.addEventListener('click', function(e){
         applyGroupRaw(localStorage.getItem(GROUP_KEY) || '');
         markGroupHydrated();
     }
-    setInterval(readGroupStored, 3000);
+    setInterval(function () { if (document.visibilityState !== 'hidden') readGroupStored(); }, 15000);
     window.addEventListener('message', function(e){
         var d = e && e.data;
         if (!d || d.type !== 'groupsDataUpdated') return;

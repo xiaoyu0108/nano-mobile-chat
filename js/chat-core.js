@@ -3742,7 +3742,7 @@
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261203b', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261203e', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -4691,6 +4691,18 @@
         wrap.appendChild(body);
         return wrap;
     }
+    function buildStandaloneThinkRow(thinkText, rowId, time) {
+        const row = document.createElement('div');
+        row.className = 'message-row think-row';
+        row.dataset.id = rowId;
+        row.dataset.type = 'think';
+        if (time) row.dataset.time = time;
+        const content = document.createElement('div');
+        content.className = 'message-content think-content';
+        if (String(thinkText || '').trim()) content.appendChild(buildThinkBlock(thinkText));
+        row.appendChild(content);
+        return row;
+    }
 
     // ===== MCP 工具调用（可折叠，展示在气泡上方，样式同思维链） =====
     function buildToolsBlock(tools) {
@@ -4803,6 +4815,10 @@
         } catch (e) {}
     }
     function createMessageRow(type, text, time, status, id, recalled, isCard, cardData, transcript, translation, quote, isVoice, voiceData, isImage, imageData, grouped, linkPreview) {
+        if (type === 'think') {
+            const thinkMsg = id ? findMessageById(id) : null;
+            return buildStandaloneThinkRow((thinkMsg && thinkMsg.think) || text || '', id || ('msg_' + (++messageIdCounter)), time);
+        }
         // 手动翻译用户自己的气泡时，固定用独立译文气泡显示；其余仍跟随聊天设置。
         let __translationSeparate = translationSeparate();
         if (translation && id) {
@@ -4868,7 +4884,7 @@
         let thinkText = '';
         if (type === 'left') {
             thinkText = (existingThinkMsg && existingThinkMsg.think) || '';
-            if (!thinkText && isNewRow && pendingTurnThink) {
+            if (!thinkText && !isImage && isNewRow && pendingTurnThink) {
                 thinkText = pendingTurnThink;
                 pendingTurnThink = '';
             }
@@ -4877,16 +4893,16 @@
         let toolsList = null;
         if (type === 'left') {
             toolsList = (existingThinkMsg && existingThinkMsg.tools) || null;
-            if (!toolsList && isNewRow && pendingTurnTools && pendingTurnTools.length) {
+            if (!toolsList && !isImage && isNewRow && pendingTurnTools && pendingTurnTools.length) {
                 toolsList = pendingTurnTools;
                 pendingTurnTools = null;
             }
         }
 
         if (toolsList && toolsList.length) row.classList.add('has-tools');
-        if (!recalled) {
         if (toolsList && toolsList.length) content.appendChild(buildToolsBlock(toolsList));
         if (thinkText) content.appendChild(buildThinkBlock(thinkText));
+        if (!recalled) {
         if (isCard) {
             const card = document.createElement('div');
             const extraClass = (cardData.claimed ? ' claimed' : '') +
@@ -5180,6 +5196,8 @@
         // 系统提示（一起听等）：页面中间小框
         if (cardData && cardData.systemNotice) {
             content.innerHTML = '';
+            if (toolsList && toolsList.length) content.appendChild(buildToolsBlock(toolsList));
+            if (thinkText) content.appendChild(buildThinkBlock(thinkText));
             const sNote = document.createElement('div');
             sNote.className = 'recall-notice';
             sNote.textContent = text || '';
@@ -5197,6 +5215,8 @@
         // 撤回消息：页面中间小框，单击展开完整内容，双击删除该提示
         if (recalled) {
             content.innerHTML = '';
+            if (toolsList && toolsList.length) content.appendChild(buildToolsBlock(toolsList));
+            if (thinkText) content.appendChild(buildThinkBlock(thinkText));
             const note = document.createElement('div');
             note.className = 'recall-notice';
             const recalledBody = buildRecallContent(text, isCard, cardData, isVoice, transcript, isImage, imageData);
@@ -5830,6 +5850,22 @@
         });
     }
 
+    function addThinkMessage(thinkText, time) {
+        const t = String(thinkText || '').trim();
+        if (!t) return;
+        const rowId = 'msg_' + (++messageIdCounter);
+        const row = buildStandaloneThinkRow(t, rowId, time);
+        messages.push({
+            id: rowId, type: 'think', text: '', time, status: null,
+            recalled: false, isCard: false, cardData: null,
+            transcript: null, translation: null, quote: null,
+            isVoice: false, voiceData: null, isImage: false, imageData: null,
+            linkPreview: null, favorite: false, rating: null,
+            turn: currentTurn, ts: Date.now(), think: t, tools: null
+        });
+        appendRenderedRow(row);
+        saveMessages();
+    }
     function addMessage(type, text, time, status, recalled, isCard, cardData, transcript, translation, quote, isVoice, voiceData, isImage, imageData, linkPreview) {
         // 记录用户最近发来的图片，供纳米助手 set_avatar 使用（iOS 上模型拿不到图片字节，只能靠这里）
         try {
@@ -7933,7 +7969,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261203b&from=online&meet=' + Date.now();
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261203e&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -8410,7 +8446,7 @@
                     out.tags = out.tags.filter(function (t) { return t && t.kind === 'voice'; });
                 }
                 const beforeIds = {}; messages.forEach(function (m) { if (m && m.id) beforeIds[m.id] = 1; });
-                if (out.cotOn && out.think) pendingTurnThink = out.think;
+                if (out.cotOn && out.think) addThinkMessage(out.think, nowHHMM());
                 for (let i = 0; i < out.bubbles.length; i++) {
                     if (i > 0) await new Promise(r => setTimeout(r, 420));
                     let btext = String(out.bubbles[i] || '');
@@ -9324,7 +9360,7 @@
             // 思维链（开关开启才展示）
             let cotOn = false;
             try { const p = getChatSetting('cotPrompt', ''); const s = getChatSetting('cotEnabled', null); cotOn = (s === null || s === undefined) ? !!p : !!s; } catch (e) {}
-            if (cotOn && obj.think && String(obj.think).trim()) pendingTurnThink = String(obj.think).trim();
+            if (cotOn && obj.think && String(obj.think).trim()) addThinkMessage(String(obj.think).trim(), nowHHMM());
             // 先发几条和照片强相关的话，再发照片——不再只丢一张孤零零的图
             for (let i = 0; i < bubbles.length; i++) {
                 if (i > 0) await new Promise(function (r) { setTimeout(r, 420); });
@@ -13305,8 +13341,10 @@
         const cotSavedP = getChatSetting('cotEnabled', null);
         const cotOnP = (cotSavedP === null || cotSavedP === undefined) ? !!cotPromptP : !!cotSavedP;
         // 正文里没有思考标签时，用接口单独返回的 reasoning_content 兜底（推理模型常见）。
-        pendingTurnThink = cotOnP ? (roundThink || lastReplyReasoning || '') : '';
+        const __standaloneThink = cotOnP ? (roundThink || lastReplyReasoning || '') : '';
+        pendingTurnThink = '';
         lastReplyReasoning = '';
+        if (__standaloneThink) addThinkMessage(__standaloneThink, timeStr);
 
         // 二次清理：防止未闭合 / 多余的思维链标记漏进正文气泡
         replyBody = replyBody
@@ -13716,6 +13754,19 @@
                 } catch (e) {}
             }
             addScheduleChangeCard(__schedChanges, timeStr);
+            // 本轮只有表情包/卡片/撤回消息时，思维链可能一直没被消费：补挂到本轮第一条角色消息上。
+            if (pendingTurnThink) {
+                let __firstTurnLeft = null;
+                for (let __ti = 0; __ti < messages.length; __ti++) {
+                    const __tm = messages[__ti];
+                    if (__tm && __tm.turn === currentTurn && __tm.type === 'left') { __firstTurnLeft = __tm; break; }
+                }
+                if (__firstTurnLeft && !__firstTurnLeft.think) {
+                    __firstTurnLeft.think = pendingTurnThink;
+                    pendingTurnThink = '';
+                    try { renderMessages('keep'); } catch (e) {}
+                }
+            }
             console.log('[Chat] 回复完成，共 ' + sentCount + ' 条消息');
             saveMessages();
         })();
@@ -14253,7 +14304,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261203b&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14400,7 +14451,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261203b&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 
@@ -17923,7 +17974,7 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
             // 纪念日：加载进角色记忆，并检查今天是否有到期的纪念日（由角色自动发卡）
             try { refreshCoupleAnnivNotice().then(function () { try { maybeAutoSendAnniversary(); } catch (e) {} }); } catch (e) {}
             try { setInterval(function () { try { maybeAutoSendAnniversary(); } catch (e) {} }, 30 * 60 * 1000); } catch (e) {}
-            try { setInterval(function () { try { deliverScheduleReports(); } catch (e) {} }, 45 * 1000); } catch (e) {}
+            try { setInterval(function () { try { deliverScheduleReports(); } catch (e) {} }, 90 * 1000); } catch (e) {}
             // 断点续生成：上次离开时回复还没生成完，回到该聊天后继续加载
             try {
                 if (chatPendingGet()) {
@@ -17945,7 +17996,7 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
                 }
             } catch (e) {}
             // 群聊里发起的“邀请角色进群”可能在私聊已打开后才到达，定时补挂邀请卡片
-            setInterval(function () { try { showPendingUserInvite(); } catch (e) {} }, 5000);
+            setInterval(function () { if (document.visibilityState !== 'hidden') { try { showPendingUserInvite(); } catch (e) {} } }, 15000);
         });
     })();
 

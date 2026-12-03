@@ -1347,11 +1347,12 @@
     });
 
     setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
         updateUnsummedUI();
         renderMemoryList();
         // 群聊页不会主动推送消息，这里定时检测自动总结
         if (IS_GROUP && autoSummaryToggle.checked) checkAutoSummary();
-    }, 5000);
+    }, 15000);
 
     // 回到本页时立即刷新未总结条数与记忆列表
     window.addEventListener('focus', function() {

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="../js/nano-runtime.js?v=20261203b"></script>
+<script src="../js/nano-runtime.js?v=20261203e"></script>
 <meta charset="UTF-8">
 <script src="../js/nano-idb.js"></script>
 <script>window.__NANO_FONT_ONLY = true;</script>
-<script defer src="../js/appearance.js?v=20261203b"></script>
+<script defer src="../js/appearance.js?v=20261203e"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="../icons/icon-192.png">
@@ -780,7 +780,7 @@ const clkT=()=>{const d=new Date();return pad2(d.getHours())+':'+pad2(d.getMinut
 const clkD=()=>{const d=new Date();return (d.getMonth()+1)+'月'+d.getDate()+'日 周'+'日一二三四五六'[d.getDay()]};
  WD.clock={w:2,h:2,name:'时间',cls:'tm',fit:true,d:{},sizes:[[2,0.5],[4,0.5],[2,1],[2,2],[4,1],[4,2],[4,3]],
   inner:()=>`<div class="tt" data-clk="t">${clkT()}</div><div class="td" data-clk="d">${clkD()}</div>`};
-setInterval(()=>{document.querySelectorAll('[data-clk="t"]').forEach(e=>e.textContent=clkT());document.querySelectorAll('[data-clk="d"]').forEach(e=>e.textContent=clkD())},1000);
+setInterval(()=>{if(document.visibilityState==='hidden')return;document.querySelectorAll('[data-clk="t"]').forEach(e=>e.textContent=clkT());document.querySelectorAll('[data-clk="d"]').forEach(e=>e.textContent=clkD())},15000);
 Object.assign(WD.photo,{sizes:[[1,0.5],[2,0.5],[4,0.5],[1,1],[2,1],[2,2],[4,2],[2,3],[4,3],[4,4]]});Object.assign(WD.photow,{sizes:[[1,0.5],[2,0.5],[4,0.5],[1,1],[2,1],[2,2],[4,2],[2,3],[4,3],[4,4]]});
 WD.call.sizes=[[2,1],[2,2],[2,3]];WD.bubbles.sizes=[[2,2],[4,2],[4,3]];WD.send.sizes=[[4,0.5],[4,1],[4,2],[4,3]];WD.stats.sizes=[[4,0.5],[4,1],[4,2],[4,3]];
 WD.post.sizes=[[4,2],[4,3],[4,4],[4,5]];WD.menu.sizes=[[4,3],[4,4],[4,5]];WD.about.sizes=[[2,2],[4,2],[4,3],[4,4],[4,5]];
@@ -852,7 +852,7 @@ function loadBuiltinTemplates(){
 ===================================================== */
 const COLS=4, KEY='mpLayout4', IKEY='mpImgs3', IDB_LAYOUT='nano_widget_layout_v1', IDB_IMGS='nano_widget_images_v1', IDB_BG='nano_desktop_bg', IDB_CUSTOM='nano_app_custom', LS_BG='nano_desktop_bg_ls', LS_CUSTOM='nano_app_custom_ls';
 const LAYOUT_REV='2026-11-26-home-desktop2';
-const INITIAL_DESKTOP_URL='../js/nano-desktop-initial.json?v=20261203b';
+const INITIAL_DESKTOP_URL='../js/nano-desktop-initial.json?v=20261203e';
 let DESKTOP_BG=null, APP_CUSTOM={};
 const DOCK_DEFAULT=['chat','api','phone','settings'];
 const APPITEM={}; APPS.forEach(a=>APPITEM[a.id]={id:a.id,c:0,r:0});

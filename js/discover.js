@@ -183,7 +183,7 @@
     ins:     { url: 'ins.html?v=14', title: 'Instagram' },
     couple:  { url: 'couple-spaces.html', title: 'Couple Spaces' },
     halo:    { url: 'halo.html', title: 'Halo' },
-    books:   { url: 'books.html?v=20261126e', title: 'Books' },
+    books:   { url: 'books.html?v=20261203e', title: 'Books' },
     music:   { url: 'music.html', title: 'Music' },
     memorypalace: { url: 'memory palace.html', title: 'Memory Palace', showBack: true },
     imessage: { url: 'imessage.html', title: 'iMessage', showBack: true },

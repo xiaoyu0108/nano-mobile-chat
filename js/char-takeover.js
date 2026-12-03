@@ -73,7 +73,7 @@
         { id: 'moments',   name: '朋友圈',     w: 4, url: 'moments.html' },
         { id: 'ins',       name: 'Instagram',  w: 4, url: 'ins.html' },
         { id: 'halo',      name: 'Halo 社交',  w: 3, url: 'halo.html' },
-        { id: 'books',     name: 'Books',      w: 2, url: 'books.html?v=20261126e' },
+        { id: 'books',     name: 'Books',      w: 2, url: 'books.html?v=20261203e' },
         { id: 'imessage',  name: 'iMessage',   w: 4, url: 'imessage.html' },
         { id: 'favorite',  name: '收藏',       w: 1, url: 'favorite.html' },
         { id: 'discover',  name: '发现',       w: 2, url: 'discover.html' },
@@ -90,9 +90,9 @@
         { id: 'appstore',  name: '应用商店',   w: 2, url: 'appstore.html' },
         { id: 'worldbook', name: '世界书',     w: 2, url: 'worldbook.html' },
         { id: 'fanfic',    name: '同人文',     w: 2, url: 'fanfic.html' },
-        { id: 'beautify',  name: '美化 / 字体', w: 2, url: 'beautify.html?v=20261126f' },
+        { id: 'beautify',  name: '美化 / 字体', w: 2, url: 'beautify.html?v=20261203e' },
         { id: 'schedule',  name: '日程',       w: 2, url: 'schedule.html' },
-        { id: 'travel',    name: '旅途',       w: 2, url: 'travel.html?v=20261126e', withChar: true },
+        { id: 'travel',    name: '旅途',       w: 2, url: 'travel.html?v=20261203e', withChar: true },
         { id: 'memory',    name: '记忆宫殿',   w: 2, url: 'memory.html' },
         { id: 'tide',      name: '月潮',       w: 2, url: 'cycle.html' },
         { id: 'market',    name: '共享集市',   w: 2, url: 'market.html?v=20261126i' },
@@ -235,7 +235,7 @@
     }
     function openTarget(t) {
         var s = shell(); if (!s) return;
-        if (t.kind === 'chat') { s.open('chat_inner.html?v=20261126f&chat=' + enc(t.cid) + '&name=' + enc(t.cname), '', 'main'); return; }
+        if (t.kind === 'chat') { s.open('chat_inner.html?v=20261203e&chat=' + enc(t.cid) + '&name=' + enc(t.cname), '', 'main'); return; }
         if (t.kind === 'group') { s.open('groups.html?group=' + enc(t.gid), '', 'main'); return; }
         if (t.url) {
             var u = t.url;
@@ -487,7 +487,7 @@
         var s = shell();
         if (!s) return;
         // 打开对应聊天，确保角色能在聊天里给出反应（如果已经打开则复用）。
-        try { if (s.open) s.open('chat_inner.html?v=20261126f&chat=' + enc(id) + '&name=' + enc(info.name || 'TA'), '', 'main'); } catch (e) {}
+        try { if (s.open) s.open('chat_inner.html?v=20261203e&chat=' + enc(id) + '&name=' + enc(info.name || 'TA'), '', 'main'); } catch (e) {}
         var payload = { type: 'NANO_TAKEOVER_DENIED', chatId: id, count: n, at: at };
         var tries = 0;
         var send = function () {
@@ -624,7 +624,7 @@
             };
             window.addEventListener('message', onMsg);
             var s = shell();
-            if (s && s.open) s.open('chat_inner.html?v=20261126f&chat=' + enc(info.id) + '&name=' + enc(info.name), '', 'main');
+            if (s && s.open) s.open('chat_inner.html?v=20261203e&chat=' + enc(info.id) + '&name=' + enc(info.name), '', 'main');
             var tries = 0;
             var ask = function () {
                 if (done) return;
@@ -815,7 +815,7 @@
         if (!TK.log.length && !opts.notice) return;
         setStatus('正在把这次的查看放进你们的聊天…');
         var s = shell(); if (!s || !s.postToChat) return;
-        s.open('chat_inner.html?v=20261126f&chat=' + enc(info.id) + '&name=' + enc(info.name), '', 'main');
+        s.open('chat_inner.html?v=20261203e&chat=' + enc(info.id) + '&name=' + enc(info.name), '', 'main');
         await sleep(900);
         if (opts.charSay) {
             try { s.postToChat({ type: 'NANO_CHAR_SAY', chatId: String(info.id), text: String(opts.charSay) }); } catch (e) {}

@@ -259,7 +259,7 @@
         bgStatusEl.textContent = parts.join(' · ');
     }
     renderBgStatus();
-    setInterval(renderBgStatus, 1000);
+    setInterval(function () { if (document.visibilityState !== 'hidden') renderBgStatus(); }, 10000);
 
     // ===== API 悬浮球设置 =====
     var BALL_KEY = 'nanoApiBall';

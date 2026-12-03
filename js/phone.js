@@ -42,7 +42,7 @@ function saveCharWallet(key, value){
     dateEl.textContent = `${week[now.getDay()]} · ${now.getMonth()+1}月${now.getDate()}日`;
   }
   tick();
-  setInterval(tick, 1000);
+  setInterval(() => { if (document.visibilityState !== 'hidden') tick(); }, 15000);
 })();
 
 /* =========================

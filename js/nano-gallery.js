@@ -115,7 +115,11 @@
                 if (i >= big.length) return;
                 var rec = big[i++];
                 NanoImageCache.shrinkDataUrl(rec.url, 1280, 0.8).then(function (d) {
-                    if (d && d !== rec.url) { rec.url = d; return dbPut(rec); }
+                    if (d && d !== rec.url) {
+                        var oldKey = urlKey(rec.url);
+                        rec.url = d;
+                        return dbPut(rec).then(function (ok) { if (ok) dbDelete([oldKey]); });
+                    }
                 }).catch(function () {}).then(next);
             })();
         }).catch(function () {});
@@ -595,6 +599,48 @@
         out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
         return out;
     }
+    function dedupeGalleryCopies() {
+        return Promise.all([dbAll(), Promise.resolve(read())]).then(function (res) {
+            var all = (res[0] || []).concat(res[1] || []);
+            var byUrl = {}, unique = [];
+            all.forEach(function (x) {
+                if (!x || !x.url || isEmojiRecord(x)) return;
+                var uk = urlKey(x.url);
+                if (byUrl[uk]) return;
+                byUrl[uk] = 1;
+                unique.push(x);
+            });
+            var groups = {}, result = [], deleteKeys = [];
+            unique.forEach(function (x) {
+                if (!x.url || !x.prompt || !(Number(x.createdAt) > 0)) { result.push(x); return; }
+                var sig = [x.source || '', x.charName || '', x.prompt || '', Number(x.createdAt) || 0].join('|');
+                (groups[sig] || (groups[sig] = [])).push(x);
+            });
+            Object.keys(groups).forEach(function (sig) {
+                var arr = groups[sig];
+                if (arr.length < 2) { result.push(arr[0]); return; }
+                arr.sort(function (a, b) {
+                    var ad = /^data:image\//i.test(String(a.url)) ? 1 : 0;
+                    var bd = /^data:image\//i.test(String(b.url)) ? 1 : 0;
+                    if (ad !== bd) return bd - ad;
+                    return String(a.url).length - String(b.url).length;
+                });
+                result.push(arr[0]);
+                arr.slice(1).forEach(function (x) {
+                    var k = urlKey(x.url);
+                    if (k !== urlKey(arr[0].url)) deleteKeys.push(k);
+                });
+            });
+            if (deleteKeys.length) {
+                dbDelete(deleteKeys);
+                var delSet = {};
+                deleteKeys.forEach(function (k) { delSet[k] = 1; });
+                write(read().filter(function (x) { return !delSet[urlKey(x && x.url)]; }));
+            }
+            result.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+            return result;
+        }).catch(function () { return null; });
+    }
     function allAsyncCore() {
         var base = all();
         var dbP = dbAll().catch(function () { return []; });
@@ -693,6 +739,8 @@
         try { recoverRemoteImages(12); } catch (e) {}
         try { compactLargeGalleryItems(30); } catch (e) {}
         return Promise.resolve(allAsyncCore()).then(function (list) {
+            return dedupeGalleryCopies().then(function (deduped) { return deduped || list; });
+        }).then(function (list) {
             return emojiUrlSetFromDb().then(function (set) {
                 return (list || []).filter(function (x) {
                     if (!x || !x.url) return false;

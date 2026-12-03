@@ -450,6 +450,32 @@
         return '【人物设定 · 严格对应，禁止混用】\n' + lines.join('\n') +
             '\n每个角色的性别、发色、发型、瞳色和服装只属于该角色本人，禁止互换，也禁止把不同角色的特征合并到同一个人身上。画面描述里的“我/自己/角色”指 char，“你/对方”指 user。';
     }
+    function castGenderCount(chars) {
+        var male = 0, female = 0;
+        (chars || []).forEach(function (c) {
+            var p = String(c && c.prompt || '');
+            if (/男|男生|男孩|男性|男人|少年|\bmale\b|\bboy\b|\bman\b/i.test(p)) male++;
+            else if (/女|女生|女孩|女性|女人|少女|\bfemale\b|\bgirl\b|\bwoman\b/i.test(p)) female++;
+        });
+        return { male: male, female: female };
+    }
+    function syncCastComposition(text, chars) {
+        var g = castGenderCount(chars);
+        if (!g.male || !g.female) return text;
+        var comp = (g.male === 1 && g.female === 1) ? '1girl, 1boy' : (g.female + 'girls, ' + g.male + 'boys');
+        var parts = String(text || '').split(',').map(function (t) { return String(t || '').trim(); }).filter(function (t) {
+            return t && !/^(?:1girl|1boy|2girls|2boys|multiple girls|multiple boys|solo)$/i.test(t);
+        });
+        return comp + (parts.length ? (', ' + parts.join(', ')) : '');
+    }
+    function detectComicIntent(text) {
+        return /(?:comic|manga|4koma|multi[-\s]?panel|multiple views|split screen|panel layout|storyboard|collage|montage|filmstrip|连环画|多格|分镜|条漫|四格|漫画)/i.test(String(text || ''));
+    }
+    function stripMultiPanelTags(text) {
+        return String(text || '').split(',').map(function (t) { return String(t || '').trim(); }).filter(function (t) {
+            return t && !/^(?:comic|manga|4koma|multiple views|split screen|panel layout|storyboard|collage|montage|filmstrip|sequence|multiple scenes|分镜|多格|连环画|拼图)$/i.test(t);
+        }).join(', ');
+    }
     function stripCastAppearance(text, castCount) {
         var s = String(text || '');
         if (!s) return s;
@@ -495,13 +521,21 @@
 
         var cast = normalizeCharacters(opts.characters, isNaiMode || isNai);
         if (cast.length) {
-            finalPrompt = stripCastAppearance(finalPrompt, cast.length);
-            if (!isNai && finalPrompt.indexOf('【人物设定 · 严格对应') < 0) finalPrompt = castBlock(cast) + '\n' + finalPrompt;
+            if (isNai) {
+                finalPrompt = syncCastComposition(stripCastAppearance(finalPrompt, cast.length), cast);
+            } else if (finalPrompt.indexOf('【人物设定 · 严格对应') < 0) {
+                finalPrompt = castBlock(cast) + '\n' + finalPrompt;
+            }
             opts.characters = cast;
         }
-        if (opts.singleScene) {
-            negative = mergePrompt(negative, 'comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence');
-            if (!isNai && finalPrompt.indexOf('【单张画面】') < 0) finalPrompt += '\n【单张画面】只画一个瞬间，不要分镜、多格、连环画、拼图或电影分镜。';
+        var allowComic = detectComicIntent(positive) || !!opts.allowComic;
+        if (opts.singleScene && !allowComic) {
+            if (isNai) {
+                finalPrompt = stripMultiPanelTags(finalPrompt);
+                negative = mergePrompt(negative, 'comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence');
+            } else if (finalPrompt.indexOf('【单张画面】') < 0) {
+                finalPrompt += '\n【单张画面】只画一个瞬间，不要分镜、多格、连环画、拼图或电影分镜。';
+            }
         }
 
         var faceRefs = Array.isArray(opts.faceRefs) ? opts.faceRefs.filter(function (x) { return !!x; }) : [];
