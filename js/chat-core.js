@@ -3742,7 +3742,7 @@
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261203e', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261203j', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -7969,7 +7969,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261203e&from=online&meet=' + Date.now();
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261203j&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -14304,7 +14304,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261203j&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14451,7 +14451,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261203j&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 

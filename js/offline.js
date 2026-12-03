@@ -2757,7 +2757,7 @@ document.getElementById('deleteSelected').onclick = () => {
 // ============================================================
 document.getElementById('settingsBtn').onclick = (e) => {
   try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
-  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261203e') : '?v=20261203e';
+  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261203j') : '?v=20261203j';
   location.href = 'offline-setting.html' + q;
 };
 // 灰樱：卡片 @ 展开/收起玻璃胶囊；char 卡点韩文展开剧情推荐

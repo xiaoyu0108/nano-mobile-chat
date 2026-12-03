@@ -139,7 +139,7 @@
       post({ type: 'openChat', chatId: sessionId, chatName: name || '纳米', chatAvatar: avatar || '' });
       return;
     }
-    location.href = 'chat_inner.html?v=20261203e&chat=' + encodeURIComponent(sessionId) + '&name=' + encodeURIComponent(name || '纳米');
+    location.href = 'chat_inner.html?v=20261203j&chat=' + encodeURIComponent(sessionId) + '&name=' + encodeURIComponent(name || '纳米');
   }
 
   function getChar() {

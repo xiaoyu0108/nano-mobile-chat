@@ -1907,7 +1907,7 @@ function renderSearch() {
       el.onclick = function() {
         const idx = this.dataset.msgidx;
         localStorage.setItem('offline-scroll-to', idx);
-        location.href = 'offline.html?v=20261203e';
+        location.href = 'offline.html?v=20261203j';
       };
     });
   });
@@ -2118,7 +2118,7 @@ function renderCssPreview(css) {
   if (!f.getAttribute('src')) {
     let chat = '';
     try { chat = new URLSearchParams(location.search).get('chat') || ''; } catch (e) {}
-    f.setAttribute('src', 'offline.html?preview=1&v=20261203e' + (chat ? ('&chat=' + encodeURIComponent(chat)) : ''));
+    f.setAttribute('src', 'offline.html?preview=1&v=20261203j' + (chat ? ('&chat=' + encodeURIComponent(chat)) : ''));
   }
   // iframe 就绪后立即套用最新 CSS；未就绪则等 load 事件补发
   if (f.dataset.ready === '1') sendPreviewCss(f);
@@ -2587,7 +2587,7 @@ document.getElementById('backBtn').onclick = function() {
     if (cid) q += 'chat=' + encodeURIComponent(cid);
     if (nm) q += (q ? '&' : '') + 'name=' + encodeURIComponent(nm);
   } catch (e) {}
-  q += (q ? '&' : '') + 'v=20261203e';
+  q += (q ? '&' : '') + 'v=20261203j';
   location.href = 'offline.html' + (q ? '?' + q : '');
 };
 

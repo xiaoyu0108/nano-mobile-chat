@@ -431,6 +431,7 @@
     var backBtn = document.getElementById('backBtn');
     var editBackBtn = document.getElementById('editBackBtn');
     var saveBtn = document.getElementById('saveBtn');
+    var exportBtn = document.getElementById('exportBtn');
     var importBtn = document.getElementById('importBtn');
     var addBtn = document.getElementById('addBtn');
     var editModeBtn = document.getElementById('editModeBtn');
@@ -1050,6 +1051,47 @@
         var importedEntries = [];
         var bookName = baseName;
 
+        // 本项目导出的世界书：保留分组、绑定范围、启用状态和条目设置。
+        if (ext === 'json') {
+            var nativeBook = null;
+            try { nativeBook = JSON.parse(content); } catch (e) { nativeBook = null; }
+            if (nativeBook && nativeBook.nanoWorldbook === true) {
+                var rawNative = nativeBook.entries;
+                var nativeArr = Array.isArray(rawNative) ? rawNative : (rawNative && typeof rawNative === 'object' ? Object.keys(rawNative).map(function(k) { return rawNative[k]; }) : []);
+                var nativeEntries = nativeArr.filter(function(e) { return e && typeof e === 'object'; }).map(function(e) {
+                    var pos = (e.nanoPosition === 'after_char' || e.nanoPosition === 'after_chat' || e.nanoPosition === 'before_char')
+                        ? e.nanoPosition : 'before_char';
+                    return Object.assign(defaultEntry(), e, { id: genId(), position: pos, collapsed: true });
+                });
+                var nativeScope = String(nativeBook.scope || 'global');
+                if (nativeScope !== 'local' && nativeScope !== 'online') nativeScope = 'global';
+                var nativeFile = {
+                    id: 'f_' + Date.now(),
+                    name: String(nativeBook.name || bookName || '世界书'),
+                    entries: nativeEntries,
+                    group: nativeBook.group || null,
+                    scope: nativeScope,
+                    boundCharacters: Array.isArray(nativeBook.boundCharacters) ? nativeBook.boundCharacters.slice() : [],
+                    enabled: nativeBook.enabled !== false,
+                    size: Math.ceil(content.length / 1024) + 'KB',
+                    ext: 'json'
+                };
+                if (nativeFile.group) {
+                    if (!Array.isArray(data.groups)) data.groups = [];
+                    if (!data.groups.some(function(g) { return g && String(g.id) === String(nativeFile.group); })) {
+                        data.groups.push({ id: nativeFile.group, name: nativeFile.group });
+                    }
+                }
+                data.files.push(nativeFile);
+                saveData(data);
+                render();
+                fileInput.value = '';
+                showAlert('导入成功', '已导入 ' + nativeFile.name + '\n共 ' + nativeEntries.length + ' 个条目', null, null, [{ label: '确定',
+                    action: 'ok', type: 'confirm' }]);
+                return;
+            }
+        }
+
         // JSON：尝试按酒馆世界书分条目
         if (ext === 'json') {
             var st = parseSillyTavernWorldbook(content);
@@ -1495,6 +1537,85 @@
             saveData(data);
         }
     }
+
+    function wbToast(msg) {
+        try {
+            var t = document.createElement('div');
+            t.textContent = msg;
+            t.style.cssText = 'position:fixed;left:50%;bottom:80px;transform:translateX(-50%);z-index:2147483647;'
+                + 'background:rgba(0,0,0,.8);color:#fff;font-size:13px;padding:9px 16px;border-radius:12px;'
+                + 'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;pointer-events:none;opacity:0;transition:opacity .2s;';
+            document.body.appendChild(t);
+            requestAnimationFrame(function () { t.style.opacity = '1'; });
+            setTimeout(function () { t.style.opacity = '0'; setTimeout(function () { try { t.remove(); } catch (e) {} }, 250); }, 1800);
+        } catch (e) {}
+    }
+
+    function exportCurrentWorldbook() {
+      try {
+        wbToast('正在准备导出…');
+        var file = data.files.find(function(f) { return f.id === currentFileId; });
+        if (!file) {
+            showAlert('提示', '没有可导出的世界书', null, null, [{ label: '确定', action: 'ok', type: 'confirm' }]);
+            return;
+        }
+        file.name = wbTitle.value.trim() || file.name || '未命名';
+        file.group = wbGroup.value || file.group || null;
+        file.entries = entries;
+        file.scope = file.scope || 'global';
+        if (!Array.isArray(file.boundCharacters)) file.boundCharacters = [];
+        if (fileEnabledToggle) file.enabled = !!fileEnabledToggle.checked;
+        saveData(data);
+
+        var outEntries = {};
+        (entries || []).forEach(function(e, i) {
+            var keys = String(e.keywords || '').split(/[,，、;；\n\r]+/).map(function(s) { return String(s).trim(); }).filter(Boolean);
+            outEntries[String(i)] = Object.assign({}, e, {
+                uid: i,
+                key: keys,
+                keysecondary: [],
+                comment: e.title || '',
+                constant: !!e.permanent || e.keywordEnabled === false,
+                disable: e.enabled === false,
+                nanoPosition: e.position,
+                position: e.position === 'after_char' ? 1 : (e.position === 'after_chat' ? 4 : 0),
+                depth: e.scanDepth,
+                order: e.priority,
+                probability: e.probability,
+                vectorized: !!e.vectorEnabled,
+                selective: e.keywordEnabled !== false
+            });
+        });
+        var payload = {
+            nanoWorldbook: true,
+            version: 1,
+            name: file.name,
+            group: file.group || null,
+            scope: file.scope || 'global',
+            enabled: file.enabled !== false,
+            boundCharacters: (file.boundCharacters || []).slice(),
+            entries: outEntries
+        };
+        var json = JSON.stringify(payload, null, 2);
+        var filename = String(file.name || '世界书').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80) + '.json';
+        var blob = new Blob([json], { type: 'application/json' });
+        if (window.NanoExport && NanoExport.file) {
+            NanoExport.file({ name: filename, text: json, blob: blob, preferShare: true, directDownload: true });
+        } else {
+            var a = document.createElement('a');
+            var url = URL.createObjectURL(blob);
+            a.href = url; a.download = filename; a.rel = 'noopener';
+            document.body.appendChild(a); a.click();
+            wbToast('已开始下载…');
+            setTimeout(function() { try { URL.revokeObjectURL(url); a.remove(); } catch (e) {} }, 1500);
+        }
+      } catch (err) {
+        console.error('[世界书导出]', err);
+        showAlert('导出失败', (err && err.message) ? err.message : '无法导出世界书', null, null, [{ label: '确定', action: 'ok', type: 'confirm' }]);
+      }
+    }
+
+    try { window.__exportWorldbook = exportCurrentWorldbook; } catch (e) {}
 
     function escapeHtml(str) {
         if (!str) return '';

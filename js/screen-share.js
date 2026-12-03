@@ -128,7 +128,7 @@
             };
             window.addEventListener('message', onMsg);
             var s = shell();
-            if (s && s.open) s.open('chat_inner.html?v=20261203e&chat=' + enc(info.id) + '&name=' + enc(info.name), '', 'main');
+            if (s && s.open) s.open('chat_inner.html?v=20261203j&chat=' + enc(info.id) + '&name=' + enc(info.name), '', 'main');
             var tries = 0;
             var ask = function () {
                 if (done) return;

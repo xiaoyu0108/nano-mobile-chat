@@ -999,13 +999,13 @@
       params.set('date', String(cd.date || ''));
       if (cd.title) params.set('title', String(cd.title).slice(0, 120));
       if (cd.thought) params.set('thought', String(cd.thought).slice(0, 600));
-      params.set('v', '20261203e');
+      params.set('v', '20261203j');
       openFull('travel-chat.html?' + params.toString(), '旅途回顾');
       return;
     }
     // 主动报备 / 分享的旅程卡片：打开「旅途」App 里的这段记录。
     if (tripId) params.set('trip', tripId);
-    params.set('v', '20261203e');
+    params.set('v', '20261203j');
     openFull('travel.html?' + params.toString(), '旅途');
   }
   async function openTripChat(cardData) {
