@@ -323,6 +323,19 @@
       } catch (e) { resolve([]); }
     });
   }
+  function genderTagOf(value) {
+    var s = String(value || '').trim();
+    if (!s || s === '未知' || s === '未设定' || s === '其他') return '';
+    if (/男|male|boy|man/i.test(s)) return 'male';
+    if (/女|female|girl|woman/i.test(s)) return 'female';
+    return '';
+  }
+  function appendGenderTag(look, gender) {
+    var s = String(look || '').trim();
+    if (!s || !gender) return s;
+    if (/男|male|boy|man|女|female|girl|woman/i.test(s)) return s;
+    return gender + ', ' + s;
+  }
   function faceLockNote(labels) {
     labels = (labels || []).filter(Boolean);
     if (!labels.length) return '';
@@ -428,13 +441,17 @@
     var userPresent = false;
     var charPresent = true;
     var extraNames = [];
+    var userNameOpt = String(opts.userName || '').trim();
+    var maskNameOpt = String(mask && mask.name || '').trim();
     if (marker) {
       if (/(无人|空镜|无人物|只拍场景|只有风景|不要人物|没有人物)/.test(marker)) {
         sceneOnly = true;
         charPresent = false;
       } else {
         userPresent = /(用户|对方|你和我|我和你|你俩|你们俩|我们|双人|两人|两个人|TA|他|她)/.test(marker)
-          && !/(没有用户|不含用户|不要用户|不见用户)/.test(marker);
+          || (userNameOpt.length >= 2 && marker.indexOf(userNameOpt) >= 0)
+          || (maskNameOpt.length >= 2 && marker.indexOf(maskNameOpt) >= 0);
+        userPresent = userPresent && !/(没有用户|不含用户|不要用户|不见用户)/.test(marker);
         var realCharName = (charObj && charObj.name) ? String(charObj.name) : charName;
         var mentionsMe = /(我|自己|角色)/.test(marker) || marker.indexOf(charName) >= 0 || marker.indexOf(realCharName) >= 0;
         var othersInMarker = [];
@@ -460,8 +477,10 @@
         var hasUserMention = /(用户|对方|你和我|我和你|你俩|你们俩|我们俩|我们两个)/.test(text);
         var partnerCue = /(男朋友|女朋友|男友|女友|老公|老婆|对象|恋人|爱人|伴侣|未婚夫|未婚妻)/.test(text);
         var partnerDateCue = partnerCue && /(一起|约会|见面|旅行|旅游|出游|出去玩|合照|合影)/.test(text);
-        var nameMention = !!(maskName.length >= 2 && text.indexOf(maskName) >= 0);
+        var nameMention = !!((maskName.length >= 2 && text.indexOf(maskName) >= 0) ||
+          (userNameOpt.length >= 2 && userNameOpt !== '用户本人' && text.indexOf(userNameOpt) >= 0));
         userPresent = !hasAbsent && (hasStrong || hasUserMention || hasWeak || partnerCue || nameMention || enCouple.test(text));
+        if (opts.offline && !hasAbsent && !enSolo.test(text)) userPresent = true;
         if (enSolo.test(text) && !enCouple.test(text)) userPresent = false;
         // 没有「人物：」标记时，异地/异国默认不把用户画进同一张照片；真的见面/在一起/同行才例外。
         var cross = isCrossCountryMask(mask, charObj) || hasRemoteFlag(charId);
@@ -550,6 +569,8 @@
     // 参考图优先；某个人没有参考图（或用户清除了参考图）时，改用外貌文字提示词。
     var lookParts = [];
     var characters = [];
+    var userGender = genderTagOf(mask && (mask.gender || mask.sex));
+    var charGender = genderTagOf(charObj && (charObj.gender || charObj.sex));
     if (!sceneOnly) {
       if (sceneUserPresent) {
         var userLook = '';
@@ -558,6 +579,7 @@
           if (userScope === 'char') userLook = String(await chatSettingAsync(charId, 'imagePromptUser', '') || '').trim();
           else userLook = userImagePrompt();
         } catch (e) {}
+        userLook = appendGenderTag(userLook, userGender);
         if (userLook) {
           // 非 NAI 的平铺文字：有参考图时以参考图优先，不再把文字外貌混进正文。
           if (!userHasRef) lookParts.push('用户本人：' + userLook);
@@ -568,6 +590,7 @@
       if (sceneCharPresent) {
         var charLook = '';
         try { charLook = String(await chatSettingAsync(charId, 'imagePrompt', '') || '').trim(); } catch (e) {}
+        charLook = appendGenderTag(charLook, charGender);
         if (charLook) {
           if (!charHasRef) lookParts.push(charName + '：' + charLook);
           characters.push({ name: charName, isUser: false, prompt: charLook });

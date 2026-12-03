@@ -221,7 +221,7 @@
         var female = /她|女生|女孩|少女|女性|女朋友|女友|老婆|姐姐|妹妹|妈妈|女士|姑娘/.test(s);
         var male = /他|男生|男孩|少年|男性|男朋友|男友|老公|哥哥|弟弟|爸爸|先生|男人/.test(s);
         var intimateHint = /做爱|性交|交合|插入|抽插|口交|前戏|缠绵|肌肤相贴|抱在怀里|高潮/.test(s);
-        var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻|靠在一起/.test(s) || intimateHint;
+        var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻|靠在一起/.test(s) || intimateHint || (female && male);
         if (couple) add(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
         else { add(female ? '1girl' : (male ? '1boy' : '1girl')); add('solo'); }
 
@@ -410,6 +410,58 @@
         return out.join(', ');
     }
 
+    var CAST_TRAIT_TAG = /\b(?:hair(?:ed)?|eyes?|skin|freckles|heterochromia|beard|mustache|eyebrows|eyelashes)\b/i;
+    var CAST_DROP_TAG = /^(?:solo|upper body|full body|close-up|cinematic lighting|detailed|depth of field|looking at viewer|looking away|standing|sitting|lying|walking|running|kneeling|smile|crying|angry|blush|surprised|sleepy|expressionless|smug|head tilt|head down|closed eyes|profile)$/i;
+    function cleanCharacterTags(raw) {
+        var parts = String(raw || '').split(',');
+        var out = [], seen = {}, gender = '', hasGender = false;
+        parts.forEach(function (part) {
+            var t = String(part || '').trim();
+            if (!t) return;
+            if (/^(?:1girl|2girls|multiple girls)$/i.test(t)) { if (!gender) gender = 'female'; return; }
+            if (/^(?:1boy|2boys|multiple boys)$/i.test(t)) { if (!gender) gender = 'male'; return; }
+            if (/^(?:male|female)$/i.test(t)) hasGender = true;
+            if (CAST_DROP_TAG.test(t)) return;
+            if (!seen[t]) { seen[t] = 1; out.push(t); }
+        });
+        if (gender && !hasGender) out.unshift(gender);
+        return out.join(', ');
+    }
+    function characterTags(input) {
+        return cleanCharacterTags(localTags(input));
+    }
+    function normalizeCharacters(list, nai) {
+        var arr = Array.isArray(list) ? list : [];
+        return arr.map(function (c) {
+            var raw = String(c && (c.prompt || c.caption) || '').trim();
+            if (!raw) return null;
+            var prompt = raw;
+            if (nai) prompt = /[\u3400-\u9fff]/.test(raw) ? characterTags(raw) : cleanCharacterTags(raw);
+            return { name: String(c && c.name || ''), isUser: !!(c && c.isUser), prompt: prompt };
+        }).filter(function (c) { return c && c.prompt; });
+    }
+    function castBlock(chars) {
+        if (!chars || !chars.length) return '';
+        var lines = chars.map(function (c) {
+            var role = c.isUser ? 'user（用户本人）' : 'char（角色）';
+            var name = c.name ? ('「' + c.name + '」') : '';
+            return '- ' + role + name + '：' + c.prompt;
+        });
+        return '【人物设定 · 严格对应，禁止混用】\n' + lines.join('\n') +
+            '\n每个角色的性别、发色、发型、瞳色和服装只属于该角色本人，禁止互换，也禁止把不同角色的特征合并到同一个人身上。画面描述里的“我/自己/角色”指 char，“你/对方”指 user。';
+    }
+    function stripCastAppearance(text, castCount) {
+        var s = String(text || '');
+        if (!s) return s;
+        return s.split(',').map(function (part) {
+            return String(part || '').trim();
+        }).filter(function (t) {
+            if (!t) return false;
+            if (CAST_TRAIT_TAG.test(t)) return false;
+            if (castCount > 1 && /^solo$/i.test(t)) return false;
+            return true;
+        }).join(', ');
+    }
     async function generate(prompt, opts) {
         opts = opts || {};
         var cfg = await getConfig();
@@ -440,6 +492,17 @@
         var finalPrompt = String(prompt || '').trim();
         // 已由生图室等调用方自己拼过的不要重复加；否则把 API 里的画师串/风格词放在最前面。
         if (positive && finalPrompt.indexOf(positive) < 0) finalPrompt = positive + ', ' + finalPrompt;
+
+        var cast = normalizeCharacters(opts.characters, isNaiMode || isNai);
+        if (cast.length) {
+            finalPrompt = stripCastAppearance(finalPrompt, cast.length);
+            if (!isNai && finalPrompt.indexOf('【人物设定 · 严格对应') < 0) finalPrompt = castBlock(cast) + '\n' + finalPrompt;
+            opts.characters = cast;
+        }
+        if (opts.singleScene) {
+            negative = mergePrompt(negative, 'comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence');
+            if (!isNai && finalPrompt.indexOf('【单张画面】') < 0) finalPrompt += '\n【单张画面】只画一个瞬间，不要分镜、多格、连环画、拼图或电影分镜。';
+        }
 
         var faceRefs = Array.isArray(opts.faceRefs) ? opts.faceRefs.filter(function (x) { return !!x; }) : [];
         var faceRef = String(opts.faceRef || faceRefs[0] || '');
@@ -574,6 +637,7 @@
         getConfig: getConfig,
         getPrompts: getPrompts,
         buildNaiBody: buildNaiBody,
-        localTags: localTags
+        localTags: localTags,
+        characterTags: characterTags
     };
 })();

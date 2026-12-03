@@ -3742,7 +3742,7 @@
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261202w', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261203a', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -7933,7 +7933,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261202w&from=online&meet=' + Date.now();
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261203a&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -10388,20 +10388,37 @@
         return null;
     }
 
+    function rewriteDescPeople(text, charName, userName, charPresent, userPresent) {
+        let s = String(text || '');
+        if (!s || !/[\u3400-\u9fff]/.test(s)) return s;
+        if (!charPresent && !userPresent) return s;
+        if (charPresent && userPresent) s = s.replace(/我们/g, charName + '和' + userName);
+        else if (charPresent) s = s.replace(/我们/g, charName);
+        else if (userPresent) s = s.replace(/我们/g, userName);
+        if (userPresent) s = s.replace(/你们/g, userName + '们').replace(/你/g, userName);
+        if (charPresent) s = s.replace(/我/g, charName);
+        else if (userPresent) s = s.replace(/我/g, userName);
+        return s;
+    }
+
     function buildImagePrompt(desc) {
         const descText = String(desc || '').trim();
         // 判断是不是「日常随拍」：夕阳、咖啡、桌面、宠物、街景等不需要强行出现角色本人。
         const portraitish = /(自拍|人像|肖像|正脸|侧脸|全身照|半身照|写真|合影|穿着|裙子|西装|校服|睡衣|对镜拍|selfie|portrait)/i.test(descText);
         const sceneish = /(夕阳|日落|日出|天空|云|咖啡|电脑|键盘|桌面|书桌|街|路|花|树|海|山|夜景|窗|雨|食物|早餐|午餐|晚餐|蛋糕|奶茶|小狗|猫|宠物|日常|随手拍|角落|风景|房间|床|灯|地铁|公交|车站|校园|办公室)/i.test(descText);
+        const personish = /(我|你|他|她|自己|人物|人像|脸|五官|男人|女人|男生|女生|男孩|女孩|单人|一人|两个人|自拍|全身|半身|特写|坐|站|躺|趴|走|跑|靠|抱|牵|吻|笑|看镜头|穿|戴|睡|醒|回头|背影)/.test(descText);
         const cast = imageCastOf(descText);
-        const sceneOnly = (cast ? (!cast.char && !cast.user) : (sceneish && !portraitish));
+        const sceneOnly = (cast ? (!cast.char && !cast.user) : (sceneish && !portraitish && !personish));
         const charPresent = cast ? !!cast.char : !sceneOnly;
         const userPresent = cast ? !!cast.user : /我们|两人|一起|和我|跟你|和你|双人|合影/.test(descText);
+        const castCharName = String((characterData && characterData.name) || chatName || '角色');
+        const castUser = (typeof getCurrentUser === 'function' && getCurrentUser()) || null;
+        const castUserName = String((castUser && castUser.name) || '用户');
         // 角色身份/人种护栏：中国人被画成老外，多半是因为生图请求里根本没提国籍。
         let subject = '';
         try {
             if (characterData && !sceneOnly && charPresent) {
-                const nm = characterData.name || chatName || '角色';
+                const nm = castCharName;
                 const nat = String(characterData.nationality || '').trim();
                 const sex = String(characterData.gender || '').trim();
                 const bits = [];
@@ -10429,11 +10446,16 @@
         // 只发对应的人（NAI 走 char_captions，其它模型走文字提示词）。
         if (subject) parts.push(subject);
         if (faceNote) parts.push(faceNote);
+        if (!sceneOnly) {
+            parts.push('【人物严格对应】画面描述里的第一人称（我/自己）指 char「' + castCharName + '」，第二人称（你）指 user「' + castUserName + '」。每个角色的性别、发色、发型、瞳色和服装必须严格按各自设定绘制，禁止互换，禁止把不同角色的特征混到同一个人身上。');
+            parts.push('【单张画面】只画这一轮最有张力的一个瞬间，不要分镜、多格、连环画、拼图或电影分镜；如果本轮有多个阶段，只选着墨最多、最能代表角色关系和情绪的那一幕。');
+        }
         if (!sceneOnly) parts.push(angleNote);
         if (sceneOnly) parts.push(sceneNote);
         const ctx = recentImageContext(descText);
         if (ctx) parts.push('【最近的对话上下文，只用于画面参考】\n' + ctx);
-        if (descText) parts.push(descText);
+        const labeledDesc = rewriteDescPeople(descText, castCharName, castUserName, charPresent, userPresent);
+        if (labeledDesc) parts.push(labeledDesc);
         return parts.join('\n');
     }
 
@@ -10564,8 +10586,7 @@
                     faceRef = lock.faceRef || faceRefs[0] || '';
                 }
                 if (lock.note) { prompt += '\n' + lock.note; body.prompt = prompt; }
-                // 参考图优先；非 NAI 把外貌补进正文。NAI 下改成独立角色提示词，避免两人融合。
-                if (lock.appearance && !naiImage) { prompt += '\n' + lock.appearance; body.prompt = prompt; }
+                if (lock.appearance && !naiImage && !(lock.characters && lock.characters.length)) { prompt += '\n' + lock.appearance; body.prompt = prompt; }
             }
         } catch (e) {}
         const hasFace = !!(faceRef && faceRef.trim() !== '');
@@ -10597,8 +10618,8 @@
             return {
                 name: c && c.name || '',
                 isUser: !!(c && c.isUser),
-                prompt: (naiImage && /[\u3400-\u9fff]/.test(raw) && window.NanoImage && NanoImage.localTags)
-                    ? (NanoImage.localTags(raw) || raw)
+                prompt: (naiImage && /[\u3400-\u9fff]/.test(raw) && window.NanoImage)
+                    ? ((NanoImage.characterTags ? NanoImage.characterTags(raw) : NanoImage.localTags(raw)) || raw)
                     : raw
             };
         }).filter(function (c) { return !!c.prompt; });
@@ -10612,7 +10633,8 @@
                     size: '1024x1024',
                     faceRef: faceRef,
                     faceRefs: refs,
-                    characters: naiImage ? lockChars : undefined,
+                    characters: lockChars,
+                    singleScene: true,
                     nsfw: false
                 });
                 return await registerImage(u);
@@ -14231,7 +14253,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202w&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261203a&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14378,7 +14400,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261202w&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261203a&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 

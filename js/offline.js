@@ -6026,7 +6026,7 @@ function offlineLocalImageTags(text, charName) {
   var tags = [];
   var female = /她|女生|女孩|少女|女性|女朋友|女友|老婆|姐姐|妹妹|妈妈|女士/.test(s);
   var male = /他|男生|男孩|少年|男性|男朋友|男友|老公|哥哥|弟弟|爸爸|先生/.test(s);
-  var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻/.test(s);
+  var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻/.test(s) || (female && male);
   if (couple) {
     tags.push(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
   } else {
@@ -6125,41 +6125,68 @@ function attachOfflineSceneImage(url, prompt, charName, targetMsgId) {
   return target.id;
 }
 
+function offlinePickFocusMoment(text) {
+  var s = String(text || '');
+  if (!s.trim()) return '';
+  s = s.replace(/<think>[\s\S]*?<\/think>/gi, ' ')
+    .replace(/\[heart:[^\]]*\]/gi, ' ')
+    .replace(/\[bar:[^\]]*\][\s\S]*?\[\/bar\]/gi, ' ')
+    .replace(/\[\/?bar[^\]]*\]/gi, ' ')
+    .replace(/\[plot:[\s\S]*?\]/gi, ' ');
+  var lines = s.split(/\n+/).map(function (line) {
+    return String(line || '').replace(/^[\s>*#\-•·\d.、]+/, '').trim();
+  }).filter(function (line) { return line.length >= 8; });
+  if (!lines.length) return s.slice(0, 520);
+  var best = '', bestScore = -1;
+  lines.forEach(function (line) {
+    var quotes = (line.match(/[“”"「」『』]/g) || []).length;
+    if (/^[“"「『]/.test(line) && quotes >= 2 && line.length < 80) return;
+    var score = Math.min(line.length, 220) - quotes * 6;
+    if (/(抱|搂|吻|亲|贴|靠|坐|躺|握|牵|抚|拥|依偎|倚|触|看|望|笑|哭|颤|呼吸|心跳|沉默|转身|低头|抬头|闭眼)/.test(line)) score += 45;
+    if (/(床|窗|雨|夜|灯|阳光|月|房间|客厅|街|海|沙滩|沙发|桌|咖啡|浴|餐厅|车|雪|风|花|树|厨房|阳台|天台|教室|办公室)/.test(line)) score += 22;
+    if (/(衣服|衬衫|裙|外套|睡衣|浴巾|西装|校服|围巾|发|眼|唇|手|肩|腰|腿)/.test(line)) score += 15;
+    if (/(之后|后来|第二天|次日|过了一会|随后|傍晚|深夜)/.test(line)) score -= 30;
+    if (score > bestScore) { bestScore = score; best = line; }
+  });
+  if (!best) best = lines.join(' ').slice(0, 520);
+  if (best.length > 420) {
+    var sentences = best.match(/[^。！？!?…\n]+[。！？!?…]?/g) || [best];
+    var ranked = sentences.map(function (x, i) {
+      return { i: i, s: x, score: x.length + ((/(抱|吻|靠|坐|躺|触|呼吸|看|望|笑)/.test(x)) ? 30 : 0) };
+    }).sort(function (a, b) { return b.score - a.score; }).slice(0, 2).sort(function (a, b) { return a.i - b.i; });
+    best = ranked.map(function (x) { return x.s; }).join('') || best;
+  }
+  return best.slice(0, 520);
+}
+
 async function generateSceneImage(opts) {
   opts = opts || {};
   if (window.__offlineGenBusy) return;
   if (!window.NanoImage) { showToast('生图模块未加载'); return; }
   window.__offlineGenBusy = true;
-  const recent = (messages || []).slice(-6).map(function (m) {
-    return (m.role === 'user' ? '用户' : (settings.charName || '角色')) + '：' + String(m.content || '').slice(0, 400);
-  }).join('\n');
-  // 本轮重点：最后一条角色回复 + 最后一条用户消息。线下生图要围绕“此刻”，
-  // 不是把十几条历史一起塞进去；如果一轮里包含事前/过程中/事后，只抓最有张力的那一幕。
+  const charName = settings.charName || '角色';
+  const userName = settings.userName || '用户';
   let __lastUser = '', __lastChar = '';
   (messages || []).slice().reverse().some(function (m) {
     const txt = String((m && m.content) || '').trim();
     if (!txt) return false;
-    if (m.role === 'user') { if (!__lastUser) __lastUser = txt.slice(0, 800); }
-    else if (!__lastChar) __lastChar = txt.slice(0, 1200);
+    if (m.role === 'user') { if (!__lastUser) __lastUser = txt; }
+    else if (!__lastChar) __lastChar = txt;
     return __lastUser && __lastChar;
   });
-  const roundText = [__lastUser ? ('用户：' + __lastUser) : '', __lastChar ? ((settings.charName || '角色') + '：' + __lastChar) : ''].filter(Boolean).join('\n');
-  const focusText = roundText || recent || '两人安静地待在一起';
-  const charName = settings.charName || '角色';
-  const fallbackPrompt = '根据下面「本轮最新剧情」生成一张电影感画面。只抓这一轮最重要的瞬间：如果本轮包含事前、过程中、事后多个阶段，不要画成分镜/拼图，选最有张力、最能代表两人关系和情绪的那一幕。亲密场景重点表现两人的缠绵、呼吸、体温、贴合和情绪，不要器官特写。画面里如果有角色，要符合角色人设和当前场景；不要出现文字、字幕、水印。\n角色：' + charName + '\n本轮最新剧情：\n' + focusText + '\n\n画面要求：自然光、真实质感、构图完整，情绪贴合当前对话。';
+  const focusText = offlinePickFocusMoment(__lastChar) || offlinePickFocusMoment(__lastUser) || '两人安静地待在一起';
+  const hasOverride = !!String(opts.promptOverride || '').trim();
+  const fallbackPrompt = '根据下面「本轮画面」生成一张电影感画面。只画这一轮着墨最多、最有张力的一个瞬间：如果本轮包含事前、过程中、事后多个阶段，不要画成分镜/拼图/连环画，只选最能代表角色关系和情绪的那一幕。亲密场景重点表现角色之间的缠绵、呼吸、体温、贴合和情绪，不要器官特写。画面里的人物必须严格对应：char 是「' + charName + '」，user 是「' + userName + '」，每个角色的性别、发色、发型、瞳色和服装各自独立，禁止互换或混用。不要出现文字、字幕、水印。\nchar：' + charName + '\nuser：' + userName + '\n本轮画面：\n' + focusText + '\n\n画面要求：自然光、真实质感、构图完整，情绪贴合当前对话。';
   setGenStatus(true);
   const naiImage = await offlineImageIsNai();
-  // NAI 只认英文 tag。这里直接用本地词表转换，不再额外调用一次文本 API，
-  // 避免每生一张图都多花一次额度、多等一轮。
   const localTagFn = (window.NanoImage && NanoImage.localTags) ? NanoImage.localTags : offlineLocalImageTags;
-  const scenePrompt = String(opts.promptOverride || '').trim() || fallbackPrompt;
+  const scenePrompt = hasOverride ? String(opts.promptOverride || '').trim() : fallbackPrompt;
   let faceRef = '';
   let faceRefs = [];
   let lock = null;
   try {
     if (window.NanoFaceLock && NanoFaceLock.build) {
-      // 用未翻译的原始场景判断出场人物；NAI 的英文 tag 里没有“你/我”这些线索。
-      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt + '\n' + focusText, { charName: charName, offline: true, maxRefs: 4 });
+      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt + '\n' + focusText, { charName: charName, userName: userName, offline: true, maxRefs: 4 });
       faceRef = lock.faceRef || '';
       faceRefs = lock.refs || [];
     } else if (window.NanoFaceRef && NanoFaceRef.get) faceRef = await NanoFaceRef.get(offlineChatId || '');
@@ -6168,38 +6195,32 @@ async function generateSceneImage(opts) {
       if (fr) { try { faceRef = JSON.parse(fr); } catch (e) { faceRef = fr; } }
     }
   } catch (e) {}
-  // NAI V4：把 char / user 的外貌拆成各自的角色提示词，避免两人的发色/瞳色/服装
-  // 被平铺进同一个正面 tag 后融合到同一个人身上。
   const lockChars = (lock && Array.isArray(lock.characters) ? lock.characters : []).map(function (c) {
-    const raw = String(c && (c.prompt || '') || '').trim();
     return {
       name: c && c.name || '',
       isUser: !!(c && c.isUser),
-      prompt: (/[\u3400-\u9fff]/.test(raw) ? localTagFn(raw, charName) : raw)
+      prompt: String(c && (c.prompt || '') || '').trim()
     };
   }).filter(function (c) { return !!c.prompt; });
   let prompt;
   if (naiImage) {
-    const tagSource = (String(opts.promptOverride || '').trim() ? (scenePrompt + '\n' + focusText) : scenePrompt) + '\n' + recent;
-    prompt = localTagFn(tagSource, charName) || scenePrompt;
-    // 有结构化角色提示词就交给 NAI V4 分角色；只有拿不到结构时才退回平铺。
+    prompt = localTagFn(hasOverride ? scenePrompt : focusText, charName) || scenePrompt;
     if (!lockChars.length && lock && lock.appearance) {
       const look = String(lock.appearance);
       prompt += (look && /[\u3400-\u9fff]/.test(look)) ? (', ' + localTagFn(look, charName)) : ('\n' + look);
     }
   } else {
     prompt = scenePrompt;
-    if (String(opts.promptOverride || '').trim()) {
-      prompt += '\n【构图要求】只生成单张完整画面，不要分镜/拼图；如果本轮包含多个阶段，选最有张力、最能代表两人关系的一瞬。';
-    }
     if (lock && lock.note) prompt += '\n' + lock.note;
-    if (lock && lock.appearance) prompt += '\n' + lock.appearance;
+    if (lock && lock.appearance && !lockChars.length) prompt += '\n' + lock.appearance;
   }
   try {
     const url = await window.NanoImage.generate(prompt, {
       faceRef: faceRef,
       faceRefs: faceRefs,
-      characters: naiImage ? lockChars : undefined,
+      characters: lockChars,
+      singleScene: true,
+      negative: 'comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, text, watermark',
       nsfw: settings.nsfw === true
     });
     const fullPrompt = (window.NanoImage && window.NanoImage.lastPrompt) || prompt;
