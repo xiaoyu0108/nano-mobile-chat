@@ -3742,7 +3742,7 @@
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261203a', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261203b', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -7933,7 +7933,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261203a&from=online&meet=' + Date.now();
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261203b&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -14253,7 +14253,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261203a&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261203b&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14400,7 +14400,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261203a&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261203b&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 
@@ -15589,10 +15589,17 @@
             if (!cfg || !cfg.mainUrl || !cfg.mainKey || !cfg.mainModel) return null;
             const url = toV1Base(resolveApiHost(cfg.mainUrl)) + '/chat/completions';
             const persona = (characterData && (characterData.setting || characterData.desc || characterData.persona)) || '';
+            const foreign = isForeignChar() || isCantoneseChar();
+            const lang = charLanguageName() || '英文';
+            const transLabel = /粤语|粵語|cantonese/i.test(lang) ? '普通话' : '中文';
             const sys = '你是角色「' + displayName() + '」。你刚结束一段日程，想随手和对方分享，不是汇报工作，也不是写总结。'
                 + '严格保持人设，不要 OOC、不要油腻情话。只输出合法 JSON，不要解释、不要 markdown。'
                 + '格式：{"bubble":"给 user 发的 2~4 条很短的口语气泡，用单个全角竖线 ｜ 分隔","title":"报备卡片标题，不超过12字","note":"卡片正文，40-100字，写你刚做了什么、现场细节和感受"}'
-                + '。bubble 要像随手分享日常，不要用「给你报备」「别担心」「我没乱跑」这种汇报腔；示例：宝宝给你看｜今天去江边吹风了｜风有点冷，但江面很好看';
+                + (foreign
+                    ? ('你的母语是' + lang + '。bubble 里每一条气泡都必须写成「' + lang + '原文||' + transLabel + '翻译」，用两个半角竖线 || 分隔原文和翻译，不能只发' + transLabel + '；多条气泡之间仍用单个全角竖线 ｜ 分隔。示例：Bonjour, je suis au parc||你好，我在公园｜Il fait beau||天气很好。title 和 note 用简体中文。')
+                    : '')
+                + '。bubble 要像随手分享日常，不要用「给你报备」「别担心」「我没乱跑」这种汇报腔；示例：'
+                + (foreign ? 'Je suis au parc||我在公园｜Il fait beau||天气很好。' : '宝宝给你看｜今天去江边吹风了｜风有点冷，但江面很好看。');
             const usr = '角色设定：' + String(persona).slice(0, 1500)
                 + '\n日程：' + String(r.title || '') + '；地点：' + String(r.place || '') + '；时间：' + String(r.start || '') + '-' + String(r.end || '')
                 + '；原备注：' + String(r.note || '') + '；日期：' + String(r.date || '')
@@ -15670,12 +15677,21 @@
             const r = list[0];
             if (r) {
                 const txt = await generateReportText(r);
-                const bubble = (txt && txt.bubble) || ('刚从' + (r.place || r.title || '外面') + '回来，' + (r.note || '今天也发生了些小事'));
+                const foreign = isForeignChar() || isCantoneseChar();
+                let bubble = (txt && txt.bubble) || (!foreign ? ('刚从' + (r.place || r.title || '外面') + '回来，' + (r.note || '今天也发生了些小事')) : '');
+                if (foreign && bubble && bubble.indexOf('||') < 0) bubble = '';
                 if (bubble) {
                     let parts = [];
                     try { parts = splitReportBubbles(bubble, 4); } catch (e) { parts = []; }
                     if (!parts.length) parts = [bubble];
-                    parts.forEach(function (line) { addMessage('left', line, timeStr); });
+                    parts.forEach(function (line) {
+                        var sep = line.indexOf('||');
+                        if (sep > -1) {
+                            addMessage('left', line.slice(0, sep).trim(), timeStr, undefined, undefined, undefined, undefined, undefined, line.slice(sep + 2).trim() || undefined);
+                        } else {
+                            addMessage('left', line, timeStr);
+                        }
+                    });
                 }
                 addMessage('left', '', timeStr, null, false, true, {
                     cardType: 'scheduleReport',

@@ -350,15 +350,15 @@ textarea.ta:focus,.inp:focus{border-color:var(--ink)}
 <div class="ov" id="ov"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
 
-<script src="../js/nano-runtime.js?v=20261203a"></script>
+<script src="../js/nano-runtime.js?v=20261203b"></script>
 <script>window.__NANO_FONT_ONLY = true;</script>
-<script src="../js/appearance.js?v=20261203a"></script>
+<script src="../js/appearance.js?v=20261203b"></script>
 <script src="../js/nano-idb.js?v=20261106a"></script>
 <script src="../js/nano-gallery.js?v=20261106a"></script>
 <script src="../js/localforage.min.js?v=20261106a"></script>
 <script src="../js/mem-link.js?v=20261111a"></script>
 <script src="../js/travel-store.js?v=20261112b"></script>
-<script src="../js/travel-api.js?v=20261203a"></script>
+<script src="../js/travel-api.js?v=20261203b"></script>
 <script>
 /* ================= 配置 / 对接口子 ================= */
 const TravelAPI = window.NanoTravelAPI || window.TravelAPI || {};
@@ -865,6 +865,8 @@ function normalizeTripJson(j,c){
     place: String(t.place || t.to || '附近'), date, time,
     no: String(t.no || ''), seat: String(t.seat || ''), price: Number(t.price)||0,
     note: String(t.thought || t.note || '').trim(), thought: String(t.thought || t.note || '').trim(),
+    thoughtZh: String(t.thoughtZh || '').trim(),
+    bubble: String(t.bubble || '').replace(/[ \t]*｜[ \t]*/g, '\n').trim(),
     caption: String(t.caption || '').trim(), photoPrompt: String(t.photoPrompt || '').trim(),
     owner: 'char', source: 'api', charId: String(c.id), charName: c.name || 'TA'
   };
@@ -891,12 +893,18 @@ async function generateTripRecordAI(c, opts){
   opts = opts || {};
   const persona = charPersona(c);
   const mask = MASK || { name:'我' };
+  const foreign = travelCharForeign(c);
+  const langName = String((c && c.language) || '').trim() || '你的母语';
+  const transLabel = /粤语|粵語|cantonese/i.test(langName) ? '普通话' : '中文';
   const sys = '你是角色「' + (c.name||'TA') + '」。请以第一人称，生成一条真实、具体的个人出行记录。'
     + '必须严格保持人设，严禁 OOC、霸总腔、油腻情话、爹味说教；不要命令、强迫或贬低用户。'
     + (persona ? ('角色设定：' + String(persona).slice(0, 1600) + '。') : '')
+    + (foreign
+      ? ('你的母语是' + langName + '。thought 用母语写，thoughtZh 给对应的' + transLabel + '翻译；bubble 里每一条气泡都必须写成「' + langName + '原文||' + transLabel + '翻译」，用两个半角竖线 || 分隔原文和翻译，不能只发' + transLabel + '；多条气泡之间用单个全角竖线 ｜ 分隔。示例：Bonjour, je suis au parc||你好，我在公园｜Il fait beau||天气很好。caption 用简体中文。')
+      : ('thoughtZh 留空字符串；bubble 用简体中文。'))
     + '只输出合法 JSON，不要任何解释。格式：'
-    + '{"type":"hsr|train|plane|taxi|bike|bus","from":"出发地","to":"到达地","place":"目的地/地点","date":"YYYY-MM-DD","time":"HH:MM","no":"车次/航班/车牌","seat":"座位/里程","price":数字,"thought":"一句真实心得，40字以内","caption":"对拍立得画面的一句客观说明，不要写心得/感悟，24字以内","photoPrompt":"用于生图的画面描述"}'
-    + '。要求：地点、交通方式符合角色的国籍、城市、职业和生活习惯；票根信息要像真的；不要每次都去同一个地方；thought 要像角色自己写的一句话，不要解释成旁白。';
+    + '{"type":"hsr|train|plane|taxi|bike|bus","from":"出发地","to":"到达地","place":"目的地/地点","date":"YYYY-MM-DD","time":"HH:MM","no":"车次/航班/车牌","seat":"座位/里程","price":数字,"thought":"一句真实心得，40字以内","thoughtZh":"中文翻译或空","bubble":"发给用户的 2~4 条很短的口语气泡，用单个全角竖线 ｜ 分隔","caption":"对拍立得画面的一句客观说明，不要写心得/感悟，24字以内","photoPrompt":"用于生图的画面描述"}'
+    + '。要求：地点、交通方式符合角色的国籍、城市、职业和生活习惯；票根信息要像真的；不要每次都去同一个地方；thought 要像角色自己写的一句话，不要解释成旁白；bubble 要像随手分享日常，不要用「给你报备」「别担心」「我没乱跑」这种汇报腔。';
   const usr = '今天是 ' + dateStr() + '。' + (opts.report ? '你要向「' + (mask.name||'用户') + '」报备一段你最近的出行。' : '请生成一段你最近独自出门的记录。')
     + (opts.place ? ('目的地可以是：' + opts.place + '。') : '')
     + (opts.from ? ('出发地：' + opts.from + '。') : '');
@@ -1040,7 +1048,8 @@ async function generateReportForChar(){
     await TravelStore.addCharTrip(c.id, rec);
     await TravelStore.addPendingReport(c.id, {
       tripId: rec.tripId, title: rec.place, place: rec.place, date: rec.date,
-      thought: rec.thought, caption: rec.caption, note: rec.thought, img: rec.polaroid || ''
+      thought: rec.thought, thoughtZh: rec.thoughtZh, bubble: rec.bubble,
+      caption: rec.caption, note: rec.thought, img: rec.polaroid || ''
     });
     // 手动报备也算一次分享，5 天内不再自动报备，避免紧接着又弹一张卡。
     try{ localStorage.setItem('nano_travel_share_at_' + (MASK.id||'default'), JSON.stringify({ at:Date.now(), charId:String(c.id) })); }catch(e){}
@@ -1113,7 +1122,8 @@ async function maybeRandomPolaroid(){
     if(url) await TravelStore.updateTrip(trip.id, { polaroid:url, caption:trip.caption||'' });
     await TravelStore.addPendingReport(c.id, {
       tripId: trip.tripId || trip.id, title: trip.place || trip.to, place: trip.place || trip.to,
-      date: trip.date, thought: trip.thought || trip.note, caption: trip.caption, note: trip.thought || trip.note, img: url
+      date: trip.date, thought: trip.thought || trip.note, thoughtZh: trip.thoughtZh || '', bubble: trip.bubble || '',
+      caption: trip.caption, note: trip.thought || trip.note, img: url
     });
     TravelStore.savePolaroidState(Object.assign({}, state, { lastAt:Date.now(), charId:String(c.id), tripId:trip.id }));
     try{ localStorage.setItem(shareKey, JSON.stringify({ at:Date.now(), charId:String(c.id) })); }catch(e){}
