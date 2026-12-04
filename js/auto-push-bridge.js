@@ -13,6 +13,8 @@
     var ACT_KEY = 'nano_chat_activity';
     var lastPull = 0;
     var busy = false;
+    var dueTimer = null;
+    var dueOverdueTries = 0;
 
     function readJSON(key, fallback) {
         try {
@@ -275,6 +277,39 @@
         });
     }
 
+    // 前台到点补拉：服务端返回 nextMsgAt / nextMomentAt 后，在到点 + 8 秒（给 cron 留时间）
+    // 主动 pull 一次。这样即使 Web Push 系统通知被拦掉，只要 App 开着也能看到消息。
+    function scheduleDuePull(info) {
+        try { if (dueTimer) { clearTimeout(dueTimer); dueTimer = null; } } catch (e) {}
+        var at = 0;
+        try {
+            var msgAt = Number(info && info.nextMsgAt) || 0;
+            var mAt = Number(info && info.nextMomentAt) || 0;
+            if (msgAt && mAt) at = Math.min(msgAt, mAt);
+            else at = msgAt || mAt || 0;
+        } catch (e) { at = 0; }
+        if (!at) return;
+        var now = Date.now();
+        var delay = at - now + 8000;
+        if (at <= now) {
+            // 已过点（cron 还没跑到 / 上次生成失败正在重试）：最多每分钟补拉一次，
+            // 连续 12 分钟仍没变化就停下，等下次回前台 / 服务端更新排期再继续。
+            dueOverdueTries += 1;
+            if (dueOverdueTries > 12) return;
+            delay = 60000;
+        } else {
+            dueOverdueTries = 0;
+            if (delay < 8000) delay = 8000;
+        }
+        // 超过 12 小时的排期没必要用 setTimeout 占着（前台早就切走/重建了）。
+        if (delay > 12 * 3600 * 1000) return;
+        dueTimer = setTimeout(function () {
+            dueTimer = null;
+            if (document.hidden) return;   // 后台交给系统推送，不再补拉
+            pull(true);
+        }, delay);
+    }
+
     async function pull(force) {
         if (busy) return;
         var uid = currentUserId();
@@ -293,6 +328,9 @@
             var data = await resp.json().catch(function () { return {}; });
             messages = Array.isArray(data.messages) ? data.messages : [];
             moments = Array.isArray(data.moments) ? data.moments : [];
+            // 服务端排期：在前台时到点主动补拉一次。系统推送被厂商/浏览器拦截、
+            // 或 cron 比界面显示的「下次」晚几秒时，也不会出现「到点了却没有消息」。
+            scheduleDuePull(data);
         } catch (e) { return; }
         finally { busy = false; }
 

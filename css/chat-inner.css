@@ -1507,6 +1507,8 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     .message-avatar { width: 30px; height: 30px; font-size: 12px; }
     .message-row.left .message-avatar { margin-right: 6px; }
     .message-row.right .message-avatar { margin-left: 6px; }
+    /* 小屏头像间距是 6px：思维链同样要和角色气泡左对齐 */
+    .message-row.think-row { padding-left: 42px; }
     .bottom-bar { left: auto; right: auto; gap: 6px; }
     .more-btn, .send-btn { width: 38px; height: 38px; }
     .input-shell { min-height: 38px; }
@@ -2018,7 +2020,8 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 .message-row.think-row {
     display: flex;
     justify-content: flex-start;
-    padding: 2px 0;
+    /* 和角色气泡左对齐，而不是和头像左对齐：让出头像宽 36px + 间距 8px */
+    padding: 2px 0 2px 44px;
     min-height: 0;
 }
 .message-row.think-row .think-content {

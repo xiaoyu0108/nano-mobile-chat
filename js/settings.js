@@ -576,25 +576,39 @@ const APP_ICONS = {
               return;
             }
             if (!j.subs) {
-              // 浏览器里已有订阅、服务端却没有（换过 Worker/清过 KV/换过面具）时自动补登记。
-              // 只补写已有订阅，绝不在非用户手势里申请权限或重建订阅——那才是
-              // 「补登记失败 / 通知权限未开启」反复出现的根因。
-              status.textContent = '已开启 · 服务端没有订阅记录，正在自动补登记…';
-              // 每次打开设置页只自动补登记一次，避免服务端异常时无限重试/一直刷错误。
+              // 浏览器里已有订阅、服务端却没有：说明服务端把这条订阅删了（常见于
+              // 推送服务返回 404/410、换过 Worker/清过 KV），或者本地订阅已经失效。
+              // 只把本地旧订阅重新登记一次是不够的——那条端点可能已经死了，会一直
+              // 「已订阅但收不到」。这里直接强制重订阅（unsubscribe + subscribe），
+              // 生成一条新的有效订阅；权限已授权时不需要用户手势。
+              status.textContent = '已开启 · 服务端没有订阅记录，正在重新订阅…';
+              // 每次打开设置页只自动处理一次，避免服务端异常时无限重试/一直刷错误。
               if (refreshPush._autoSynced) {
                 status.textContent = '已开启 · 服务端没有订阅记录，请点「重新订阅」';
                 return;
               }
-              if (!refreshPush._reregistering && NP && NP.syncSubscription) {
+              if (!refreshPush._reregistering && NP) {
                 refreshPush._autoSynced = true;
                 refreshPush._reregistering = true;
-                Promise.resolve(NP.syncSubscription()).then(function (ok) {
+                var finishReregister = function (ok, err) {
                   refreshPush._reregistering = false;
-                  if (ok) { setTimeout(refreshPush, 1200); }
-                  else if (status) status.textContent = '已开启 · 浏览器里没有可登记的通知订阅，请点「重新订阅」';
-                }).catch(function (err) {
-                  refreshPush._reregistering = false;
-                  if (status) status.textContent = '自动补登记失败：' + ((err && err.message) || '未知错误') + '；请点「重新订阅」';
+                  if (ok) { setTimeout(refreshPush, 1200); return; }
+                  if (status) status.textContent = '自动重新订阅失败：' + ((err && err.message) || '未知错误') + '；请点「重新订阅」';
+                };
+                var tryRebuild = (typeof NP.enable === 'function')
+                  ? Promise.resolve(NP.enable(true))
+                  : Promise.reject(new Error('推送模块不支持重新订阅'));
+                tryRebuild.then(function () {
+                  finishReregister(true);
+                }, function (err1) {
+                  // 重建失败时退回「补登记已有订阅」，至少不会比原来更差。
+                  if (NP.syncSubscription) {
+                    Promise.resolve(NP.syncSubscription()).then(function (ok) {
+                      finishReregister(!!ok, err1);
+                    }, function (err2) { finishReregister(false, err2 || err1); });
+                  } else {
+                    finishReregister(false, err1);
+                  }
                 });
               }
               return;
@@ -615,7 +629,23 @@ const APP_ICONS = {
               var d = new Date(j.nextMsgAt);
               when = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
             }
-            status.textContent = '已开启 · 后台运行中' + (when ? ('（下次 ' + when + '）') : '');
+            var hint = '';
+            // 上一次到点没生成出内容（接口失败 / 没有可参与角色）：Worker 会在 10 分钟内自动重试。
+            if (j.lastMsgError) {
+              if (j.lastMsgError === 'push_failed') hint = '（上次系统推送失败，打开 App 可补收）';
+              else if (j.lastMsgError === 'no_api') hint = '（服务端没有主 API，保存一次 API 配置后生效）';
+              else if (j.lastMsgError === 'no_message_generated' || j.lastMsgError === 'no_moment_generated') hint = '（上次没生成出新内容，稍后自动重试）';
+              else hint = '（上次推送异常，稍后自动重试）';
+            }
+            status.textContent = '已开启 · 后台运行中' + (when ? ('（下次 ' + when + '）') : '') + hint;
+            // 服务端有订阅但最近一次推送失败：常见于 VAPID 换钥后旧订阅失效。
+            // 自检时强制重订阅一次，避免「一直显示已开启、却永远收不到」。
+            if (j.lastMsgError === 'push_failed' && !refreshPush._pushFailedHealed && NP && typeof NP.enable === 'function') {
+              refreshPush._pushFailedHealed = true;
+              setTimeout(function () {
+                try { Promise.resolve(NP.enable(true)).catch(function () {}); } catch (e) {}
+              }, 600);
+            }
           })
           .catch(function () { if (st) clearTimeout(st); status.textContent = '已开启 · 服务端检查失败（超时或网络异常）'; });
       }

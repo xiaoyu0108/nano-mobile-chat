@@ -1387,7 +1387,9 @@ async function runAutoPush(env, appId, deviceId, userId) {
     state.msgMins = cfg.intervalMinutes;
     dirty = true;
     let msgs = [];
-    try { msgs = await generateAutoMessages(env, cfg, busyChatId, state.lastMsgChar, state.lastMsgText); } catch (e) { msgs = []; }
+    let genError = '';
+    try { msgs = await generateAutoMessages(env, cfg, busyChatId, state.lastMsgChar, state.lastMsgText); } catch (e) { genError = String((e && e.message) || e || ''); msgs = []; }
+    state.lastMsgAt = Date.now();
     if (msgs.length) {
       state.lastMsgChar = String(msgs[0].chatId || '');
       state.lastMsgText = String(msgs[0].text || '').slice(0, 200);
@@ -1398,6 +1400,7 @@ async function runAutoPush(env, appId, deviceId, userId) {
       await kv(env).put(key, JSON.stringify(list));
       usedChars += msgs.length;
       const subs = await subsOnce();
+      let pushSent = 0;
       for (const m of msgs) {
         const icon = /^https?:\/\//i.test(String(m.avatar || '')) ? String(m.avatar) : '';
         // 通知里把同一轮的几条气泡都带上，而不是只显示第一条；
@@ -1405,7 +1408,7 @@ async function runAutoPush(env, appId, deviceId, userId) {
         const bubbleText = Array.isArray(m.bubbles) && m.bubbles.length
           ? m.bubbles.join('\n')
           : (m.text || '');
-        await autoNotify(env, cfg, subs, {
+        pushSent += Number(await autoNotify(env, cfg, subs, {
           title: pushText(m.name, 'TA'),
           body: pushText(bubbleText, '你有一条新消息').slice(0, 240),
           bubbles: Array.isArray(m.bubbles) ? m.bubbles : null,
@@ -1417,8 +1420,21 @@ async function runAutoPush(env, appId, deviceId, userId) {
           name: m.name,
           channel: 'chat',
           appId: appId
-        });
+        })) || 0;
       }
+      state.lastMsgSentAt = Date.now();
+      state.lastMsgPushCount = pushSent;
+      // 没有订阅 / 推送失败时内容仍留在 auto2:msg 里，App 打开能补拉；
+      // 这里只记录原因，方便 /auto/status 自检。
+      state.lastMsgError = pushSent ? '' : (subs.length ? 'push_failed' : 'no_subscription');
+    } else {
+      // 到点了却没生成出消息（接口失败 / 没有可参与的角色 / 没有最近上下文）：
+      // 不能把下一次直接推到一整个间隔之后，否则会「显示下次却一直收不到」。
+      // 最多 10 分钟后再试；未生成成功时本轮没有真正调用出消息，重试成本很低。
+      const hasApi = !!(cfg.api && cfg.api.url && cfg.api.key && cfg.api.model);
+      state.lastMsgError = genError || (hasApi ? 'no_message_generated' : 'no_api');
+      const intervalMs = cfg.intervalMinutes * 60 * 1000;
+      state.nextMsgAt = now + Math.max(5 * 60 * 1000, Math.min(10 * 60 * 1000, intervalMs));
     }
   }
   if (momentDue) {
@@ -1446,6 +1462,10 @@ async function runAutoPush(env, appId, deviceId, userId) {
           channel: 'moment',
           appId: appId
         });
+      } else {
+        // 到点但没生成出朋友圈：和主动消息一样，最多 10 分钟后再试，而不是整段间隔都跳过。
+        state.lastMomentError = 'no_moment_generated';
+        state.nextMomentAt = now + Math.min(10 * 60 * 1000, cfg.momentIntervalHours * 3600 * 1000);
       }
     }
   }
@@ -4185,6 +4205,10 @@ export default {
         chars: cfg && Array.isArray(cfg.chars) ? cfg.chars.length : 0,
         nextMsgAt: Number(state.nextMsgAt) || 0,
         nextMomentAt: Number(state.nextMomentAt) || 0,
+        lastMsgAt: Number(state.lastMsgAt) || 0,
+        lastMsgSentAt: Number(state.lastMsgSentAt) || 0,
+        lastMsgPushCount: Number(state.lastMsgPushCount) || 0,
+        lastMsgError: String(state.lastMsgError || ''),
         subs: subs.length
       });
     }
@@ -4199,10 +4223,16 @@ export default {
       // 注意：这里原来每轮拉取都写一次 KV（客户端约 1 分钟一次 = 每天 1440 次写），
       // 是免费额度被打满的主要原因；现在同一用户 6 小时内最多写一次。
       try { await touchActive(env, appId, deviceId, userId, false); } catch (e) {}
-      let messages = [], moments = [];
+      let messages = [], moments = [], state = {};
       try { const raw = await kv(env).get(autoKey('msg', appId, deviceId, userId)); messages = raw ? JSON.parse(raw) : []; } catch (e) {}
       try { const raw = await kv(env).get(autoKey('moments', appId, deviceId, userId)); moments = raw ? JSON.parse(raw) : []; } catch (e) {}
-      return json({ ok: true, appId: appId, messages: messages, moments: moments });
+      // 带上服务端排期：前端在前台等到点后主动补拉一次，即使系统推送被拦截也能收到。
+      try { const raw = await kv(env).get(autoKey('state', appId, deviceId, userId)); state = raw ? JSON.parse(raw) : {}; } catch (e) { state = {}; }
+      return json({
+        ok: true, appId: appId, messages: messages, moments: moments,
+        nextMsgAt: Number(state.nextMsgAt) || 0,
+        nextMomentAt: Number(state.nextMomentAt) || 0
+      });
     }
 
     // POST /auto/ack  合并完成后删除已拉取的条目
