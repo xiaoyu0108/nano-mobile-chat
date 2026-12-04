@@ -220,7 +220,13 @@
                 return;
             }
             var parsed = window.NanoBeautifyRT.parse(raw || '');
-            window.NanoBeautifyRT.run(area, parsed.js, { mountParent: document.body });
+            var jsCode = String(parsed.js || '');
+            if (jsCode.indexOf('syncIdentity') >= 0 && jsCode.indexOf('syncQuotes') >= 0 && jsCode.indexOf('syncComposer') >= 0) {
+                jsCode = jsCode.replace(/setInterval\s*\(\s*syncComposer\s*,\s*\d+\s*\)/g, 'setInterval(syncComposer, 5000)');
+                jsCode = jsCode.replace(/interval\s*=\s*setInterval\s*\(\s*function\s*\(\)\s*\{[^}]*syncComposer\(\);[^}]*\},\s*\d+\s*\)/g, 'interval = setInterval(syncComposer, 5000)');
+                jsCode = jsCode.replace(/characterData\s*:\s*true\s*,?/g, '');
+            }
+            window.NanoBeautifyRT.run(area, jsCode, { mountParent: document.body });
         } catch (e) {}
     }
     // 只取模板里的 CSS 部分（去掉 @js 脚本块），避免脚本内容被 CSS 迁移规则误改

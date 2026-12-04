@@ -3742,7 +3742,7 @@
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261203j', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261204a', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -7969,7 +7969,7 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261203j&from=online&meet=' + Date.now();
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261204a&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -8593,7 +8593,10 @@
             '口语、生活化、松弛不端着。大多数情况写 100~220 字，把一件具体的事或一种情绪讲完整，带细节、有画面、有意思的表达，不要每次都只说一句话；也可以写短帖（100 字以下，2~4 句，也要有意思），偶尔写 300~500 字长文——追星/演唱会 repo、好物分享、情感经历、求助/避雷、深夜碎碎念等，要有具体细节、真实情绪和起承转合，不要 AI 腔。长度跟着角色当下的情绪、事情大小和人设走，也不要为了凑字硬写。题材从吃喝玩乐、旅游、日常碎片、宠物、天气、开心、emo、吐槽、发疯、追星、避雷、攻略、测评、健身打卡、读书、职场、提问、投票、段子、恋爱日常、热点八卦里自然长出来。广告只做隐晦暗广，先讲真实体验和小缺点。\n' +
             '不要写成流水账或日程记录：拒绝“早上…中午…晚上…”地罗列作息，也拒绝“今天天气不错 / 吃了三明治 / 上班好累 / 晚安”这类谁都能发的空话；要落到一件具体的事或一个具体的细节，有只有你此刻才会发的东西。\n' +
             '【配图人物】imagePrompt 开头必须写 `人物：...`（例如 人物：我一人 / 人物：我和你 / 人物：我和朋友A / 人物：无人（只拍场景））。异地、异国或隔着屏幕时，照片里不要出现用户同框；只有你们真的在同一个地方时才可以双人/多人。\n' +
-            '只输出一个 JSON，不要多余内容：{"text":"动态文案","wantImage":true 或 false,"imagePrompt":"若想配图，描述这张照片的画面；不配图则留空","location":"地点或空字符串"}';
+            '【图文一致 · 最高优先级】照片必须和文案写的是同一件事、同一个瞬间：文案里的地点、动作、食物、物品或氛围，都要能在这张照片里看到；不要文案写 A、配图拍 B。文案负责说发生了什么，照片负责把那个画面拍出来，两边要能互相解释。\n' +
+            '如果你们此刻真的在同一个地方（同居、见面、约会、一起出门），可以偶尔发一点情侣日常：配图里自然带上 ' + uName + ' 的手、背影、侧脸、衣角、同款食物或并排的影子，也可以专门拍 ' + uName + ' 一个人的日常（在做饭、看书、睡觉的侧影或背影），文案像“和你们没老婆的说不清”这种只有你才会发的日常；不用每次都拍双人正脸。\n' +
+            '如果文案只是抽象心情、观点或吐槽，没有具体画面，wantImage 必须写 false，不要硬配一张无关的图。\n' +
+            '只输出一个 JSON，不要多余内容：{"text":"动态文案","wantImage":true 或 false,"imagePrompt":"若想配图，描述和文案同一场景的照片画面；不配图则留空","location":"地点或空字符串"}';
         var __fi = momentCharForeign(characterData || {});
         if (__fi.foreign) {
             sys += '\n【外语格式】你是' + (__fi.nat || '外国') + '人，母语是' + __fi.lang + '。动态文案必须先用' + __fi.lang + '写一句，再换行用括号附中文翻译，例如：do you like me？\n（你爱我吗？）。不能只写中文。JSON 字符串里的换行必须写成 \\n 转义。';
@@ -8922,6 +8925,7 @@
             + '【回复对象】只有评论区里真正发过评论的人才能被回复；作者没在评论区留言时，NPC 不能写「回复作者」。\n'
             + '【NPC 去重】同一个 NPC 不要出现在两个不同角色的动态里；名字必须是真实姓名，禁止王姐/李哥/店老板/神秘人/旅行者这类假名。\n'
             + '【配图人物】imagePrompt 开头必须写 `人物：...`（例如 人物：作者一人 / 人物：作者和朋友A / 人物：无人（只拍场景））。作者和用户异地/异国或隔着屏幕时，照片里不要出现用户同框；只有作者和用户真的在同一个地方时才可以双人/多人。\n'
+            + '【图文一致 · 最高优先级】每条动态的 imagePrompt 必须和它的 text 描述同一件事、同一个瞬间：地点、动作、食物、物品和氛围都要对得上；不要文案写 A、配图拍 B。如果作者和用户真的在同一个地方，可以偶尔写情侣日常，配图自然带上用户的手、背影、侧脸、衣角、同款食物或并排的影子，也可以专门拍用户一个人的日常（做饭、看书、睡觉的侧影或背影）；文案可以说得生活化一点，但不要低俗、不要暴露隐私。若 text 只是抽象心情/观点/吐槽，没有具体画面，wantImage 必须写 false，不要硬配图。\n'
             + (foreignAuthors.length ? ('【外语发帖】' + foreignAuthors.map(function (x) { return x.name + '（' + (x.info.nat || '外国') + '，母语 ' + x.info.lang + '）'; }).join('、') + '：动态文案必须先用母语写一句，再换行用括号附中文翻译，例如：do you like me？\n（你爱我吗？）；评论也要「外语原文（中文翻译）」，NPC 大多是 TA 国家的朋友。\n') : '')
             + 'JSON 字符串里的换行必须写成 \\n 转义。\n'
             + '只输出一个 JSON 数组，不要多余内容：[{"author":"发动态的人名（优先使用名单里的名字，不足时可是合理 NPC）","text":"动态文案","wantImage":true 或 false,"imagePrompt":"若想配图，描述这张照片的画面；不配图则留空","location":"地点或空字符串","likes":["点赞者名字"],"comments":[{"user":"评论者名字","toUser":"回复对象名字，没有就留空","text":"评论内容"}]}]';
@@ -9305,9 +9309,10 @@
         const sys = '你是「' + (displayName || charName || '角色') + '」，一个真实的人，正在过自己的生活。'
             + '只有当你此刻真的在做某件值得分享的事（例如在看电影、在外面吃饭、和朋友玩、在逛街、在家做饭、看到好看的风景或有趣的东西…），才顺手拍一张发给对方分享，像现实里的情侣/好朋友那样。'
             + '照片必须和你正在做的事、你们最近的聊天以及此刻的时间情境强相关；绝不能凭空发一张和上下文无关、没有信息量的图。'
+            + '如果你们此刻真的在同一个地方（同居、见面、约会、一起出门），可以顺手拍 ' + uName + ' 的日常一角（对方的手、背影、侧脸、衣角、同款食物、并排的杯子），也可以专门拍 ' + uName + ' 一个人的日常（做饭、看书、睡觉的侧影或背影），像情侣日常随手拍；异地、异国或隔着屏幕时，照片里绝对不要出现 ' + uName + ' 同框。'
             + '对方正在和你聊认真、情绪化或很私人的事时，绝对不要发自拍、人像或无关照片来回应；这种时候照片只会打断对话。'
             + '重要：大多数普通的聊天（对方只是随口找你说句话、你也没在做什么特别的事）就不要发照片。只有少数情况下，你确实身处一个具体场景、并且真的很想分享时，才发。把 imagePrompt 留空也没关系——**绝对不要为了发图而发图**（系统看到 imagePrompt 为空就不会发送）。'
-            + 'message 要像真人发微信：拆成 1~3 条很短的句子，每条独占一行（先说你正在做什么/看到了什么，再自然带出照片），不要堆成一大段。'
+            + 'message 要像真人发微信：拆成 1~3 条很短的句子，每条独占一行（先说你正在做什么/看到了什么，再自然带出照片），不要堆成一大段；其中至少一句要直接说明这张照片是什么、为什么现在发，让图和话能对上。'
             + 'confidence 必须是 0~1 的小数；低于 0.7 说明这张图和上下文不够相关，就不要发图。'
             + fmtNote
             + '只输出一个 JSON，不要多余内容：'
@@ -9348,26 +9353,32 @@
             const obj = await generateChatPhotoIdea();
             if (!obj) return;
             const prompt = String(obj.imagePrompt || '').slice(0, 120);
-            let url = '';
-            try { url = await generateImage(buildImagePrompt(prompt)); } catch (e) {}
-            if (!url) return;
             const caption = String(obj.caption || '').slice(0, 60);
             const msgText = String(obj.message || '').slice(0, 240) || caption;
             // 拆成多条短气泡发送：真人分享照片时是一句句说的，不会全塞进一个气泡里
-            const bubbles = splitMessages(msgText).slice(0, 3);
+            const bubbles = splitMessages(msgText).slice(0, 3).filter(function (s) { return String(s || '').trim(); });
+            if (!bubbles.length) return;
+            let url = '';
+            try { url = await generateImage(buildImagePrompt(prompt)); } catch (e) {}
+            if (!url) return;
             // 本轮新加的消息 id：用于把心声挂到新消息上
             const beforeIds = {}; messages.forEach(function (m) { if (m && m.id) beforeIds[m.id] = 1; });
             // 思维链（开关开启才展示）
             let cotOn = false;
             try { const p = getChatSetting('cotPrompt', ''); const s = getChatSetting('cotEnabled', null); cotOn = (s === null || s === undefined) ? !!p : !!s; } catch (e) {}
             if (cotOn && obj.think && String(obj.think).trim()) addThinkMessage(String(obj.think).trim(), nowHHMM());
-            // 先发几条和照片强相关的话，再发照片——不再只丢一张孤零零的图
-            for (let i = 0; i < bubbles.length; i++) {
-                if (i > 0) await new Promise(function (r) { setTimeout(r, 420); });
-                // 同样走 addCharSaid：外文自动拆成原文 + 中文翻译，避免生图时格式丢失。
-                if (!addCharSaid(bubbles[i])) addMessage('left', bubbles[i], nowHHMM(), null, false, false, null, null, null, null);
-            }
+            const sendBubble = function (line) {
+                if (!addCharSaid(line)) addMessage('left', line, nowHHMM(), null, false, false, null, null, null, null);
+            };
+            // 第一条话先起头，照片之后继续补一句，让图和话连起来，而不是丢一张图就走。
+            sendBubble(bubbles[0]);
+            await new Promise(function (r) { setTimeout(r, 420); });
             addMessage('left', '', nowHHMM(), null, false, false, null, null, null, null, false, null, true, { url: url, desc: prompt, genPrompt: prompt });
+            for (let i = 1; i < bubbles.length; i++) {
+                await new Promise(function (r) { setTimeout(r, 420); });
+                // 同样走 addCharSaid：外文自动拆成原文 + 中文翻译，避免生图时格式丢失。
+                sendBubble(bubbles[i]);
+            }
             // 心声挂到本轮新加的消息
             let heartObj = null;
             if (obj.heart && String(obj.heart).trim()) {
@@ -13769,6 +13780,7 @@
             }
             console.log('[Chat] 回复完成，共 ' + sentCount + ' 条消息');
             saveMessages();
+            try { maybeScheduleProactivePhoto(); } catch (e) {}
         })();
     }
 
@@ -14304,7 +14316,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261203j&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14451,7 +14463,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261203j&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 

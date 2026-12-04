@@ -75,7 +75,9 @@ self.addEventListener('fetch', function (event) {
         // 页面 URL 不拼构建号：发版后未改动的页面继续用缓存，不会整站重新下载。
         var isRoot = /\/$/.test(url.pathname) || /\/index\.html?$/i.test(url.pathname);
         var isHome = /\/home\.html$/i.test(url.pathname);
-        var isEntry = isRoot || isHome;
+        // 图库删除逻辑改动后必须拿到新页面，否则旧 HTML 会继续引用旧的 nano-gallery/gallery 脚本。
+        var isGallery = /\/gallery\.html$/i.test(url.pathname);
+        var isEntry = isRoot || isHome || isGallery;
         var versioned = url.searchParams.has('v');
         event.respondWith(
             caches.open(CACHE).then(function (cache) {

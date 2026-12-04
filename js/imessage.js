@@ -455,6 +455,7 @@ function startPendingWatch() {
   if (pendingWatch) return;
   let sawExternal = loadPending().some(p => p.kind === 'blocking');
   pendingWatch = setInterval(async () => {
+    if (document.hidden) return;
     const list = loadPending();
     if (list.some(p => p.kind === 'blocking')) sawExternal = true;
     updatePendingIndicator();
@@ -1070,7 +1071,7 @@ function openOfflineFromIMessage(charId, charName, raw) {
   if (Date.now() - __lastIMOfflineOpenAt < 8000) return true;
   __lastIMOfflineOpenAt = Date.now();
   const name = String(charName || '').trim();
-  let url = 'offline.html?chat=' + encodeURIComponent(charId || 'default') + '&v=20261203j';
+  let url = 'offline.html?chat=' + encodeURIComponent(charId || 'default') + '&v=20261204a';
   if (name) url += '&name=' + encodeURIComponent(name);
   url += '&first=1&force=1&at=' + Date.now();
   try {

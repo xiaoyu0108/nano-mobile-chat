@@ -2757,7 +2757,7 @@ document.getElementById('deleteSelected').onclick = () => {
 // ============================================================
 document.getElementById('settingsBtn').onclick = (e) => {
   try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
-  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261203j') : '?v=20261203j';
+  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261204a') : '?v=20261204a';
   location.href = 'offline-setting.html' + q;
 };
 // 灰樱：卡片 @ 展开/收起玻璃胶囊；char 卡点韩文展开剧情推荐
@@ -6223,7 +6223,7 @@ function openOfflineGallery() {
   var ov = document.createElement('div');
   ov.id = 'offlineGalleryOverlay';
   ov.style.cssText = 'position:fixed;inset:0;z-index:9998;background:#fff;';
-  ov.innerHTML = '<iframe src="gallery.html?from=offline" style="width:100%;height:100%;border:0;display:block;" title="线下图库"></iframe>';
+  ov.innerHTML = '<iframe src="gallery.html?from=offline&v=20261204a" style="width:100%;height:100%;border:0;display:block;" title="线下图库"></iframe>';
   document.body.appendChild(ov);
   function onMsg(e) {
     if (e && e.data && e.data.type === 'closeOfflineGallery') {

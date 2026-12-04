@@ -11,6 +11,7 @@
     var DB_NAME = 'nano_gallery_db';
     var DB_STORE = 'items';
     var _dbPromise = null;
+    var _lastDedupeAt = 0;
 
     function urlKey(u) {
         u = String(u || '');
@@ -107,19 +108,23 @@
         if (_compactStarted || !window.NanoImageCache || !NanoImageCache.shrinkDataUrl) return;
         _compactStarted = true;
         dbAll().then(function (items) {
+            var tombs = {};
+            readTombs().forEach(function (k) { tombs[k] = 1; });
             var big = (items || []).filter(function (x) {
-                return x && /^data:image\//i.test(String(x.url || '')) && String(x.url).length > 700 * 1024 && !isEmojiRecord(x);
+                return x && /^data:image\//i.test(String(x.url || '')) && String(x.url).length > 700 * 1024 && !isEmojiRecord(x) && !isTombedRecord(x, tombs);
             }).slice(0, limit || 30);
             var i = 0;
             (function next() {
                 if (i >= big.length) return;
                 var rec = big[i++];
+                var oldKey = urlKey(rec.url);
+                if (isTomb(oldKey)) { dbDelete([oldKey]); return next(); }
                 NanoImageCache.shrinkDataUrl(rec.url, 1280, 0.8).then(function (d) {
-                    if (d && d !== rec.url) {
-                        var oldKey = urlKey(rec.url);
+                    if (d && d !== rec.url && !isTomb(oldKey)) {
                         rec.url = d;
                         return dbPut(rec).then(function (ok) { if (ok) dbDelete([oldKey]); });
                     }
+                    return null;
                 }).catch(function () {}).then(next);
             })();
         }).catch(function () {});
@@ -167,8 +172,10 @@
         if (_recoverStarted || !window.NanoImageCache || !NanoImageCache.toDataUrl) return;
         _recoverStarted = true;
         dbAll().then(function (items) {
+            var tombs = {};
+            readTombs().forEach(function (k) { tombs[k] = 1; });
             var remotes = (items || []).filter(function (x) {
-                return x && /^https?:\/\//i.test(String(x.url || '')) && !isEmojiRecord(x);
+                return x && /^https?:\/\//i.test(String(x.url || '')) && !isEmojiRecord(x) && !isTombedRecord(x, tombs);
             }).slice(0, limit || 12);
             remotes.forEach(function (x) { cacheRemoteImage(x, x.url); });
         }).catch(function () {});
@@ -177,7 +184,7 @@
     // 下载失败（CORS/网络）就保留原 URL，不影响当前显示。
     function cacheRemoteImage(rec, u) {
         var k = urlKey(u);
-        if (_remotePending[k]) return;
+        if (_remotePending[k] || isTomb(k)) return;
         _remotePending[k] = 1;
         var p = (window.NanoImageCache && NanoImageCache.toDataUrl)
             ? NanoImageCache.toDataUrl(u)
@@ -188,12 +195,13 @@
         p.then(function (data) {
             if (!data || data.length > 8 * 1024 * 1024) return;
             var oldKey = urlKey(u);
+            if (isTomb(oldKey) || isTomb(urlKey(data))) return;
             var arr = read().filter(function (x) { return urlKey(x && x.url) !== oldKey; });
             write(arr);
             dbDelete([oldKey]);
             // 能进图库的记录本来就是生成图；老记录可能缺 generated 字段，
             // 这里补标后照样写回，绝不能因为字段缺失就把转存好的图丢掉（会像“自动销毁”）。
-            var copy = Object.assign({}, rec, { url: data, generated: true });
+            var copy = Object.assign({}, rec, { url: data, remoteUrl: rec.remoteUrl || u, generated: true });
             add(copy);
         }).catch(function () {}).then(function () { delete _remotePending[k]; });
     }
@@ -267,6 +275,9 @@
         if (String(x.type || '').toLowerCase() === 'emoji') return true;
         if (String(x.kind || '').toLowerCase() === 'emoji') return true;
         if (/^\[(emoji|sticker|表情包|表情)\s*:/i.test(String(x.prompt || ''))) return true;
+        // 很多表情包的生图提示词没有固定前缀，直接写「可爱猫猫表情包」之类；
+        // 只看前缀会漏掉，导致它们一直留在图库里清不掉。
+        if (/(表情包|表情图|emoji|sticker|贴纸|梗图)/i.test(String(x.prompt || x.desc || ''))) return true;
         var source = String(x.source || '');
         if (/表情/.test(source) || /^emoji/i.test(source)) return true;
         if (/^nano_emoji|^peach_emoji/i.test(String(x.from || x.storeKey || ''))) return true;
@@ -332,11 +343,27 @@
         try { localStorage.setItem(TOMB_KEY, JSON.stringify((arr || []).slice(-4000))); } catch (e) {}
     }
     function isTomb(k) { return readTombs().indexOf(k) > -1; }
+    function isTombedRecord(x, tombs) {
+        if (!x || !x.url) return true;
+        if (tombs[urlKey(x.url)]) return true;
+        if (x.remoteUrl && tombs[urlKey(x.remoteUrl)]) return true;
+        return false;
+    }
     function tomb(key) {
         key = String(key || '');
         if (!key) return;
         var arr = readTombs();
         if (arr.indexOf(key) === -1) { arr.push(key); writeTombs(arr); }
+    }
+    function tombMany(keys) {
+        var list = (keys || []).map(function (k) { return String(k || ''); }).filter(Boolean);
+        if (!list.length) return;
+        var arr = readTombs();
+        var seen = {};
+        arr.forEach(function (k) { seen[k] = 1; });
+        var changed = false;
+        list.forEach(function (k) { if (!seen[k]) { seen[k] = 1; arr.push(k); changed = true; } });
+        if (changed) writeTombs(arr);
     }
     function untomb(key) {
         key = String(key || '');
@@ -393,14 +420,16 @@
         } catch (e) {}
     }
 
-    function read() {
-        purgeEmojiOnce();
+    function readRaw() {
         try {
             var raw = localStorage.getItem(KEY);
             var arr = raw ? JSON.parse(raw) : [];
-            if (!Array.isArray(arr)) return [];
-            return arr.filter(function (x) { return x && x.url && !isEmojiRecord(x); });
+            return Array.isArray(arr) ? arr : [];
         } catch (e) { return []; }
+    }
+    function read() {
+        purgeEmojiOnce();
+        return readRaw().filter(function (x) { return x && x.url && !isEmojiRecord(x); });
     }
     function write(arr) {
         var list = (arr || []);
@@ -446,8 +475,13 @@
         if (!/^(data:image\/|https?:\/\/)/i.test(u)) return;
         try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {}); } catch (e) {}
         var k = urlKey(u);
+        var remoteUrl = String(rec.remoteUrl || (/^https?:\/\//i.test(u) ? u : ''));
+        // 用户主动删掉的图要一直保持删除状态：后台补图、聊天修复、重复生成都不能把它复活。
+        if (isTomb(k)) return;
+        if (remoteUrl && isTomb(urlKey(remoteUrl))) return;
         var item = {
             url: u,
+            remoteUrl: remoteUrl,
             source: String(rec.source || '聊天'),
             charName: String(rec.charName || ''),
             prompt: String(rec.prompt || '').slice(0, 500),
@@ -570,16 +604,15 @@
         readTombs().forEach(function (k) { tombs[k] = 1; });
         var seen = {};
         out = out.filter(function (x) {
-            if (!x || !x.url) return false;
+            if (isTombedRecord(x, tombs)) return false;
             var k = urlKey(x.url);
-            if (tombs[k]) return false;
             seen[k] = 1;
             return true;
         });
         scanLocal().forEach(function (x) {
             if (!x || !x.url || isEmojiRecord(x)) return;
             var k = urlKey(x.url);
-            if (seen[k] || tombs[k]) return;
+            if (seen[k] || isTombedRecord(x, tombs)) return;
             seen[k] = 1; out.push(x);
         });
         out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
@@ -592,7 +625,7 @@
         (base || []).concat(extra || []).forEach(function (x) {
             if (!x || !x.url || isEmojiRecord(x)) return;
             var k = urlKey(x.url);
-            if (!k || tombs[k] || seen[k]) return;
+            if (!k || seen[k] || isTombedRecord(x, tombs)) return;
             seen[k] = 1;
             out.push(x);
         });
@@ -600,17 +633,27 @@
         return out;
     }
     function dedupeGalleryCopies() {
+        var now = Date.now();
+        if (document.visibilityState === 'hidden') return Promise.resolve(null);
+        var last = _lastDedupeAt;
+        try { last = Math.max(last, parseInt(localStorage.getItem('nano_gallery_dedupe_at') || '0', 10) || 0); } catch (e) {}
+        if (last && now - last < 10 * 60 * 1000) return Promise.resolve(null);
+        _lastDedupeAt = now;
+        try { localStorage.setItem('nano_gallery_dedupe_at', String(now)); } catch (e) {}
         return Promise.all([dbAll(), Promise.resolve(read())]).then(function (res) {
+            var tombs = {};
+            readTombs().forEach(function (k) { tombs[k] = 1; });
             var all = (res[0] || []).concat(res[1] || []);
             var byUrl = {}, unique = [];
             all.forEach(function (x) {
                 if (!x || !x.url || isEmojiRecord(x)) return;
+                if (isTombedRecord(x, tombs)) return;
                 var uk = urlKey(x.url);
                 if (byUrl[uk]) return;
                 byUrl[uk] = 1;
                 unique.push(x);
             });
-            var groups = {}, result = [], deleteKeys = [];
+            var groups = {}, result = [], deleteKeys = [], tombKeys = [];
             unique.forEach(function (x) {
                 if (!x.url || !x.prompt || !(Number(x.createdAt) > 0)) { result.push(x); return; }
                 var sig = [x.source || '', x.charName || '', x.prompt || '', Number(x.createdAt) || 0].join('|');
@@ -628,10 +671,15 @@
                 result.push(arr[0]);
                 arr.slice(1).forEach(function (x) {
                     var k = urlKey(x.url);
-                    if (k !== urlKey(arr[0].url)) deleteKeys.push(k);
+                    if (k !== urlKey(arr[0].url)) {
+                        deleteKeys.push(k);
+                        if (/^https?:\/\//i.test(String(x.url || ''))) tombKeys.push(k);
+                    }
                 });
             });
             if (deleteKeys.length) {
+                // 远程副本会被朋友圈/Ins 扫描重新加回来：给这些重复副本打墓碑。
+                tombMany(tombKeys);
                 dbDelete(deleteKeys);
                 var delSet = {};
                 deleteKeys.forEach(function (k) { delSet[k] = 1; });
@@ -717,7 +765,7 @@
                     (g || []).forEach(function (x) {
                         if (!x || !x.url || isEmojiRecord(x)) return;
                         var k = urlKey(x.url);
-                        if (!seen[k] && !tombs[k]) {
+                        if (!seen[k] && !isTombedRecord(x, tombs)) {
                             seen[k] = 1;
                             base.push(x);
                             // 关键：扫描出来的照片必须真正写进 IndexedDB。
@@ -736,16 +784,21 @@
         }).catch(function () { return base; });
     }
     function allAsync() {
-        try { recoverRemoteImages(12); } catch (e) {}
-        try { compactLargeGalleryItems(30); } catch (e) {}
+        if (document.visibilityState !== 'hidden') {
+            try { recoverRemoteImages(6); } catch (e) {}
+            try { compactLargeGalleryItems(8); } catch (e) {}
+        }
         return Promise.resolve(allAsyncCore()).then(function (list) {
             return dedupeGalleryCopies().then(function (deduped) { return deduped || list; });
         }).then(function (list) {
             return emojiUrlSetFromDb().then(function (set) {
+                var tombs = {};
+                readTombs().forEach(function (k) { tombs[k] = 1; });
                 return (list || []).filter(function (x) {
                     if (!x || !x.url) return false;
                     if (isEmojiUrl(x.url)) return false;
                     if (set && set[String(x.url)]) return false;
+                    if (isTombedRecord(x, tombs)) return false;
                     return true;
                 });
             });
@@ -759,13 +812,34 @@
         if (!keyList.length) return 0;
         // 关键：不管这张图来自 nano_gallery_v1、localStorage 扫描还是聊天 IndexedDB，
         // 都先登记墓碑。以前只登记“当前同步可见”的图，聊天里异步扫出来的图删完又回来了。
-        keyList.forEach(tomb);
+        tombMany(keyList);
+        // 同一张图可能同时有「远程 URL」和「转存后的 dataURL」两个版本：
+        // 只删当前显示的版本，扫描朋友圈/Ins 时又会把远程版本加回来，所以两个都登记。
+        try {
+            var extraTombs = [];
+            read().forEach(function (x) {
+                if (!x || !x.url || !keys[urlKey(x.url)]) return;
+                if (x.remoteUrl) extraTombs.push(urlKey(x.remoteUrl));
+            });
+            tombMany(extraTombs);
+        } catch (e) {}
         dbDelete(keyList);
         var arr = read();
         var keep = arr.filter(function (x) {
             return !(x && x.url && keys[urlKey(x.url)]);
         });
         write(keep);
+        // IndexedDB 里的记录可能带 remoteUrl（大图不进 localStorage），再补一轮远程墓碑。
+        dbAll().then(function (items) {
+            var extra = [];
+            (items || []).forEach(function (x) {
+                if (!x || !x.url || !keys[urlKey(x.url)]) return;
+                if (x.remoteUrl) extra.push(urlKey(x.remoteUrl));
+            });
+            if (!extra.length) return;
+            tombMany(extra);
+            try { window.dispatchEvent(new CustomEvent('nano-gallery-updated')); } catch (e) {}
+        }).catch(function () {});
         try { window.dispatchEvent(new CustomEvent('nano-gallery-updated')); } catch (e) {}
         return keyList.length;
     }
@@ -822,10 +896,10 @@
         }).catch(function () { return []; });
     }
     function removeEmoji() {
-        return Promise.all([Promise.resolve(allAsyncCore()), emojiUrlSetFromDb(), collectChatEmojiUrls()]).then(function (res) {
-            var list = res[0] || [];
-            var set = res[1] || {};
-            var chatEmojiUrls = res[2] || [];
+        return Promise.all([dbAll(), Promise.resolve(readRaw()), emojiUrlSetFromDb(), collectChatEmojiUrls()]).then(function (res) {
+            var list = (res[0] || []).concat(res[1] || []);
+            var set = res[2] || {};
+            var chatEmojiUrls = res[3] || [];
             if (chatEmojiUrls.length) {
                 rememberEmojiUrls(chatEmojiUrls);
                 chatEmojiUrls.forEach(function (u) { set[u] = 1; });

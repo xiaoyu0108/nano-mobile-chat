@@ -526,7 +526,7 @@
                         if (cid) qs2 += 'chat=' + encodeURIComponent(cid);
                         if (nm) qs2 += (qs2 ? '&' : '') + 'name=' + encodeURIComponent(nm);
                     } catch (e) {}
-                    qs2 += (qs2 ? '&' : '') + 'v=20261203j';
+                    qs2 += (qs2 ? '&' : '') + 'v=20261204a';
                     window.parent.postMessage({
                         type: 'openFullscreen',
                         url: 'offline.html' + (qs2 ? '?' + qs2 : ''),
@@ -534,7 +534,7 @@
                         source: 'chat_inner'
                     }, '*');
                 } else {
-                    window.location.href = 'offline.html?v=20261203j';
+                    window.location.href = 'offline.html?v=20261204a';
                 }
                 break;
             case 'familycard':

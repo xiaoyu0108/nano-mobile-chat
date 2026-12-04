@@ -1465,17 +1465,21 @@ body.nano-chat-inner .bubble-card.location .loc-bubble-map {
   syncQuotes();
   syncComposer();
 
-  var mo = new MutationObserver(function () {
-    clearTimeout(timer);
-    timer = setTimeout(function () {
-      syncIdentity();
-      syncQuotes();
-      syncComposer();
-    }, 60);
-  });
-  try {
-    mo.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['src'] });
-  } catch (e) {}
+  var mo = null;
+  if (isPrivate || isGroup) {
+    mo = new MutationObserver(function () {
+      if (document.visibilityState === 'hidden') return;
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        syncIdentity();
+        syncQuotes();
+        syncComposer();
+      }, 120);
+    });
+    try {
+      mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+    } catch (e) { mo = null; }
+  }
 
   // 输入框与话筒/发送按钮同处一颗胶囊；加号留在外面（私聊 / 群聊完全一致）
   if ((isPrivate || isGroup) && !isNewNanoUI && sendBtn && inputRow && sendBtn.parentNode !== inputRow) {
@@ -1488,7 +1492,7 @@ body.nano-chat-inner .bubble-card.location .loc-bubble-map {
       input.addEventListener(ev, onInput);
     });
   }
-  if ((isPrivate || isGroup) && !isNewNanoUI) interval = setInterval(function () { if (document.visibilityState !== 'hidden') syncComposer(); }, 2000);
+  if ((isPrivate || isGroup) && !isNewNanoUI) interval = setInterval(function () { if (document.visibilityState !== 'hidden') syncComposer(); }, 5000);
 
   // 顶栏右侧视频按钮 = 设置页（独立打开 chat_inner 时也能跳转）
   var gear = document.getElementById('topbarAvatar');
