@@ -4884,7 +4884,10 @@
         let thinkText = '';
         if (type === 'left') {
             thinkText = (existingThinkMsg && existingThinkMsg.think) || '';
-            if (!thinkText && !isImage && isNewRow && pendingTurnThink) {
+            // 不再排除 isImage：第一轮如果是图片 / 表情包，也要先消费思维链，
+            // 否则 pendingTurnThink 会一直挂着，最后可能被下一轮清掉或挂到错误的消息上。
+            // 思维链统一追加在 content 最前面，图片 / 表情包 / 撤回消息的渲染分支都会保留它。
+            if (!thinkText && isNewRow && pendingTurnThink) {
                 thinkText = pendingTurnThink;
                 pendingTurnThink = '';
             }
