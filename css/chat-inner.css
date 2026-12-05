@@ -2032,6 +2032,11 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     margin: 0;
 }
 
+/* think inline above bubble: top aligns with avatar, left aligns with bubble */
+.message-content > .msg-think:first-child {
+    margin-top: 2px;
+}
+
 /* ===== MCP 工具调用块（复用思维链样式，内联在气泡上方，不悬空） ===== */
 .msg-tools .msg-tool {
     padding: 6px 0;

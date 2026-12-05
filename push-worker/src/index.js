@@ -3180,7 +3180,7 @@ async function accHandle(request, env, pathname) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
 
     // ===== 反向代理：把国内可访问的自定义域名转到你的 Vercel 服务（如网易云音乐）=====
@@ -4187,6 +4187,9 @@ export default {
       let cfg = null, state = {};
       try { const raw = await kv(env).get(autoKey('config', appId, deviceId, userId)); cfg = raw ? JSON.parse(raw) : null; } catch (e) {}
       try { const raw = await kv(env).get(autoKey('state', appId, deviceId, userId)); state = raw ? JSON.parse(raw) : {}; } catch (e) {}
+      // Cron 心跳：scheduled() 每 5 分钟写一次。0/缺失说明定时任务没部署或没触发。
+      let cronAt = 0;
+      try { cronAt = Number(await kv(env).get('auto2:cron:last')) || 0; } catch (e) { cronAt = 0; }
       let subs = [];
       try { subs = await getSubs(env, userId, deviceId, appId); } catch (e) {}
       let vapidOk = false;
@@ -4209,6 +4212,7 @@ export default {
         lastMsgSentAt: Number(state.lastMsgSentAt) || 0,
         lastMsgPushCount: Number(state.lastMsgPushCount) || 0,
         lastMsgError: String(state.lastMsgError || ''),
+        cronAt: cronAt,
         subs: subs.length
       });
     }
@@ -4228,6 +4232,17 @@ export default {
       try { const raw = await kv(env).get(autoKey('moments', appId, deviceId, userId)); moments = raw ? JSON.parse(raw) : []; } catch (e) {}
       // 带上服务端排期：前端在前台等到点后主动补拉一次，即使系统推送被拦截也能收到。
       try { const raw = await kv(env).get(autoKey('state', appId, deviceId, userId)); state = raw ? JSON.parse(raw) : {}; } catch (e) { state = {}; }
+      // 兜底自愈：如果已经到点但本次 /auto/pending 还没看到新消息（常见于 Cron 触发器
+      // 没部署、或 cron 比显示时间晚了），就在这里后台补跑一次 runAutoPush。
+      // runAutoPush 自己会检查是否到点，没到点几乎零成本，不会重复生成。
+      try {
+        const nowMs = Date.now();
+        const nMsg = Number(state.nextMsgAt) || 0;
+        const nMoment = Number(state.nextMomentAt) || 0;
+        if (ctx && typeof ctx.waitUntil === 'function' && ((nMsg && nowMs >= nMsg) || (nMoment && nowMs >= nMoment))) {
+          ctx.waitUntil(runAutoPush(env, appId, deviceId, userId).catch(function () {}));
+        }
+      } catch (e) {}
       return json({
         ok: true, appId: appId, messages: messages, moments: moments,
         nextMsgAt: Number(state.nextMsgAt) || 0,
@@ -4594,6 +4609,9 @@ export default {
 
   // 每 5 分钟触发：处理 KV 里的预约任务 + 无后台主动消息 / 朋友圈
   async scheduled(event, env, ctx) {
+    // 心跳：设置页据此判断 Cron 触发器到底有没有在运行。
+    // 没有这个心跳时，界面只能显示「下次几点」，但无法区分「到点没生成」和「Cron 根本没跑」。
+    try { await kv(env).put('auto2:cron:last', String(Date.now())); } catch (e) {}
     try { await cleanupExpiredD1(env); } catch (e) {}
     // 无后台主动消息 / 朋友圈：每台设备 + 每个用户单独跑自己的配置。
     // 旧前缀 auto:config: 不再执行，避免旧 Nano 和新纳米同时给同一台手机发消息。

@@ -296,7 +296,9 @@
             // 连续 12 分钟仍没变化就停下，等下次回前台 / 服务端更新排期再继续。
             dueOverdueTries += 1;
             if (dueOverdueTries > 12) return;
-            delay = 60000;
+            // 刚过点用更短间隔（20 秒）多补拉几次：服务端自愈生成通常十几秒就完成，
+            // 用户不用干等一分钟。之后退回 60 秒。
+            delay = dueOverdueTries <= 3 ? 20000 : 60000;
         } else {
             dueOverdueTries = 0;
             if (delay < 8000) delay = 8000;

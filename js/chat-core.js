@@ -5853,18 +5853,10 @@
     function addThinkMessage(thinkText, time) {
         const t = String(thinkText || '').trim();
         if (!t) return;
-        const rowId = 'msg_' + (++messageIdCounter);
-        const row = buildStandaloneThinkRow(t, rowId, time);
-        messages.push({
-            id: rowId, type: 'think', text: '', time, status: null,
-            recalled: false, isCard: false, cardData: null,
-            transcript: null, translation: null, quote: null,
-            isVoice: false, voiceData: null, isImage: false, imageData: null,
-            linkPreview: null, favorite: false, rating: null,
-            turn: currentTurn, ts: Date.now(), think: t, tools: null
-        });
-        appendRenderedRow(row);
-        saveMessages();
+        // 思维链不再单独占一行（图一那种悬在上面的样式）。
+        // 先记到本轮 pendingTurnThink，由本轮第一条角色消息用 buildThinkBlock 挂到气泡上方，
+        // 这样思维链顶部就和第一个头像顶部对齐、左边缘和气泡对齐（图二）。
+        pendingTurnThink = pendingTurnThink ? (pendingTurnThink + '\n' + t) : t;
     }
     function addMessage(type, text, time, status, recalled, isCard, cardData, transcript, translation, quote, isVoice, voiceData, isImage, imageData, linkPreview) {
         // 记录用户最近发来的图片，供纳米助手 set_avatar 使用（iOS 上模型拿不到图片字节，只能靠这里）

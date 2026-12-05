@@ -624,6 +624,7 @@ const APP_ICONS = {
               }
               return;
             }
+            var serverNow = Number(j.serverNow) || Date.now();
             var when = '';
             if (j.nextMsgAt) {
               var d = new Date(j.nextMsgAt);
@@ -637,6 +638,20 @@ const APP_ICONS = {
               else if (j.lastMsgError === 'no_message_generated' || j.lastMsgError === 'no_moment_generated') hint = '（上次没生成出新内容，稍后自动重试）';
               else hint = '（上次推送异常，稍后自动重试）';
             }
+            // Cron 心跳：新 Worker 每 5 分钟写一次 auto2:cron:last。缺失 / 过期说明
+            // 定时触发器根本没运行——这才是「显示下次时间、到点却永远没消息」最常见的原因。
+            var cronKnown = typeof j.cronAt === 'number';
+            if (cronKnown && !j.cronAt) {
+              status.textContent = '已开启 · 正在等待服务端定时任务首次运行（最多 5 分钟）；若一直不出现，请在 Cloudflare 确认 Worker 的 Cron 触发器 */5 * * * * 已保存';
+              return;
+            }
+            if (cronKnown && (serverNow - Number(j.cronAt) > 15 * 60 * 1000)) {
+              status.textContent = '已开启 · 服务端定时任务已停止运行（Cron 超过 15 分钟没触发）。请重新部署 push-worker，并到 Cloudflare → Worker → Triggers 确认 Cron 已保存';
+              return;
+            }
+            // 已经过了预定时间 10 分钟还没推进：Cron 没跑到 / 生成失败正在等补跑。
+            var overdue = !!(j.nextMsgAt && (serverNow - Number(j.nextMsgAt) > 10 * 60 * 1000));
+            if (overdue) hint = '（已过预定时间仍未推送：请打开一次私聊触发补跑，若持续请重新部署 Worker）';
             status.textContent = '已开启 · 后台运行中' + (when ? ('（下次 ' + when + '）') : '') + hint;
             // 服务端有订阅但最近一次推送失败：常见于 VAPID 换钥后旧订阅失效。
             // 自检时强制重订阅一次，避免「一直显示已开启、却永远收不到」。

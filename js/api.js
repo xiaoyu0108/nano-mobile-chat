@@ -1695,7 +1695,10 @@
         window.addEventListener('message', function (e) {
             var d = e.data;
             if (!d || d.type !== 'nanoApiReload') return;
+            // 悬浮球切换「生图提示词」后也会发 nanoApiReload：提示词正/反面词一起刷新。
             loadPresetListFromStorage().then(function () {
+                return loadPromptsFromStorage();
+            }).then(function () {
                 return loadAllFromStorage();
             }).then(function () {
                 updateConnectionStatus('mainStatus', 'mainUrl', 'mainKey', 'mainModelSelect');

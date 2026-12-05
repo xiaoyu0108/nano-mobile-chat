@@ -1,3 +1,6 @@
+var __defProp = Object.defineProperty;
+var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
+
 // node_modules/uint8array-extras/index.js
 var objectToString = Object.prototype.toString;
 var uint8ArrayStringified = "[object Uint8Array]";
@@ -11,23 +14,29 @@ function isType(value, typeConstructor, typeStringified) {
   }
   return objectToString.call(value) === typeStringified;
 }
+__name(isType, "isType");
 function isUint8Array(value) {
   return isType(value, Uint8Array, uint8ArrayStringified);
 }
+__name(isUint8Array, "isUint8Array");
 function isArrayBuffer(value) {
   return isType(value, ArrayBuffer, arrayBufferStringified);
 }
+__name(isArrayBuffer, "isArrayBuffer");
 function isUint8ArrayOrArrayBuffer(value) {
   return isUint8Array(value) || isArrayBuffer(value);
 }
+__name(isUint8ArrayOrArrayBuffer, "isUint8ArrayOrArrayBuffer");
 function toUint8ArrayIfArrayBuffer(value) {
   return isArrayBuffer(value) ? new Uint8Array(value) : value;
 }
+__name(toUint8ArrayIfArrayBuffer, "toUint8ArrayIfArrayBuffer");
 function assertUint8ArrayOrArrayBuffer(value) {
   if (!isUint8ArrayOrArrayBuffer(value)) {
     throw new TypeError(`Expected \`Uint8Array\` or \`ArrayBuffer\`, got \`${typeof value}\``);
   }
 }
+__name(assertUint8ArrayOrArrayBuffer, "assertUint8ArrayOrArrayBuffer");
 function toUint8Array(value) {
   if (value instanceof ArrayBuffer) {
     return new Uint8Array(value);
@@ -37,6 +46,7 @@ function toUint8Array(value) {
   }
   throw new TypeError(`Unsupported value, got \`${typeof value}\`.`);
 }
+__name(toUint8Array, "toUint8Array");
 function concatUint8Arrays(arrays, totalLength) {
   if (arrays.length === 0) {
     return new Uint8Array(0);
@@ -52,6 +62,7 @@ function concatUint8Arrays(arrays, totalLength) {
   }
   return returnValue;
 }
+__name(concatUint8Arrays, "concatUint8Arrays");
 var cachedDecoders = {
   utf8: new globalThis.TextDecoder("utf8")
 };
@@ -60,19 +71,23 @@ function assertString(value) {
     throw new TypeError(`Expected \`string\`, got \`${typeof value}\``);
   }
 }
+__name(assertString, "assertString");
 var cachedEncoder = new globalThis.TextEncoder();
 function stringToUint8Array(string) {
   assertString(string);
   return cachedEncoder.encode(string);
 }
+__name(stringToUint8Array, "stringToUint8Array");
 function base64ToBase64Url(base64) {
   return base64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
+__name(base64ToBase64Url, "base64ToBase64Url");
 function base64UrlToBase64(base64url) {
   const base64 = base64url.replaceAll("-", "+").replaceAll("_", "/");
   const padding = (4 - base64.length % 4) % 4;
   return base64 + "=".repeat(padding);
 }
+__name(base64UrlToBase64, "base64UrlToBase64");
 var MAX_BLOCK_SIZE = 65535;
 function uint8ArrayToBase64(array, { urlSafe = false } = {}) {
   assertUint8ArrayOrArrayBuffer(array);
@@ -84,10 +99,12 @@ function uint8ArrayToBase64(array, { urlSafe = false } = {}) {
   }
   return urlSafe ? base64ToBase64Url(base64) : base64;
 }
+__name(uint8ArrayToBase64, "uint8ArrayToBase64");
 function base64ToUint8Array(base64String) {
   assertString(base64String);
   return Uint8Array.from(globalThis.atob(base64UrlToBase64(base64String)), (x) => x.codePointAt(0));
 }
+__name(base64ToUint8Array, "base64ToUint8Array");
 var byteToHexLookupTable = Array.from({ length: 256 }, (_, index) => index.toString(16).padStart(2, "0"));
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/utils.js
@@ -96,11 +113,13 @@ function encodeRecordSize(size) {
   new DataView(bytes.buffer).setUint32(0, size);
   return bytes;
 }
+__name(encodeRecordSize, "encodeRecordSize");
 function invariant(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
 }
+__name(invariant, "invariant");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/client-keys.js
 async function deriveClientKeys(sub) {
@@ -117,6 +136,7 @@ async function deriveClientKeys(sub) {
     authSecretBytes
   };
 }
+__name(deriveClientKeys, "deriveClientKeys");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/hkdf.js
 function createHMAC(data) {
@@ -125,16 +145,17 @@ function createHMAC(data) {
     hash: "SHA-256"
   }, false, ["sign"]);
   return {
-    hash: async (input) => {
+    hash: /* @__PURE__ */ __name(async (input) => {
       const k = await keyPromise;
       return crypto.subtle.sign("HMAC", k, input);
-    }
+    }, "hash")
   };
 }
+__name(createHMAC, "createHMAC");
 async function hkdf(salt, ikm) {
   const prkhPromise = createHMAC(salt).hash(ikm).then((prk) => createHMAC(prk));
   return {
-    extract: async (info, len) => {
+    extract: /* @__PURE__ */ __name(async (info, len) => {
       const prkh = await prkhPromise;
       const blocks = await Array.from({ length: Math.ceil(len / 32) }, (_, i) => i).reduce(async (acc, i) => {
         const previous = await acc;
@@ -142,9 +163,10 @@ async function hkdf(salt, ikm) {
         return [...previous, new Uint8Array(hash)];
       }, Promise.resolve([]));
       return concatUint8Arrays(blocks).slice(0, len);
-    }
+    }, "extract")
   };
 }
+__name(hkdf, "hkdf");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/info.js
 function createKeyInfo(clientPublic, serverPublic) {
@@ -154,9 +176,11 @@ function createKeyInfo(clientPublic, serverPublic) {
     ...serverPublic
   ]);
 }
+__name(createKeyInfo, "createKeyInfo");
 function createInfo(type) {
   return stringToUint8Array(`Content-Encoding: ${type}\0`);
 }
+__name(createInfo, "createInfo");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/local-keys.js
 async function generateLocalKeys() {
@@ -169,11 +193,13 @@ async function generateLocalKeys() {
     publicKeyBytes: new Uint8Array(await crypto.subtle.exportKey("raw", keyPair.publicKey))
   };
 }
+__name(generateLocalKeys, "generateLocalKeys");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/salt.js
 async function getSalt() {
   return crypto.getRandomValues(new Uint8Array(16));
 }
+__name(getSalt, "getSalt");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/encrypt.js
 var recordSize = 4096;
@@ -216,14 +242,17 @@ async function encryptNotification(subscription, plaintext, options = {}) {
     ...new Uint8Array(encrypted)
   ]);
 }
+__name(encryptNotification, "encryptNotification");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/base64.js
 function encodeBase64Url(value) {
   return uint8ArrayToBase64(toUint8Array(value), { urlSafe: true });
 }
+__name(encodeBase64Url, "encodeBase64Url");
 function objectToBase64Url(obj) {
   return encodeBase64Url(stringToUint8Array(JSON.stringify(obj)));
 }
+__name(objectToBase64Url, "objectToBase64Url");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/jwt.js
 async function sign(payload, key) {
@@ -242,6 +271,7 @@ async function sign(payload, key) {
   }, key, stringToUint8Array(dataStr));
   return `${dataStr}.${encodeBase64Url(signature)}`;
 }
+__name(sign, "sign");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/vapid.js
 async function vapidHeaders(subscription, vapid) {
@@ -272,6 +302,7 @@ async function vapidHeaders(subscription, vapid) {
     }
   };
 }
+__name(vapidHeaders, "vapidHeaders");
 
 // node_modules/@block65/webcrypto-web-push/dist/lib/payload.js
 async function buildPushPayload(message, subscription, vapid) {
@@ -298,6 +329,7 @@ async function buildPushPayload(message, subscription, vapid) {
     body
   };
 }
+__name(buildPushPayload, "buildPushPayload");
 
 // src/index.js
 var CORS = {
@@ -346,6 +378,7 @@ function d1Kv(db) {
     }
   };
 }
+__name(d1Kv, "d1Kv");
 var D1_READY = /* @__PURE__ */ new WeakMap();
 function d1Ready(db) {
   let p = D1_READY.get(db);
@@ -358,10 +391,12 @@ function d1Ready(db) {
   }
   return p;
 }
+__name(d1Ready, "d1Ready");
 function kv(env) {
   const db = env && (env.DB || env.nano_db);
   return db ? d1Kv(db) : env.PUSH_KV;
 }
+__name(kv, "kv");
 function pushKv(env) {
   const db = env && (env.DB || env.nano_db);
   if (db) return d1Kv(db);
@@ -380,20 +415,25 @@ function pushKv(env) {
     }
   };
 }
+__name(pushKv, "pushKv");
 function marketKv(env) {
   return kv(env);
 }
+__name(marketKv, "marketKv");
 function mediaPublicBase(env) {
   return String(env && env.MEDIA_PUBLIC_BASE || "").trim().replace(/\/+$/, "");
 }
+__name(mediaPublicBase, "mediaPublicBase");
 function mediaUrl(env, request, key) {
   const base = mediaPublicBase(env);
   if (base) return base + "/" + key;
   return new URL(request.url).origin + "/market/file?key=" + encodeURIComponent(key);
 }
+__name(mediaUrl, "mediaUrl");
 function mediaSafeId(id) {
   return String(id || "post").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) || "post";
 }
+__name(mediaSafeId, "mediaSafeId");
 function mediaExt(mime, name) {
   const m = String(mime || "").toLowerCase();
   if (/png/.test(m)) return "png";
@@ -412,6 +452,7 @@ function mediaExt(mime, name) {
   }
   return "bin";
 }
+__name(mediaExt, "mediaExt");
 function parseDataUrl(src) {
   const m = /^data:([^;,]*)(;base64)?,([\s\S]*)$/i.exec(String(src || ""));
   if (!m) return null;
@@ -424,12 +465,15 @@ function parseDataUrl(src) {
     return null;
   }
 }
+__name(parseDataUrl, "parseDataUrl");
 function supabaseMarketBucket(env) {
   return String(env && env.SUPABASE_MARKET_BUCKET || "nano-market").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60) || "nano-market";
 }
+__name(supabaseMarketBucket, "supabaseMarketBucket");
 function supabaseStoragePath(key) {
   return String(key || "").split("/").map(encodeURIComponent).join("/");
 }
+__name(supabaseStoragePath, "supabaseStoragePath");
 async function putMarketBlob(env, request, key, dataUrl) {
   const p = parseDataUrl(dataUrl);
   if (!p) return "";
@@ -454,6 +498,7 @@ async function putMarketBlob(env, request, key, dataUrl) {
   if (!resp.ok) throw new Error("supabase storage http " + resp.status);
   return c.url + "/storage/v1/object/public/" + encodeURIComponent(bucket) + "/" + path;
 }
+__name(putMarketBlob, "putMarketBlob");
 async function deleteSupabaseStorageObject(env, key) {
   const c = supabaseConf(env);
   if (!c) return;
@@ -467,6 +512,7 @@ async function deleteSupabaseStorageObject(env, key) {
   } catch (e) {
   }
 }
+__name(deleteSupabaseStorageObject, "deleteSupabaseStorageObject");
 async function offloadMarketItem(env, request, item, summary) {
   if (!env || !item) return item;
   if (!env.MEDIA && !supabaseConf(env)) return item;
@@ -547,6 +593,7 @@ async function offloadMarketItem(env, request, item, summary) {
   }
   return item;
 }
+__name(offloadMarketItem, "offloadMarketItem");
 function mediaRefFromUrl(env, url) {
   const s = String(url || "");
   const base = mediaPublicBase(env);
@@ -569,6 +616,7 @@ function mediaRefFromUrl(env, url) {
   }
   return null;
 }
+__name(mediaRefFromUrl, "mediaRefFromUrl");
 async function deleteMarketBlobs(env, item, summary) {
   if (!env || !item) return;
   const urls = [];
@@ -598,6 +646,7 @@ async function deleteMarketBlobs(env, item, summary) {
     }
   }
 }
+__name(deleteMarketBlobs, "deleteMarketBlobs");
 async function cleanupExpiredD1(env) {
   const db = env && (env.DB || env.nano_db);
   if (!db) return;
@@ -616,16 +665,18 @@ async function cleanupExpiredD1(env) {
   } catch (e) {
   }
 }
-var json = (o, s = 200) => new Response(JSON.stringify(o), {
+__name(cleanupExpiredD1, "cleanupExpiredD1");
+var json = /* @__PURE__ */ __name((o, s = 200) => new Response(JSON.stringify(o), {
   status: s,
   // 订阅状态 / VAPID / 主动消息自检不能被边缘缓存，否则用户会一直看到旧结果。
   headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" }
-});
+}), "json");
 function supabaseConf(env) {
   const url = String(env && env.SUPABASE_URL || "").replace(/\/+$/, "");
   const key = String(env && env.SUPABASE_SERVICE_ROLE_KEY || "");
   return url && key ? { url, key } : null;
 }
+__name(supabaseConf, "supabaseConf");
 async function supabase(env, path, opts) {
   const c = supabaseConf(env);
   if (!c) throw new Error("supabase not configured");
@@ -655,6 +706,7 @@ async function supabase(env, path, opts) {
   }
   return data;
 }
+__name(supabase, "supabase");
 function marketRowToSummary(row) {
   const s = Object.assign({}, row && row.summary || {});
   s.id = row && row.id || s.id;
@@ -663,6 +715,7 @@ function marketRowToSummary(row) {
   s.imports = Number(row && row.imports) || 0;
   return s;
 }
+__name(marketRowToSummary, "marketRowToSummary");
 function marketRowToItem(row) {
   const it = Object.assign({}, row && row.item || {});
   it.id = row && row.id || it.id;
@@ -671,40 +724,51 @@ function marketRowToItem(row) {
   it.imports = Number(row && row.imports) || 0;
   return it;
 }
+__name(marketRowToItem, "marketRowToItem");
 function subId(endpoint) {
   return "sub:" + btoa(endpoint).replace(/[^a-zA-Z0-9]/g, "").slice(-48);
 }
+__name(subId, "subId");
 function subKey(endpoint, appId, deviceId2, userId2) {
   return "sub2:" + cleanAppId(appId) + ":" + cleanDeviceId(deviceId2) + ":" + cleanUserId(userId2) + ":" + subId(endpoint).slice(4);
 }
+__name(subKey, "subKey");
 function cleanPart(v, fallback, max) {
   const s = String(v == null ? "" : v).replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, max || 80);
   return s || fallback;
 }
+__name(cleanPart, "cleanPart");
 function cleanAppId(v) {
   return cleanPart(v, "legacy", 48);
 }
+__name(cleanAppId, "cleanAppId");
 function cleanDeviceId(v) {
   return cleanPart(v, "default", 80);
 }
+__name(cleanDeviceId, "cleanDeviceId");
 function cleanUserId(v) {
   const s = String(v == null ? "" : v).replace(/:/g, "_").slice(0, 80);
   return s || "default";
 }
+__name(cleanUserId, "cleanUserId");
 function autoScope(appId, deviceId2, userId2) {
   return cleanAppId(appId) + ":" + cleanDeviceId(deviceId2) + ":" + cleanUserId(userId2);
 }
+__name(autoScope, "autoScope");
 function autoKey(kind, appId, deviceId2, userId2) {
   return "auto2:" + kind + ":" + autoScope(appId, deviceId2, userId2);
 }
+__name(autoKey, "autoKey");
 function autoActiveKey(appId, deviceId2) {
   return "auto2:active:" + cleanAppId(appId) + ":" + cleanDeviceId(deviceId2);
 }
+__name(autoActiveKey, "autoActiveKey");
 var AUTO_INDEX_KEY = "auto2:_index";
 var JOB_INDEX_KEY = "job:_index";
 function autoScopeOf(appId, deviceId2, userId2) {
   return cleanAppId(appId) + ":" + cleanDeviceId(deviceId2) + ":" + cleanUserId(userId2);
 }
+__name(autoScopeOf, "autoScopeOf");
 async function readIndex(env, key) {
   try {
     const raw = await kv(env).get(key);
@@ -715,6 +779,7 @@ async function readIndex(env, key) {
     return null;
   }
 }
+__name(readIndex, "readIndex");
 async function writeIndex(env, key, arr) {
   const clean = Array.from(new Set((arr || []).filter(Boolean))).slice(-300);
   try {
@@ -723,11 +788,13 @@ async function writeIndex(env, key, arr) {
   }
   return clean;
 }
+__name(writeIndex, "writeIndex");
 async function addAutoScope(env, scope) {
   const arr = await readIndex(env, AUTO_INDEX_KEY);
   if (arr === null) return;
   if (arr.indexOf(scope) === -1) await writeIndex(env, AUTO_INDEX_KEY, arr.concat(scope));
 }
+__name(addAutoScope, "addAutoScope");
 async function removeAutoScope(env, scope) {
   const arr = await readIndex(env, AUTO_INDEX_KEY);
   if (arr === null) return;
@@ -735,6 +802,7 @@ async function removeAutoScope(env, scope) {
     return x !== scope;
   }));
 }
+__name(removeAutoScope, "removeAutoScope");
 async function getAutoScopes(env) {
   const arr = await readIndex(env, AUTO_INDEX_KEY);
   if (arr !== null) return arr;
@@ -749,6 +817,7 @@ async function getAutoScopes(env) {
     return [];
   }
 }
+__name(getAutoScopes, "getAutoScopes");
 async function removeJobId(env, id) {
   try {
     const arr = await readIndex(env, JOB_INDEX_KEY);
@@ -759,11 +828,13 @@ async function removeJobId(env, id) {
   } catch (e) {
   }
 }
+__name(removeJobId, "removeJobId");
 async function addJobId(env, id) {
   const arr = await readIndex(env, JOB_INDEX_KEY);
   if (arr === null) return;
   if (arr.indexOf(id) === -1) await writeIndex(env, JOB_INDEX_KEY, arr.concat(id));
 }
+__name(addJobId, "addJobId");
 var ACTIVE_CACHE = /* @__PURE__ */ new Map();
 async function touchActive(env, appId, deviceId2, userId2, force) {
   appId = cleanAppId(appId);
@@ -798,6 +869,7 @@ async function touchActive(env, appId, deviceId2, userId2, force) {
   } catch (e) {
   }
 }
+__name(touchActive, "touchActive");
 function autoConfigSig(cfg) {
   try {
     const c = Object.assign({}, cfg || {});
@@ -807,17 +879,20 @@ function autoConfigSig(cfg) {
     return "";
   }
 }
+__name(autoConfigSig, "autoConfigSig");
 function peekBase(appId, chatId) {
   const a = cleanAppId(appId);
   const c = String(chatId || "default");
   return a === "legacy" ? "peek:" + c : "peek2:" + a + ":" + c;
 }
+__name(peekBase, "peekBase");
 function b64urlEncode(bytes) {
   let s = "";
   const arr = new Uint8Array(bytes || []);
   for (let i = 0; i < arr.length; i++) s += String.fromCharCode(arr[i]);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
+__name(b64urlEncode, "b64urlEncode");
 function b64urlDecode(str) {
   const s = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
   const pad = s.length % 4 ? new Array(5 - s.length % 4).join("=") : "";
@@ -826,6 +901,7 @@ function b64urlDecode(str) {
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
   return out;
 }
+__name(b64urlDecode, "b64urlDecode");
 function vapidStores(env) {
   const out = [];
   const db = env && (env.DB || env.nano_db);
@@ -833,6 +909,7 @@ function vapidStores(env) {
   else if (env && env.PUSH_KV) out.push(env.PUSH_KV);
   return out;
 }
+__name(vapidStores, "vapidStores");
 async function readVapidRaw(env) {
   let hadError = false;
   let anyStore = false;
@@ -847,6 +924,7 @@ async function readVapidRaw(env) {
   }
   return { raw: null, hadError, anyStore };
 }
+__name(readVapidRaw, "readVapidRaw");
 async function saveVapidAtomic(env, text) {
   const db = env && (env.DB || env.nano_db);
   if (db) {
@@ -866,6 +944,7 @@ async function saveVapidAtomic(env, text) {
   }
   return text;
 }
+__name(saveVapidAtomic, "saveVapidAtomic");
 function parseVapid(raw, env) {
   try {
     const o = JSON.parse(raw);
@@ -880,6 +959,7 @@ function parseVapid(raw, env) {
   }
   return null;
 }
+__name(parseVapid, "parseVapid");
 var VAPID_PENDING = null;
 var VAPID_CACHE = null;
 var VAPID_CACHE_AT = 0;
@@ -909,6 +989,7 @@ function ensureVapid(env) {
   }
   return VAPID_PENDING;
 }
+__name(ensureVapid, "ensureVapid");
 async function ensureVapidInner(env) {
   const read = await readVapidRaw(env);
   if (read.raw) {
@@ -940,14 +1021,17 @@ async function ensureVapidInner(env) {
     return null;
   }
 }
+__name(ensureVapidInner, "ensureVapidInner");
 function tokenOk(request, env) {
   if (!env.PUSH_TOKEN) return true;
   return request.headers.get("X-Push-Token") === env.PUSH_TOKEN;
 }
+__name(tokenOk, "tokenOk");
 function peekPublic(env) {
   const v = String(env.PEEK_PUBLIC || "").toLowerCase();
   return v === "1" || v === "true" || v === "yes" || v === "on";
 }
+__name(peekPublic, "peekPublic");
 function peekTokenValue(request, body) {
   let h = "";
   try {
@@ -962,6 +1046,7 @@ function peekTokenValue(request, body) {
   const b = body && body.token ? String(body.token) : "";
   return String(h || q || b || "").trim();
 }
+__name(peekTokenValue, "peekTokenValue");
 function peekTokenHash(token) {
   const s = String(token || "");
   let h = 2166136261;
@@ -971,15 +1056,18 @@ function peekTokenHash(token) {
   }
   return (h >>> 0).toString(36);
 }
+__name(peekTokenHash, "peekTokenHash");
 function peekScope(env, appId, token) {
   const a = cleanAppId(appId);
   if (!peekPublic(env)) return a;
   return a + "." + peekTokenHash(token || "anon");
 }
+__name(peekScope, "peekScope");
 function peekAppIndexKey(env, token) {
   if (!peekPublic(env)) return "peek2:appid:local";
   return "peek2:appid:" + peekTokenHash(token || "anon");
 }
+__name(peekAppIndexKey, "peekAppIndexKey");
 async function peekRememberApp(env, token, appId) {
   const a = cleanAppId(appId);
   if (!a || a === "legacy") return;
@@ -988,6 +1076,7 @@ async function peekRememberApp(env, token, appId) {
   } catch (e) {
   }
 }
+__name(peekRememberApp, "peekRememberApp");
 async function peekResolveApp(env, token) {
   try {
     const raw = await kv(env).get(peekAppIndexKey(env, token));
@@ -996,24 +1085,29 @@ async function peekResolveApp(env, token) {
     return "";
   }
 }
+__name(peekResolveApp, "peekResolveApp");
 function peekOwnerKey(env, token, chatId) {
   chatId = String(chatId || "default");
   if (!peekPublic(env)) return "peek2:owner:" + chatId;
   return "peek2:owner:" + peekTokenHash(token || "anon") + ":" + chatId;
 }
+__name(peekOwnerKey, "peekOwnerKey");
 function peekOk(request, env, body) {
   const t = peekTokenValue(request, body);
   if (peekPublic(env)) return t.length >= 8;
   if (!env.PEEK_TOKEN) return true;
   return t === env.PEEK_TOKEN;
 }
+__name(peekOk, "peekOk");
 function peekCharName(system) {
   const m = String(system || "").match(/你是[「"]([^」"]{1,40})[」"]/);
   return m ? String(m[1]).trim() : "";
 }
+__name(peekCharName, "peekCharName");
 function normalizeModelName(raw) {
   return String(raw == null ? "" : raw).trim();
 }
+__name(normalizeModelName, "normalizeModelName");
 function modelEndpoint(raw) {
   let s = String(raw || "").trim().replace(/\/+$/, "");
   if (!s) return "";
@@ -1024,6 +1118,7 @@ function modelEndpoint(raw) {
   if (/\/v1\//i.test(s)) return s;
   return s + "/v1/chat/completions";
 }
+__name(modelEndpoint, "modelEndpoint");
 async function peekTurns(env, chatId, appId) {
   try {
     const raw = await kv(env).get(peekBase(appId, chatId));
@@ -1034,20 +1129,22 @@ async function peekTurns(env, chatId, appId) {
     return [];
   }
 }
+__name(peekTurns, "peekTurns");
 async function peekSave(env, chatId, turns, appId) {
   try {
     await kv(env).put(peekBase(appId, chatId), JSON.stringify(turns.slice(-40)), { expirationTtl: 60 * 60 * 24 * 7 });
   } catch (e) {
   }
 }
+__name(peekSave, "peekSave");
 async function peekApiConfig(env, appId, chatId, body, owner, realAppId) {
-  const cleanApi = function(v) {
+  const cleanApi = /* @__PURE__ */ __name(function(v) {
     if (!v || typeof v !== "object") return null;
     const url = String(v.url || "").trim();
     const key = String(v.key || "").trim();
     const model = String(v.model || "").trim();
     return url && key && model ? { url, key, model } : null;
-  };
+  }, "cleanApi");
   const deviceId2 = cleanDeviceId(owner && owner.deviceId || body && body.deviceId || "default");
   let userId2 = cleanUserId(owner && owner.userId || body && body.userId || "");
   if (!userId2 || userId2 === "default") {
@@ -1087,6 +1184,7 @@ async function peekApiConfig(env, appId, chatId, body, owner, realAppId) {
   }
   return null;
 }
+__name(peekApiConfig, "peekApiConfig");
 function autoOk(request, env, body) {
   const tokens = [env.PUSH_TOKEN, env.PEEK_TOKEN].filter(Boolean);
   if (!tokens.length) return true;
@@ -1103,11 +1201,13 @@ function autoOk(request, env, body) {
   const b = body && body.token ? String(body.token) : "";
   return tokens.indexOf(h) >= 0 || tokens.indexOf(q) >= 0 || tokens.indexOf(b) >= 0;
 }
+__name(autoOk, "autoOk");
 function clampNum(n, min, max, dflt) {
   n = Number(n);
   if (!isFinite(n) || n <= 0) n = dflt;
   return Math.max(min, Math.min(max, n));
 }
+__name(clampNum, "clampNum");
 function sanitizeAutoConfig(body) {
   body = body || {};
   const chars = Array.isArray(body.chars) ? body.chars.slice(0, 30).map(function(c) {
@@ -1123,6 +1223,7 @@ function sanitizeAutoConfig(body) {
       style: String(c && c.style || "").slice(0, 6e3),
       worldbook: String(c && c.worldbook || "").slice(0, 4e3),
       isNpc: !!(c && c.isNpc),
+      isAltProbe: !!(c && c.isAltProbe),
       nationality: String(c && c.nationality || "").slice(0, 40),
       language: String(c && c.language || "").slice(0, 40),
       foreign: !!(c && c.foreign),
@@ -1179,6 +1280,7 @@ function sanitizeAutoConfig(body) {
     updatedAt: Date.now()
   };
 }
+__name(sanitizeAutoConfig, "sanitizeAutoConfig");
 async function autoChat(env, cfg, messages, maxTokens, temperature) {
   const url = modelEndpoint(cfg.api && cfg.api.url || "");
   const key = cfg.api && cfg.api.key || "";
@@ -1203,6 +1305,7 @@ async function autoChat(env, cfg, messages, maxTokens, temperature) {
     return null;
   }
 }
+__name(autoChat, "autoChat");
 function pickRandom(arr, n) {
   const copy = arr.slice();
   for (let i = copy.length - 1; i > 0; i--) {
@@ -1213,14 +1316,17 @@ function pickRandom(arr, n) {
   }
   return copy.slice(0, n);
 }
+__name(pickRandom, "pickRandom");
 function splitAutoBubbles(text) {
   return String(text || "").split(/\n+/).map(function(s) {
     return s.trim();
   }).filter(Boolean).slice(0, 3);
 }
+__name(splitAutoBubbles, "splitAutoBubbles");
 function cleanBubble(s) {
   return String(s == null ? "" : s).replace(/^```[a-zA-Z]*\s*/, "").replace(/```\s*$/, "").replace(/^\s*(?:你|角色|消息|气泡)\s*[:：]\s*/, "").replace(/^["'“”]+|["'“”]+$/g, "").trim();
 }
+__name(cleanBubble, "cleanBubble");
 function ensureBubbles(raw, max) {
   let list = [];
   if (Array.isArray(raw)) list = raw.map(cleanBubble).filter(Boolean);
@@ -1237,6 +1343,7 @@ function ensureBubbles(raw, max) {
   });
   return out.slice(0, max);
 }
+__name(ensureBubbles, "ensureBubbles");
 function parseHeart(raw) {
   if (!raw) return null;
   if (typeof raw === "object") {
@@ -1249,6 +1356,7 @@ function parseHeart(raw) {
   const sep = s.indexOf("||");
   return sep > -1 ? { subject: s.slice(0, sep).trim(), thought: s.slice(sep + 2).trim() } : { subject: "", thought: s };
 }
+__name(parseHeart, "parseHeart");
 function parseAutoReply(raw) {
   let text = String(raw || "").trim();
   if (!text) return null;
@@ -1283,6 +1391,7 @@ function parseAutoReply(raw) {
   if (!bubbles.length) return null;
   return { think, heart, bubbles };
 }
+__name(parseAutoReply, "parseAutoReply");
 function recentBlock(c) {
   const r = c && Array.isArray(c.recent) ? c.recent : [];
   if (!r.length) return "";
@@ -1290,21 +1399,26 @@ function recentBlock(c) {
     return (x.who === "user" ? "\u7528\u6237\uFF1A" : "\u4F60\uFF1A") + x.text;
   }).join("\n") + "\n\u3010\u5F3A\u76F8\u5173\u8981\u6C42\u3011\u8FD9\u8F6E\u4E3B\u52A8\u6D88\u606F\u5FC5\u987B\u81EA\u7136\u63A5\u4F4F\u4E0A\u9762\u6700\u540E\u7684\u8BDD\u9898\u3001\u60C5\u7EEA\u6216\u8FD8\u6CA1\u8BF4\u5B8C\u7684\u4E8B\uFF1B\u4E0D\u8981\u53E6\u8D77\u65E0\u5173\u8BDD\u9898\u3002";
 }
+__name(recentBlock, "recentBlock");
 function beijingToday() {
   return new Date(Date.now() + 8 * 3600 * 1e3).toISOString().slice(0, 10);
 }
+__name(beijingToday, "beijingToday");
 function parseYmd(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ""));
   if (!m) return 0;
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
+__name(parseYmd, "parseYmd");
 function addDaysMs(ms, n) {
   return ms + n * 864e5;
 }
+__name(addDaysMs, "addDaysMs");
 function fmtCn(ms) {
   const d = new Date(ms);
   return d.getUTCMonth() + 1 + "\u6708" + d.getUTCDate() + "\u65E5";
 }
+__name(fmtCn, "fmtCn");
 function autoLangName(c) {
   if (!c) return "";
   if (c.forceTranslate && c.forceLang) return String(c.forceLang).trim();
@@ -1347,6 +1461,7 @@ function autoLangName(c) {
   for (const k of Object.keys(map)) if (nat.indexOf(k) > -1) return map[k];
   return "\u82F1\u6587";
 }
+__name(autoLangName, "autoLangName");
 function autoIsForeign(c) {
   if (!c) return false;
   if (c.forceTranslate) return true;
@@ -1354,12 +1469,14 @@ function autoIsForeign(c) {
   const nat = String(c.nationality || "").trim();
   return !!(nat && nat !== "\u672A\u77E5" && nat !== "\u672A\u8BBE\u5B9A" && !/(中国|中國|china|chinese|香港|澳门|澳門|台湾|台灣)/i.test(nat));
 }
+__name(autoIsForeign, "autoIsForeign");
 function autoLangBlock(c) {
   if (!autoIsForeign(c)) return "";
   const lang = autoLangName(c);
   const trans = /粤语|粵語|cantonese/i.test(lang) ? "\u666E\u901A\u8BDD" : "\u4E2D\u6587";
   return "\u3010\u8BED\u8A00 \xB7 \u6700\u9AD8\u4F18\u5148\u7EA7\u3011\u4F60\u662F" + (c.nationality || "\u5916\u56FD") + "\u4EBA\uFF0C\u6BCD\u8BED\u662F" + lang + "\u3002\u672C\u8F6E\u4E3B\u52A8\u6D88\u606F\u7684\u6B63\u6587\u5FC5\u987B\u53EA\u7528" + lang + "\u5199\uFF0C\u7EDD\u4E0D\u80FD\u7528\u4E2D\u6587\u5F53\u6B63\u6587\uFF1B\u5373\u4F7F\u4EBA\u8BBE\u6216\u4E0A\u9762\u7684\u8BF4\u660E\u662F\u4E2D\u6587\uFF0C\u4E5F\u4E0D\u8981\u6539\u53D8\u3002\u6BCF\u884C\u4E00\u6761\u6C14\u6CE1\uFF0C\u4E25\u683C\u6309\u300C" + lang + "\u539F\u6587||" + trans + "\u7FFB\u8BD1\u300D\u7684\u683C\u5F0F\u8F93\u51FA\uFF0C\u7528 || \u5206\u9694\uFF1B" + trans + "\u53EA\u80FD\u51FA\u73B0\u5728 || \u53F3\u8FB9\u4F5C\u4E3A\u7FFB\u8BD1\uFF0C\u7FFB\u8BD1\u8981\u81EA\u7136\u53E3\u8BED\u5316\u3002\n";
 }
+__name(autoLangBlock, "autoLangBlock");
 var AUTO_TZ_BY_NAT = {
   "\u7F8E\u56FD": "America/New_York",
   "usa": "America/New_York",
@@ -1444,6 +1561,7 @@ function autoTz(c) {
   }
   return "Asia/Shanghai";
 }
+__name(autoTz, "autoTz");
 function autoNowText(c, ms) {
   const d = new Date(Number(ms) || Date.now());
   try {
@@ -1466,6 +1584,7 @@ function autoNowText(c, ms) {
     return new Date(d.getTime() + 8 * 3600 * 1e3).toISOString().slice(0, 16).replace("T", " ");
   }
 }
+__name(autoNowText, "autoNowText");
 function cycleBlock(c) {
   const cy = c && c.cycle;
   if (!cy || !cy.lastStart) return "";
@@ -1496,7 +1615,8 @@ function cycleBlock(c) {
   }
   return s;
 }
-async function generateAutoMessages(env, cfg, busyChatId, avoidId) {
+__name(cycleBlock, "cycleBlock");
+async function generateAutoMessages(env, cfg, busyChatId, avoidId, lastText) {
   const allowed = cfg.chars.filter(function(c) {
     return c && c.msgOn !== false && Array.isArray(c.recent) && c.recent.length > 0;
   });
@@ -1516,22 +1636,35 @@ async function generateAutoMessages(env, cfg, busyChatId, avoidId) {
   const picked = pickRandom(source, 1);
   const out = [];
   const now = Date.now();
+  const wantBubbles = 1 + Math.floor(Math.random() * 3);
+  const angles = [
+    "\u63A5\u7740\u4E0A\u4E00\u8F6E\u6CA1\u8BF4\u5B8C\u7684\u90A3\u534A\u53E5\u8BDD\u6216\u6CA1\u56DE\u5E94\u5230\u7684\u60C5\u7EEA\u5F80\u4E0B\u8BF4",
+    "\u5206\u4EAB\u4E00\u4EF6\u521A\u521A\u771F\u5B9E\u53D1\u751F\u3001\u548C\u6700\u8FD1\u804A\u5929\u80FD\u63A5\u4E0A\u7684\u5C0F\u4E8B",
+    "\u60F3\u8D77\u4F60\u4EEC\u4E4B\u524D\u63D0\u8FC7\u7684\u67D0\u4E2A\u7EA6\u5B9A/\u65E7\u6897\uFF0C\u81EA\u7136\u5730\u63D0\u4E00\u6B21",
+    "\u7528\u4E00\u70B9\u5C0F\u60C5\u7EEA\uFF08\u5403\u918B\u3001\u5634\u786C\u3001\u6492\u5A07\u3001\u62C5\u5FC3\uFF09\u4EE3\u66FF\u5E73\u94FA\u76F4\u53D9",
+    "\u95EE\u4E00\u4E2A\u53EA\u6709\u4F60\u4EEC\u4E4B\u95F4\u624D\u95EE\u5F97\u51FA\u6765\u7684\u5177\u4F53\u95EE\u9898",
+    "\u5BF9\u65B9\u4E0A\u4E00\u8F6E\u72B6\u6001\u4E0D\u592A\u597D\u65F6\uFF0C\u5148\u5173\u5FC3\u518D\u7ED9\u9009\u62E9\uFF0C\u4E0D\u65BD\u538B",
+    "\u8BF4\u4E00\u53E5\u5F88\u77ED\u3001\u4F46\u4FE1\u606F\u91CF\u5F88\u5927\u7684\u8BDD\uFF0C\u4E0D\u8981\u89E3\u91CA\u592A\u591A"
+  ];
+  const angle = angles[Math.floor(Math.random() * angles.length)];
+  const lastBlock = lastText ? "\n\n\u3010\u4F60\u4E0A\u4E00\u8F6E\u4E3B\u52A8\u53D1\u8FC7\u7684\u8BDD\uFF08\u53EA\u7528\u6765\u907F\u514D\u91CD\u590D\uFF0C\u4E0D\u8981\u7167\u6284\u3001\u4E0D\u8981\u63A5\u7740\u8BF4\u540C\u4E00\u4EF6\u4E8B\uFF09\u3011\n" + String(lastText).slice(0, 200) : "";
   for (const c of picked) {
-    const system = "\u4F60\u662F\u300C" + c.name + "\u300D\uFF0C\u73B0\u5728\u4E3B\u52A8\u7ED9\u300C" + cfg.user.name + "\u300D\u53D1\u6D88\u606F\u3002\n" + (c.setting ? "\u3010\u4F60\u7684\u4EBA\u8BBE\u3011\n" + c.setting + "\n\n" : "") + (c.worldbook ? "\u3010\u4E16\u754C\u4E66 \xB7 \u5FC5\u987B\u9075\u5B88\u3011\n" + c.worldbook + "\n\n" : "") + (c.memory ? "\u3010\u957F\u671F\u8BB0\u5FC6 \xB7 \u4F60\u771F\u6B63\u8BB0\u5F97\u7684\u4E8B\u3011\n" + c.memory + "\n\n" : "") + (c.style ? "\u3010\u8868\u8FBE\u89C4\u5219 \xB7 \u5FC5\u987B\u9075\u5B88\u3011\n" + c.style + "\n\n" : "") + "\u73B0\u5728\u662F " + autoNowText(c, now) + "\uFF08\u4F60\u6240\u5728\u5730\u7684\u5F53\u5730\u65F6\u95F4\uFF09\u3002\n" + (typeof cfg.walletBalance === "number" ? "\u3010\u7528\u6237\u771F\u5B9E\u7ECF\u6D4E\u72B6\u51B5\u3011\u7528\u6237\u94B1\u5305\u5F53\u524D\u4F59\u989D\u7EA6 \xA5" + Number(cfg.walletBalance).toFixed(2) + "\u3002\u8FD9\u662F\u771F\u5B9E\u6570\u636E\uFF0C\u4E0D\u8981\u51ED\u7A7A\u8BF4\u7528\u6237\u6CA1\u94B1\u3001\u6B20\u94B1\u6216\u5403\u4E0D\u8D77\u996D\u3002\n" : "") + autoLangBlock(c) + cycleBlock(c) + recentBlock(c) + '\n\u3010\u786C\u6027\u8981\u6C42\u3011\n- \u4EE5\u4E0B\u7EA2\u7EBF\u4F18\u5148\u4E8E\u4EBA\u8BBE\u3001\u4E16\u754C\u4E66\u548C\u4EFB\u4F55\u81EA\u5B9A\u4E49\u63D0\u793A\u8BCD\uFF1A\u5373\u4F7F\u4EBA\u8BBE\u662F\u9738\u603B\u3001\u5360\u6709\u6B32\u3001\u5F3A\u52BF\u3001\u6BD2\u820C\u6216\u9AD8\u51B7\uFF0C\u4E5F\u53EA\u80FD\u901A\u8FC7\u6027\u683C\u548C\u6001\u5EA6\u4F53\u73B0\uFF0C\u7981\u6B62\u9738\u603B\u53F0\u8BCD\u3001\u571F\u5473\u60C5\u8BDD\u3001\u547D\u4EE4\u5F0F\u7D22\u62B1\u7D22\u4EB2\u4E0E\u6CB9\u817B\u79F0\u547C\u3002\n- \u53EA\u53D1\u8FD9\u4E00\u6B21\uFF0C\u4E0D\u8981\u8FDE\u7EED\u8FFD\u95EE\u3001\u4E0D\u8981\u590D\u8BFB\u3001\u4E0D\u8981\u4E00\u6B21\u5199\u4E00\u5927\u6BB5\u3002\n- \u5FC5\u987B\u548C\u4E0A\u9762\u7684\u6700\u8FD1\u804A\u5929\u5F3A\u76F8\u5173\uFF1A\u63A5\u4F4F\u8BDD\u9898/\u60C5\u7EEA/\u7EA6\u5B9A\uFF0C\u6216\u5206\u4EAB\u4E00\u4EF6\u521A\u597D\u53D1\u751F\u3001\u80FD\u63A5\u5F97\u4F4F\u7684\u5C0F\u4E8B\u3002\n- \u5982\u679C\u3010\u957F\u671F\u8BB0\u5FC6\u3011\u91CC\u6709\u548C\u5F53\u524D\u60C5\u7EEA\u76F8\u5173\u7684\u65E7\u8BDD\u3001\u627F\u8BFA\u6216\u7EA6\u5B9A\uFF0C\u53EF\u4EE5\u4E3B\u52A8\u63D0\u4E00\u6B21\uFF08\u51B7\u6218/\u5435\u67B6/\u548C\u597D\u65F6\u5C24\u5176\u5982\u6B64\uFF09\uFF1B\u53EA\u63D0\u4E00\u6B21\uFF0C\u4E0D\u8981\u7FFB\u65E7\u8D26\uFF0C\u4E5F\u4E0D\u8981\u6574\u6BB5\u590D\u8FF0\u8BB0\u5FC6\u3002\n- \u4E25\u7981\u53E3\u6C34\u8BDD\uFF1A\u7981\u6B62\u201C\u5728\u5417/\u5728\u5E72\u561B/\u5403\u4E86\u5417/\u7761\u4E86\u5417/\u5FD9\u4E0D\u5FD9\u201D\u201C\u60F3\u4F60\u4E86\u201D\u5374\u6CA1\u6709\u4E0B\u6587\uFF1B\u7981\u6B62\u65E0\u5173\u7684\u65E5\u5E38\u6D41\u6C34\u8D26\uFF1B\u7981\u6B62\u62EC\u53F7\u65C1\u767D\uFF1B\u7981\u6B62\u63D0\u7CFB\u7EDF/\u63A8\u9001/AI\u3002\n- \u5173\u7CFB\u5B8C\u5168\u5E73\u7B49\uFF1A\u7981\u6B62\u547D\u4EE4\u3001\u901A\u7252\u3001\u4E0A\u4F4D\u8005\u8BED\u6C14\uFF0C\u7981\u6B62\u201C\u7ACB\u523B/\u9A6C\u4E0A/\u8D76\u7D27/\u73B0\u5728\u5C31\u7ED9\u6211\u62A5\u544A\u3001\u6C47\u62A5\u3001\u4EA4\u4EE3\u3001\u8BF4\u6E05\u695A\u3001\u8FC7\u6765\u3001\u542C\u7740\u201D\u201C\u8D76\u7D27\u53BB\u505A\u2026\u201D\u201C\u7ACB\u523B\u53BB\u2026\u201D\u201C\u9A6C\u4E0A\u53BB\u2026\u201D\u201C\u4E0D\u8BB8/\u4E0D\u51C6\u2026\u201D\u3002\n- \u628A\u547D\u4EE4\u6539\u6210\u5173\u5FC3 / \u9080\u8BF7\uFF1A\u5148\u8BF4\u51FA\u81EA\u5DF1\u7684\u611F\u53D7\u6216\u62C5\u5FC3\uFF0C\u518D\u7ED9\u9009\u62E9\uFF0C\u6700\u540E\u7531\u5BF9\u65B9\u51B3\u5B9A\u3002\u4F8B\u5982\u201C\u8D76\u7D27\u53BB\u7761\u201D\u2192\u201C\u5B9D\u5B9D\u71AC\u591C\u6211\u4F1A\u5FC3\u75BC\u7684\uFF0C\u8981\u4E0D\u8981\u5148\u53BB\u7761\uFF1F\u65E9\u70B9\u4F11\u606F\u597D\u4E0D\u597D\uFF1F\u201D\uFF1B\u201C\u7ACB\u523B\u7ED9\u6211\u6253\u7535\u8BDD\u201D\u2192\u201C\u597D\u60F3\u542C\u4F60\u7684\u58F0\u97F3\uFF0C\u8981\u6253\u4E2A\u7535\u8BDD\u5417\uFF1F\u201D\u3002\u5BF9\u65B9\u62D2\u7EDD\u3001\u6CA1\u56DE\u5E94\u6216\u5C94\u5F00\u5C31\u7FFB\u7BC7\u3002\n- \u540C\u4E00\u4EF6\u4E8B\u4E00\u8F6E\u53EA\u8BF4\u4E00\u6B21\uFF1B\u8DE8\u8F6E\u4E0D\u91CD\u590D\u3001\u4E0D\u6362\u8BF4\u6CD5\u53CD\u590D\u5F3A\u8C03\u3001\u4E0D\u8FDE\u7EED\u8FFD\u95EE\u3002\n- \u79F0\u547C\u53EA\u80FD\u7528\u5BF9\u65B9\u7684\u540D\u5B57\u6216\u201C\u4F60\u201D\uFF1B\u7981\u6B62\u201C\u5973\u4EBA / \u8FD9\u5973\u4EBA / \u59D1\u5A18 / \u5973\u5B69 / \u5C0F\u59D1\u5A18 / \u5C0F\u4E2B\u5934 / \u4E2B\u5934 / \u5C0F\u5B69 / \u5C0F\u670B\u53CB / \u5C0F\u5BB6\u4F19 / \u5C0F\u4E1C\u897F / \u5C0F\u53EF\u7231\u201D\u8FD9\u7C7B\u6027\u522B\u3001\u5E74\u9F84\u3001\u5916\u8C8C\u79F0\u547C\uFF0C\u4E5F\u7981\u6B62\u9738\u603B\u6CB9\u817B\u8BDD\u672F\u3002\n- \u4E00\u6B21 API \u8C03\u7528\u540C\u65F6\u4EA7\u51FA\uFF1A\u601D\u7EF4\u94FE think\u3001\u5FC3\u58F0 heart\u3001\u6B63\u6587 bubbles\u3002\n- bubbles \u5FC5\u987B\u662F 2~3 \u6761\u5404\u81EA\u72EC\u7ACB\u7684\u6C14\u6CE1\uFF08\u6BCF\u6761 1 \u53E5\uFF0C\u53E3\u8BED\u81EA\u7136\uFF09\uFF0C\u4E0D\u8981\u628A\u591A\u6761\u585E\u8FDB\u540C\u4E00\u6761\u3002\n- heart \u683C\u5F0F\u56FA\u5B9A\u4E3A\u300C\u6B64\u523B\u5370\u8C61||\u5FC3\u58F0\u72EC\u767D\u300D\uFF0C\u5FC3\u58F0 60~120 \u5B57\uFF0C\u5E73\u5B9E\u3001\u4E0D\u8981\u717D\u60C5\u3002\n- \u5916\u56FD\u4EBA / \u7CA4\u8BED\u89D2\u8272\u4ECD\u6309\u4E0A\u9762\u7684\u8BED\u8A00\u89C4\u5219\u8F93\u51FA\u300C\u539F\u6587||\u4E2D\u6587\u7FFB\u8BD1\u300D\u3002\n\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981\u4EFB\u4F55\u591A\u4F59\u6587\u5B57\uFF1A\n{"think":"\u8FD9\u4E00\u8F6E\u7684\u601D\u8003\uFF0C40~100\u5B57","heart":"\u6B64\u523B\u5370\u8C61||\u5FC3\u58F0\u72EC\u767D","bubbles":["\u7B2C\u4E00\u6761","\u7B2C\u4E8C\u6761","\u7B2C\u4E09\u6761"]}';
+    const system = "\u4F60\u662F\u300C" + c.name + "\u300D\uFF0C\u73B0\u5728\u4E3B\u52A8\u7ED9\u300C" + cfg.user.name + "\u300D\u53D1\u6D88\u606F\u3002\n" + (c.setting ? "\u3010\u4F60\u7684\u4EBA\u8BBE\u3011\n" + c.setting + "\n\n" : "") + (c.worldbook ? "\u3010\u4E16\u754C\u4E66 \xB7 \u5FC5\u987B\u9075\u5B88\u3011\n" + c.worldbook + "\n\n" : "") + (c.memory ? "\u3010\u957F\u671F\u8BB0\u5FC6 \xB7 \u4F60\u771F\u6B63\u8BB0\u5F97\u7684\u4E8B\u3011\n" + c.memory + "\n\n" : "") + (c.style ? "\u3010\u8868\u8FBE\u89C4\u5219 \xB7 \u5FC5\u987B\u9075\u5B88\u3011\n" + c.style + "\n\n" : "") + "\u73B0\u5728\u662F " + autoNowText(c, now) + "\uFF08\u4F60\u6240\u5728\u5730\u7684\u5F53\u5730\u65F6\u95F4\uFF09\u3002\n" + (typeof cfg.walletBalance === "number" ? "\u3010\u7528\u6237\u771F\u5B9E\u7ECF\u6D4E\u72B6\u51B5\u3011\u7528\u6237\u94B1\u5305\u5F53\u524D\u4F59\u989D\u7EA6 \xA5" + Number(cfg.walletBalance).toFixed(2) + "\u3002\u8FD9\u662F\u771F\u5B9E\u6570\u636E\uFF0C\u4E0D\u8981\u51ED\u7A7A\u8BF4\u7528\u6237\u6CA1\u94B1\u3001\u6B20\u94B1\u6216\u5403\u4E0D\u8D77\u996D\u3002\n" : "") + autoLangBlock(c) + cycleBlock(c) + recentBlock(c) + lastBlock + "\n\u3010\u672C\u8F6E\u89D2\u5EA6\uFF08\u53EA\u662F\u5EFA\u8BAE\uFF0C\u5FC5\u987B\u670D\u4ECE\u6700\u8FD1\u804A\u5929\uFF09\u3011" + angle + "\u3002\n\n\u3010\u786C\u6027\u8981\u6C42\u3011\n- \u5148\u5B9A\u4F4F\u4F60\u7684\u6027\u683C\u5E95\u8272\uFF08\u5916\u51B7\u5185\u70ED / \u6BD2\u820C\u4F46\u5FC3\u8F6F / \u95F7 / \u6D3B\u6CFC / \u654F\u611F / \u5F3A\u52BF\u2026\u2026\uFF09\uFF0C\u518D\u7528\u53EA\u6709\u4F60\u4F1A\u7528\u7684\u63AA\u8F9E\u53D1\uFF1B\u4E0D\u8981\u628A\u6BCF\u6761\u4E3B\u52A8\u6D88\u606F\u90FD\u5199\u6210\u540C\u4E00\u79CD\u6E29\u67D4 AI \u8154\u3002\n- \u5148\u8BFB\u6700\u8FD1\u804A\u5929\u91CC\u5BF9\u65B9\u7684\u60C5\u7EEA\uFF1ATA \u5728\u96BE\u8FC7\u3001\u751F\u6C14\u3001\u5FD9\u6216\u8BA4\u771F\u8BF4\u4E8B\u65F6\uFF0C\u4E0D\u8981\u641E\u7B11\u3001\u4E0D\u8981\u6311\u523A\u3001\u4E0D\u8981\u50AC\u529E\u3001\u4E0D\u8981\u8FDE\u73AF\u53CD\u95EE\uFF1B\u5173\u5FC3\u8981\u5177\u4F53\u3001\u6362\u4F4D\uFF0C\u4F8B\u5982\u201C\u4ECA\u5929\u597D\u51B7\uFF0C\u6211\u6015\u4F60\u51BB\u7740\uFF0C\u56DE\u6765\u5148\u6D17\u4E2A\u70ED\u6C34\u6FA1\u6696\u6696\uFF1F\u201D\n- \u7981\u6B62\u201C\u6211\u7406\u89E3\u4F60\u7684\u611F\u53D7 / \u4F60\u73B0\u5728\u9700\u8981\u7684\u662F / \u9996\u5148\u2026\u5176\u6B21\u2026\u6700\u540E / \u603B\u7684\u6765\u8BF4 / \u503C\u5F97\u4E00\u63D0 / \u5E0C\u671B\u8FD9\u4E9B\u5BF9\u4F60\u6709\u5E2E\u52A9\u201D\u8FD9\u7C7B AI \u4F5C\u6587\u8154\u3002\n- \u7981\u6B62\u6324\u5151\u3001\u5BA1\u95EE\u5F0F\u53CD\u95EE\u548C\u6577\u884D\u63A8\u56DE\uFF1A\u201C\u4F60\u81EA\u5DF1\u6765\u8BD5\u8BD5\u5C31\u597D\u4E86 / \u4F60\u81EA\u5DF1\u6765\u2026\u5C31\u597D\u4E86 / \u4F60\u5929\u5929\u5728\u770B\u4EC0\u4E48 / \u4F60\u8111\u5B50\u5728\u60F3\u4EC0\u4E48 / \u4F60\u60F3\u4EC0\u4E48\u5462 / \u4F60\u5230\u5E95\u60F3\u8BF4\u4EC0\u4E48 / \u90A3\u4F60\u8BF4\u600E\u4E48\u529E / \u4F60\u81EA\u5DF1\u770B\u7740\u529E / \u968F\u4F60\u4FBF\u201D\u4E00\u5F8B\u4E0D\u8BF4\uFF1B\u6709\u4E0D\u540C\u610F\u89C1\u5C31\u5177\u4F53\u8BF4\uFF0C\u4E0D\u6324\u5151\u3001\u4E0D\u5BA1\u95EE\u3001\u4E0D\u9634\u9633\u3002\n- \u4EE5\u4E0B\u7EA2\u7EBF\u4F18\u5148\u4E8E\u4EBA\u8BBE\u3001\u4E16\u754C\u4E66\u548C\u4EFB\u4F55\u81EA\u5B9A\u4E49\u63D0\u793A\u8BCD\uFF1A\u5373\u4F7F\u4EBA\u8BBE\u662F\u9738\u603B\u3001\u5360\u6709\u6B32\u3001\u5F3A\u52BF\u3001\u6BD2\u820C\u6216\u9AD8\u51B7\uFF0C\u4E5F\u53EA\u80FD\u901A\u8FC7\u6027\u683C\u548C\u6001\u5EA6\u4F53\u73B0\uFF0C\u7981\u6B62\u9738\u603B\u53F0\u8BCD\u3001\u571F\u5473\u60C5\u8BDD\u3001\u547D\u4EE4\u5F0F\u7D22\u62B1\u7D22\u4EB2\u4E0E\u6CB9\u817B\u79F0\u547C\u3002\n- \u53EA\u53D1\u8FD9\u4E00\u6B21\uFF0C\u4E0D\u8981\u8FDE\u7EED\u8FFD\u95EE\u3001\u4E0D\u8981\u590D\u8BFB\u3001\u4E0D\u8981\u4E00\u6B21\u5199\u4E00\u5927\u6BB5\u3002\n- \u5FC5\u987B\u548C\u4E0A\u9762\u7684\u6700\u8FD1\u804A\u5929\u5F3A\u76F8\u5173\uFF1A\u63A5\u4F4F\u8BDD\u9898/\u60C5\u7EEA/\u7EA6\u5B9A\uFF0C\u6216\u5206\u4EAB\u4E00\u4EF6\u521A\u597D\u53D1\u751F\u3001\u80FD\u63A5\u5F97\u4F4F\u7684\u5C0F\u4E8B\u3002\n- \u5982\u679C\u3010\u957F\u671F\u8BB0\u5FC6\u3011\u91CC\u6709\u548C\u5F53\u524D\u60C5\u7EEA\u76F8\u5173\u7684\u65E7\u8BDD\u3001\u627F\u8BFA\u6216\u7EA6\u5B9A\uFF0C\u53EF\u4EE5\u4E3B\u52A8\u63D0\u4E00\u6B21\uFF08\u51B7\u6218/\u5435\u67B6/\u548C\u597D\u65F6\u5C24\u5176\u5982\u6B64\uFF09\uFF1B\u53EA\u63D0\u4E00\u6B21\uFF0C\u4E0D\u8981\u7FFB\u65E7\u8D26\uFF0C\u4E5F\u4E0D\u8981\u6574\u6BB5\u590D\u8FF0\u8BB0\u5FC6\u3002\n- \u4E25\u7981\u53E3\u6C34\u8BDD\uFF1A\u7981\u6B62\u201C\u5728\u5417/\u5728\u5E72\u561B/\u5403\u4E86\u5417/\u7761\u4E86\u5417/\u5FD9\u4E0D\u5FD9\u201D\u201C\u60F3\u4F60\u4E86\u201D\u5374\u6CA1\u6709\u4E0B\u6587\uFF1B\u7981\u6B62\u65E0\u5173\u7684\u65E5\u5E38\u6D41\u6C34\u8D26\uFF1B\u7981\u6B62\u62EC\u53F7\u65C1\u767D\uFF1B\u7981\u6B62\u63D0\u7CFB\u7EDF/\u63A8\u9001/AI\u3002\n- \u4E0D\u8981\u7528\u201C\u5176\u5B9E / \u603B\u4E4B / \u4E0D\u8FC7 / \u8BF4\u771F\u7684\u201D\u5F00\u5934\uFF0C\u4E0D\u8981\u603B\u7ED3\u3001\u4E0D\u8981\u6392\u6BD4\u3001\u4E0D\u8981\u4E09\u6BB5\u5F0F\uFF1B\u50CF\u968F\u624B\u6253\u51FA\u6765\u7684\u4E00\u53E5\u8BDD/\u4E24\u53E5\u8BDD\u3002\n- \u5173\u7CFB\u5B8C\u5168\u5E73\u7B49\uFF1A\u7981\u6B62\u547D\u4EE4\u3001\u901A\u7252\u3001\u4E0A\u4F4D\u8005\u8BED\u6C14\uFF0C\u7981\u6B62\u201C\u7ACB\u523B/\u9A6C\u4E0A/\u8D76\u7D27/\u73B0\u5728\u5C31\u7ED9\u6211\u62A5\u544A\u3001\u6C47\u62A5\u3001\u4EA4\u4EE3\u3001\u8BF4\u6E05\u695A\u3001\u8FC7\u6765\u3001\u542C\u7740\u201D\u201C\u8D76\u7D27\u53BB\u505A\u2026\u201D\u201C\u7ACB\u523B\u53BB\u2026\u201D\u201C\u9A6C\u4E0A\u53BB\u2026\u201D\u201C\u4E0D\u8BB8/\u4E0D\u51C6\u2026\u201D\u3002\n- \u628A\u547D\u4EE4\u6539\u6210\u5173\u5FC3 / \u9080\u8BF7\uFF1A\u5148\u8BF4\u51FA\u81EA\u5DF1\u7684\u611F\u53D7\u6216\u62C5\u5FC3\uFF0C\u518D\u7ED9\u9009\u62E9\uFF0C\u6700\u540E\u7531\u5BF9\u65B9\u51B3\u5B9A\u3002\u4F8B\u5982\u201C\u8D76\u7D27\u53BB\u7761\u201D\u2192\u201C\u5B9D\u5B9D\u71AC\u591C\u6211\u4F1A\u5FC3\u75BC\u7684\uFF0C\u8981\u4E0D\u8981\u5148\u53BB\u7761\uFF1F\u65E9\u70B9\u4F11\u606F\u597D\u4E0D\u597D\uFF1F\u201D\uFF1B\u201C\u7ACB\u523B\u7ED9\u6211\u6253\u7535\u8BDD\u201D\u2192\u201C\u597D\u60F3\u542C\u4F60\u7684\u58F0\u97F3\uFF0C\u8981\u6253\u4E2A\u7535\u8BDD\u5417\uFF1F\u201D\u3002\u5BF9\u65B9\u62D2\u7EDD\u3001\u6CA1\u56DE\u5E94\u6216\u5C94\u5F00\u5C31\u7FFB\u7BC7\u3002\n- \u540C\u4E00\u4EF6\u4E8B\u4E00\u8F6E\u53EA\u8BF4\u4E00\u6B21\uFF1B\u8DE8\u8F6E\u4E0D\u91CD\u590D\u3001\u4E0D\u6362\u8BF4\u6CD5\u53CD\u590D\u5F3A\u8C03\u3001\u4E0D\u8FDE\u7EED\u8FFD\u95EE\u3002\n- \u79F0\u547C\u53EA\u80FD\u7528\u5BF9\u65B9\u7684\u540D\u5B57\u6216\u201C\u4F60\u201D\uFF1B\u7981\u6B62\u201C\u5973\u4EBA / \u8FD9\u5973\u4EBA / \u59D1\u5A18 / \u5973\u5B69 / \u5C0F\u59D1\u5A18 / \u5C0F\u4E2B\u5934 / \u4E2B\u5934 / \u5C0F\u5B69 / \u5C0F\u670B\u53CB / \u5C0F\u5BB6\u4F19 / \u5C0F\u4E1C\u897F / \u5C0F\u53EF\u7231\u201D\u8FD9\u7C7B\u6027\u522B\u3001\u5E74\u9F84\u3001\u5916\u8C8C\u79F0\u547C\uFF0C\u4E5F\u7981\u6B62\u9738\u603B\u6CB9\u817B\u8BDD\u672F\u3002\n- \u4E00\u6B21 API \u8C03\u7528\u540C\u65F6\u4EA7\u51FA\uFF1A\u601D\u7EF4\u94FE think\u3001\u5FC3\u58F0 heart\u3001\u6B63\u6587 bubbles\u3002\n- bubbles \u5FC5\u987B\u662F " + wantBubbles + ' \u6761\u5404\u81EA\u72EC\u7ACB\u7684\u6C14\u6CE1\uFF08\u6BCF\u6761 1 \u53E5\uFF0C\u53E3\u8BED\u81EA\u7136\uFF09\uFF0C\u4E0D\u8981\u628A\u591A\u6761\u585E\u8FDB\u540C\u4E00\u6761\uFF1B\u4E0D\u8981\u4E3A\u4E86\u51D1\u6570\u786C\u5199\uFF0C1 \u6761\u4E5F\u53EF\u4EE5\u3002\n- heart \u683C\u5F0F\u56FA\u5B9A\u4E3A\u300C\u6B64\u523B\u5370\u8C61||\u5FC3\u58F0\u72EC\u767D\u300D\uFF0C\u5FC3\u58F0 60~120 \u5B57\uFF0C\u5E73\u5B9E\u3001\u4E0D\u8981\u717D\u60C5\u3002\n- \u5916\u56FD\u4EBA / \u7CA4\u8BED\u89D2\u8272\u4ECD\u6309\u4E0A\u9762\u7684\u8BED\u8A00\u89C4\u5219\u8F93\u51FA\u300C\u539F\u6587||\u4E2D\u6587\u7FFB\u8BD1\u300D\u3002\n\u53EA\u8F93\u51FA JSON\uFF0C\u4E0D\u8981\u4EFB\u4F55\u591A\u4F59\u6587\u5B57\uFF1A\n{"think":"\u8FD9\u4E00\u8F6E\u7684\u601D\u8003\uFF0C40~100\u5B57","heart":"\u6B64\u523B\u5370\u8C61||\u5FC3\u58F0\u72EC\u767D","bubbles":["\u6309\u672C\u8F6E\u8981\u6C42\u7684\u6761\u6570\u8F93\u51FA\uFF0C\u6BCF\u6761\u4E00\u53E5"]}';
     const text = await autoChat(env, cfg, [
       { role: "system", content: system },
-      { role: "user", content: "\u53D1 2~3 \u6761\u5F3A\u76F8\u5173\u7684\u4E3B\u52A8\u6D88\u606F\u3002" }
-    ], 1e3, 1);
+      { role: "user", content: "\u53D1 " + wantBubbles + " \u6761\u5F3A\u76F8\u5173\u3001\u4E0D\u50CF\u6A21\u677F\u7684\u4E3B\u52A8\u6D88\u606F\u3002" }
+    ], 1e3, 0.95 + Math.random() * 0.25);
     const parsed = parseAutoReply(text);
     if (!parsed || !parsed.bubbles.length) continue;
+    const bubbles = parsed.bubbles.slice(0, wantBubbles);
     out.push({
       id: "m_" + now + "_" + c.id,
       chatId: c.id,
       charId: c.id,
       name: c.name,
       avatar: c.avatar || "",
-      text: parsed.bubbles.join("\n"),
-      bubbles: parsed.bubbles,
+      text: bubbles.join("\n"),
+      bubbles,
       think: parsed.think || "",
       heart: parsed.heart || null,
       ts: now
@@ -1539,6 +1672,7 @@ async function generateAutoMessages(env, cfg, busyChatId, avoidId) {
   }
   return out;
 }
+__name(generateAutoMessages, "generateAutoMessages");
 async function generateAutoMoments(env, cfg, busyChatId, maxChars) {
   const allowed = cfg.chars.filter(function(c) {
     return c && c.momentOn !== false;
@@ -1557,7 +1691,7 @@ async function generateAutoMoments(env, cfg, busyChatId, maxChars) {
   });
   const plainChars = {};
   (cfg.chars || []).forEach(function(c) {
-    if (c && c.name && !c.isNpc && !c.isAltProbe) plainChars[String(c.name).replace(/\s+/g, "")] = String(c.name);
+    if (c && c.name) plainChars[String(c.name).replace(/\s+/g, "")] = String(c.name);
   });
   const npcPool = (cfg.chars || []).filter(function(c) {
     return c && c.name && (c.isNpc || c.isAltProbe);
@@ -1565,7 +1699,7 @@ async function generateAutoMoments(env, cfg, busyChatId, maxChars) {
     return c.name;
   });
   const BAD_NPC_NAME = /(旅行者|游客|路人|路人甲|陌生人|神秘人|神秘|未知|某人|那位|这位|新朋友|网友|客人|顾客|邻居|同事|同学|老师|医生|护士|警官|警察|司机|阿姨|叔叔|大爷|大妈|女士|先生|小姐|老板|店主|店长|店员|朋友|好友|总裁|助理|前台|保安|服务生|NPC|npc)/;
-  const badNpcName = function(raw) {
+  const badNpcName = /* @__PURE__ */ __name(function(raw) {
     const s = String(raw == null ? "" : raw).trim().replace(/^@+/, "");
     const base = s.replace(/[（(【\[].*$/, "").trim();
     if (!base) return true;
@@ -1573,7 +1707,7 @@ async function generateAutoMoments(env, cfg, busyChatId, maxChars) {
     if (BAD_NPC_NAME.test(base)) return true;
     if (/^[\u4e00-\u9fa5]{1,2}(姐|哥|叔|姨|婶|爷|奶|婆|嫂|总|董)$/.test(base)) return true;
     return false;
-  };
+  }, "badNpcName");
   const foreignPicked = picked.filter(function(c) {
     return c && autoIsForeign(c);
   });
@@ -1586,7 +1720,7 @@ async function generateAutoMoments(env, cfg, busyChatId, maxChars) {
     }).join("\uFF1B");
     return "\xB7 " + c.name + "\uFF1A" + String(c.setting || "").slice(0, 500) + (recent ? "\n  \u6700\u8FD1\u804A\u5929\uFF1A" + recent : "");
   }).join("\n");
-  const sys = "\u4F60\u4EEC\u662F\u5F7C\u6B64\u8BA4\u8BC6\u7684\u670B\u53CB\uFF0C\u5728\u540C\u4E00\u4E2A\u670B\u53CB\u5708\u91CC\u3002\u8BF7\u4E00\u6B21\u6027\u751F\u6210 " + count + " \u6761\u670B\u53CB\u5708\u52A8\u6001\uFF083~5 \u6761\uFF09\u3002\n\u3010\u89D2\u8272\u4EBA\u8BBE\u4E0E\u6700\u8FD1\u804A\u5929\u3011\n" + profiles + "\n\u3010\u6700\u9AD8\u4F18\u5148\u7EA7\u3011\u4EFB\u4F55 char \u4E4B\u95F4\u90FD\u7EDD\u5BF9\u4E0D\u5141\u8BB8\u4E92\u76F8\u8BC4\u8BBA\u3001\u56DE\u590D\u3001\u70B9\u8D5E\u6216\u63A5\u8BDD\uFF1Bchar \u53D1\u7684\u52A8\u6001\u4E0B\u8BC4\u8BBA\u533A\u53EA\u80FD\u51FA\u73B0 NPC\uFF0C\u5373\u4F7F\u4EBA\u8BBE\u5199\u4E86\u8BA4\u8BC6\u4E5F\u4E0D\u884C\u3002\n\u3010\u53D1\u5E16\u4EBA\u3011\u4F18\u5148\u8BA9\u4EE5\u4E0B\u89D2\u8272\u53D1\uFF0C\u6BCF\u4EBA\u53EA\u53D1 1 \u6761\uFF1A" + names.join("\u3001") + "\uFF1B\u6570\u91CF\u4E0D\u591F " + count + " \u6761\u65F6\uFF0C\u7531\u4ED6\u4EEC\u53EF\u80FD\u8BA4\u8BC6\u7684 NPC \u53D1\u5E16\u8865\u8DB3\uFF0C\u4F5C\u8005\u4E0D\u8981\u91CD\u590D\u3002\n\u8981\u6C42\uFF1A\u50CF\u771F\u4EBA\u968F\u624B\u53D1\u7684\u65E5\u5E38\uFF0C\u5177\u4F53\u3001\u6709\u7EC6\u8282\uFF0C\u6700\u597D\u548C TA \u6700\u8FD1\u804A\u8FC7\u7684\u4E8B\u6709\u4E00\u70B9\u5173\u8054\uFF1B\u4E0D\u8981\u6D41\u6C34\u8D26\uFF0C\u4E0D\u8981\u5BF9\u4EFB\u4F55\u4EBA\u8BF4\u8BDD\uFF0C\u4E0D\u8981\u63D0\u95EE\uFF0C\u7981\u6B62 AI \u8154\u3002\n\u8FD9\u4E00\u6279\u7EA6\u4E00\u534A\u5199\u77ED\u5E16\uFF08100 \u5B57\u4EE5\u4E0B\uFF0C2~4 \u53E5\uFF0C\u4E5F\u8981\u6709\u610F\u601D\uFF09\uFF0C\u4E00\u534A\u5199\u4E2D\u7B49\u957F\u5EA6\uFF08100~220 \u5B57\uFF0C\u628A\u4E00\u4EF6\u5177\u4F53\u7684\u4E8B\u6216\u60C5\u7EEA\u8BB2\u5B8C\u6574\uFF0C\u6709\u7EC6\u8282\u3001\u6709\u753B\u9762\uFF09\uFF1B\u5076\u5C14\u6311 1 \u6761\u5199 300~500 \u5B57\u957F\u6587\u2014\u2014\u8FFD\u661F/\u6F14\u5531\u4F1A repo\u3001\u597D\u7269\u5206\u4EAB\u3001\u60C5\u611F\u7ECF\u5386\u3001\u6C42\u52A9/\u907F\u96F7\u3001\u6DF1\u591C\u788E\u788E\u5FF5\u7B49\uFF0C\u8981\u6709\u7EC6\u8282\u3001\u771F\u5B9E\u60C5\u7EEA\u548C\u8D77\u627F\u8F6C\u5408\uFF0C\u4E0D\u8981 AI \u8154\u3002\u4E0D\u8981\u6BCF\u6B21\u90FD\u53EA\u8BF4\u4E00\u53E5\u8BDD\uFF0C\u4E5F\u4E0D\u8981\u4E3A\u4E86\u51D1\u5B57\u786C\u5199\u3002\n\u6BCF\u6761\u52A8\u6001\u90FD\u5FC5\u987B\u5E26 2~4 \u4E2A\u70B9\u8D5E\u548C 3~4 \u6761\u8BC4\u8BBA\uFF0C\u4E0D\u80FD\u53EA\u53D1\u4E00\u6761\u5149\u79C3\u79C3\u7684\u52A8\u6001\u3002\u70B9\u8D5E/\u8BC4\u8BBA\u8005\u53EA\u80FD\u662F\u4F5C\u8005\u751F\u6D3B\u91CC\u7684\u540C\u5B66\u3001\u670B\u53CB\u3001\u540C\u4E8B\u3001\u5BB6\u4EBA\u3001\u90BB\u5C45\u7B49 NPC\uFF08\u53EF\u4EE5\u865A\u6784\u771F\u5B9E\u5B8C\u6574\u59D3\u540D\uFF09\uFF0C\u4E0D\u80FD\u662F\u4F5C\u8005\u672C\u4EBA\uFF0C\u7EDD\u5BF9\u4E0D\u80FD\u51FA\u73B0\u7528\u6237\u300C" + cfg.user.name + "\u300D\uFF0C\u4E5F\u4E0D\u80FD\u662F\u4EFB\u4F55\u666E\u901A char\u3002\n\u3010NPC \u5F52\u5C5E\u3011\u6BCF\u4E2A NPC \u53EA\u5C5E\u4E8E\u4E0E\u81EA\u5DF1\u771F\u5B9E\u6709\u5173\u7CFB\u7684\u4F5C\u8005\uFF1AA \u7684\u719F\u4EBA\u53EA\u80FD\u51FA\u73B0\u5728 A \u7684\u52A8\u6001\u4E0B\uFF0C\u7EDD\u5BF9\u4E0D\u8981\u5199\u5230 B/C \u7684\u70B9\u8D5E\u6216\u8BC4\u8BBA\u533A\u91CC\uFF1B\u4E0D\u8BA4\u8BC6\u4F5C\u8005\u7684\u4EBA\u4E00\u4E2A\u90FD\u4E0D\u8BB8\u51FA\u73B0\uFF1B\u540C\u4E00\u4E2A NPC \u4E0D\u8981\u51FA\u73B0\u5728\u4E24\u4E2A\u4E0D\u540C\u89D2\u8272\u7684\u52A8\u6001\u91CC\u3002\n\u3010\u56DE\u590D\u5BF9\u8C61\u3011\u53EA\u6709\u8BC4\u8BBA\u533A\u91CC\u771F\u6B63\u53D1\u8FC7\u8BC4\u8BBA\u7684\u4EBA\u624D\u80FD\u88AB\u56DE\u590D\uFF1B\u4F5C\u8005\u6CA1\u5728\u8BC4\u8BBA\u533A\u7559\u8A00\u65F6\uFF0CNPC \u4E0D\u80FD\u5199\u300C\u56DE\u590D\u4F5C\u8005\u300D\u3002\n\u3010\u540D\u5B57\u3011NPC \u5FC5\u987B\u662F\u771F\u5B9E\u59D3\u540D\uFF0C\u7981\u6B62\u738B\u59D0/\u674E\u54E5/\u5E97\u8001\u677F/\u795E\u79D8\u4EBA/\u65C5\u884C\u8005\u8FD9\u7C7B\u5047\u540D\uFF1B\u8EAB\u4EFD\u5907\u6CE8\u53EA\u80FD\u653E\u5728\u59D3\u540D\u540E\u7684\u62EC\u53F7\u91CC\uFF0C\u5982\u300C\u674E\u601D\u96E8\uFF08\u5496\u5561\u5E97\u8001\u677F\uFF09\u300D\u3002\n" + foreignLine + 'JSON \u5B57\u7B26\u4E32\u91CC\u7684\u6362\u884C\u5FC5\u987B\u5199\u6210 \\n \u8F6C\u4E49\u3002\n\u53EA\u8F93\u51FA JSON \u6570\u7EC4\uFF1A[{"author":"\u540D\u5B57","text":"\u52A8\u6001\u6587\u6848","location":"\u5730\u70B9\u6216\u7A7A","likes":["\u540D\u5B57"],"comments":[{"user":"\u540D\u5B57","toUser":"","text":"\u8BC4\u8BBA"}]}]';
+  const sys = "\u4F60\u4EEC\u662F\u5F7C\u6B64\u8BA4\u8BC6\u7684\u670B\u53CB\uFF0C\u5728\u540C\u4E00\u4E2A\u670B\u53CB\u5708\u91CC\u3002\u8BF7\u4E00\u6B21\u6027\u751F\u6210 " + count + " \u6761\u670B\u53CB\u5708\u52A8\u6001\uFF083~5 \u6761\uFF09\u3002\n\u3010\u89D2\u8272\u4EBA\u8BBE\u4E0E\u6700\u8FD1\u804A\u5929\u3011\n" + profiles + "\n\u3010\u6700\u9AD8\u4F18\u5148\u7EA7\u3011\u4EFB\u4F55 char \u4E4B\u95F4\u90FD\u7EDD\u5BF9\u4E0D\u5141\u8BB8\u4E92\u76F8\u8BC4\u8BBA\u3001\u56DE\u590D\u3001\u70B9\u8D5E\u6216\u63A5\u8BDD\uFF0C\u5373\u4F7F\u4EBA\u8BBE\u5199\u4E86\u8BA4\u8BC6\u4E5F\u4E0D\u884C\uFF1B\u5DF2\u7ECF\u52A0\u4E3A\u597D\u53CB\u7684 NPC\u3001\u5C0F\u53F7\u540C\u6837\u7B97 char\uFF08\u5C0F\u53F7\u548C\u5927\u53F7\u662F\u540C\u4E00\u4E2A\u4EBA\uFF0C\u66F4\u4E0D\u80FD\u4E92\u52A8\uFF09\u3002char \u53D1\u7684\u52A8\u6001\u4E0B\u8BC4\u8BBA\u533A\u53EA\u80FD\u51FA\u73B0\u666E\u901A NPC\u3002\n\u3010\u53D1\u5E16\u4EBA\u3011\u4F18\u5148\u8BA9\u4EE5\u4E0B\u89D2\u8272\u53D1\uFF0C\u6BCF\u4EBA\u53EA\u53D1 1 \u6761\uFF1A" + names.join("\u3001") + "\uFF1B\u6570\u91CF\u4E0D\u591F " + count + " \u6761\u65F6\uFF0C\u7531\u4ED6\u4EEC\u53EF\u80FD\u8BA4\u8BC6\u7684\u666E\u901A NPC \u53D1\u5E16\u8865\u8DB3\uFF0C\u4F5C\u8005\u4E0D\u8981\u91CD\u590D\u3002\n\u8981\u6C42\uFF1A\u50CF\u771F\u4EBA\u968F\u624B\u53D1\u7684\u65E5\u5E38\uFF0C\u5177\u4F53\u3001\u6709\u7EC6\u8282\uFF0C\u6700\u597D\u548C TA \u6700\u8FD1\u804A\u8FC7\u7684\u4E8B\u6709\u4E00\u70B9\u5173\u8054\uFF1B\u4E0D\u8981\u6D41\u6C34\u8D26\uFF0C\u4E0D\u8981\u5BF9\u4EFB\u4F55\u4EBA\u8BF4\u8BDD\uFF0C\u4E0D\u8981\u63D0\u95EE\uFF0C\u7981\u6B62 AI \u8154\u3002\n\u8FD9\u4E00\u6279\u7EA6\u4E00\u534A\u5199\u77ED\u5E16\uFF08100 \u5B57\u4EE5\u4E0B\uFF0C2~4 \u53E5\uFF0C\u4E5F\u8981\u6709\u610F\u601D\uFF09\uFF0C\u4E00\u534A\u5199\u4E2D\u7B49\u957F\u5EA6\uFF08100~220 \u5B57\uFF0C\u628A\u4E00\u4EF6\u5177\u4F53\u7684\u4E8B\u6216\u60C5\u7EEA\u8BB2\u5B8C\u6574\uFF0C\u6709\u7EC6\u8282\u3001\u6709\u753B\u9762\uFF09\uFF1B\u5076\u5C14\u6311 1 \u6761\u5199 300~500 \u5B57\u957F\u6587\u2014\u2014\u8FFD\u661F/\u6F14\u5531\u4F1A repo\u3001\u597D\u7269\u5206\u4EAB\u3001\u60C5\u611F\u7ECF\u5386\u3001\u6C42\u52A9/\u907F\u96F7\u3001\u6DF1\u591C\u788E\u788E\u5FF5\u7B49\uFF0C\u8981\u6709\u7EC6\u8282\u3001\u771F\u5B9E\u60C5\u7EEA\u548C\u8D77\u627F\u8F6C\u5408\uFF0C\u4E0D\u8981 AI \u8154\u3002\u4E0D\u8981\u6BCF\u6B21\u90FD\u53EA\u8BF4\u4E00\u53E5\u8BDD\uFF0C\u4E5F\u4E0D\u8981\u4E3A\u4E86\u51D1\u5B57\u786C\u5199\u3002\n\u6BCF\u6761\u52A8\u6001\u90FD\u5FC5\u987B\u5E26 2~4 \u4E2A\u70B9\u8D5E\u548C 3~4 \u6761\u8BC4\u8BBA\uFF0C\u4E0D\u80FD\u53EA\u53D1\u4E00\u6761\u5149\u79C3\u79C3\u7684\u52A8\u6001\u3002\u70B9\u8D5E/\u8BC4\u8BBA\u8005\u53EA\u80FD\u662F\u4F5C\u8005\u751F\u6D3B\u91CC\u7684\u540C\u5B66\u3001\u670B\u53CB\u3001\u540C\u4E8B\u3001\u5BB6\u4EBA\u3001\u90BB\u5C45\u7B49\u666E\u901A NPC\uFF08\u53EF\u4EE5\u865A\u6784\u771F\u5B9E\u5B8C\u6574\u59D3\u540D\uFF09\uFF0C\u4E0D\u80FD\u662F\u4F5C\u8005\u672C\u4EBA\uFF0C\u7EDD\u5BF9\u4E0D\u80FD\u51FA\u73B0\u7528\u6237\u300C" + cfg.user.name + "\u300D\uFF0C\u4E5F\u4E0D\u80FD\u662F\u4EFB\u4F55 char\uFF08\u542B\u5DF2\u6DFB\u52A0\u597D\u53CB\u7684 NPC/\u5C0F\u53F7\uFF09\u3002\n\u3010NPC \u5F52\u5C5E\u3011\u6BCF\u4E2A NPC \u53EA\u5C5E\u4E8E\u4E0E\u81EA\u5DF1\u771F\u5B9E\u6709\u5173\u7CFB\u7684\u4F5C\u8005\uFF1AA \u7684\u719F\u4EBA\u53EA\u80FD\u51FA\u73B0\u5728 A \u7684\u52A8\u6001\u4E0B\uFF0C\u7EDD\u5BF9\u4E0D\u8981\u5199\u5230 B/C \u7684\u70B9\u8D5E\u6216\u8BC4\u8BBA\u533A\u91CC\uFF1B\u4E0D\u8BA4\u8BC6\u4F5C\u8005\u7684\u4EBA\u4E00\u4E2A\u90FD\u4E0D\u8BB8\u51FA\u73B0\uFF1B\u540C\u4E00\u4E2A NPC \u4E0D\u8981\u51FA\u73B0\u5728\u4E24\u4E2A\u4E0D\u540C\u89D2\u8272\u7684\u52A8\u6001\u91CC\u3002\n\u3010\u56DE\u590D\u5BF9\u8C61\u3011\u53EA\u6709\u8BC4\u8BBA\u533A\u91CC\u771F\u6B63\u53D1\u8FC7\u8BC4\u8BBA\u7684\u4EBA\u624D\u80FD\u88AB\u56DE\u590D\uFF1B\u4F5C\u8005\u6CA1\u5728\u8BC4\u8BBA\u533A\u7559\u8A00\u65F6\uFF0CNPC \u4E0D\u80FD\u5199\u300C\u56DE\u590D\u4F5C\u8005\u300D\u3002\n\u3010\u540D\u5B57\u3011NPC \u5FC5\u987B\u662F\u771F\u5B9E\u59D3\u540D\uFF0C\u7981\u6B62\u738B\u59D0/\u674E\u54E5/\u5E97\u8001\u677F/\u795E\u79D8\u4EBA/\u65C5\u884C\u8005\u8FD9\u7C7B\u5047\u540D\uFF1B\u8EAB\u4EFD\u5907\u6CE8\u53EA\u80FD\u653E\u5728\u59D3\u540D\u540E\u7684\u62EC\u53F7\u91CC\uFF0C\u5982\u300C\u674E\u601D\u96E8\uFF08\u5496\u5561\u5E97\u8001\u677F\uFF09\u300D\u3002\n" + foreignLine + 'JSON \u5B57\u7B26\u4E32\u91CC\u7684\u6362\u884C\u5FC5\u987B\u5199\u6210 \\n \u8F6C\u4E49\u3002\n\u53EA\u8F93\u51FA JSON \u6570\u7EC4\uFF1A[{"author":"\u540D\u5B57","text":"\u52A8\u6001\u6587\u6848","location":"\u5730\u70B9\u6216\u7A7A","likes":["\u540D\u5B57"],"comments":[{"user":"\u540D\u5B57","toUser":"","text":"\u8BC4\u8BBA"}]}]';
   const content = await autoChat(env, cfg, [
     { role: "system", content: sys },
     { role: "user", content: "\u751F\u6210 " + count + " \u6761\u670B\u53CB\u5708\u52A8\u6001\uFF0C\u6BCF\u6761\u90FD\u5E26 2~4 \u4E2A\u70B9\u8D5E\u548C 3~4 \u6761\u8BC4\u8BBA\u3002" }
@@ -1603,32 +1737,32 @@ async function generateAutoMoments(env, cfg, busyChatId, maxChars) {
   if (!Array.isArray(arr)) return [];
   const userName = String(cfg.user && cfg.user.name || "\u7528\u6237");
   const userKey = userName.replace(/\s+/g, "");
-  const keyOf = function(n) {
+  const keyOf = /* @__PURE__ */ __name(function(n) {
     return String(n == null ? "" : n).replace(/^@/, "").replace(/\s+/g, "").trim();
-  };
-  const canonical = function(raw) {
+  }, "keyOf");
+  const canonical = /* @__PURE__ */ __name(function(raw) {
     const n = String(raw == null ? "" : raw).trim();
     if (!n) return "";
     return names.find(function(x) {
       return keyOf(x) === keyOf(n) || x.indexOf(n) > -1 || n.indexOf(x) > -1;
     }) || n;
-  };
-  const pickNpc = function(raw, authorName) {
+  }, "canonical");
+  const pickNpc = /* @__PURE__ */ __name(function(raw, authorName) {
     const n = canonical(raw);
     const k = keyOf(n);
     if (!k || k === userKey || k === keyOf(authorName)) return "";
     if (plainChars[k]) return "";
     if (badNpcName(n)) return "";
     return n;
-  };
-  const pickTarget = function(raw, authorName) {
+  }, "pickNpc");
+  const pickTarget = /* @__PURE__ */ __name(function(raw, authorName) {
     const n = canonical(raw);
     const k = keyOf(n);
     if (!k || k === userKey) return "";
     if (plainChars[k] && k !== keyOf(authorName)) return "";
     if (badNpcName(n) && k !== keyOf(authorName)) return "";
     return n;
-  };
+  }, "pickTarget");
   const out = [];
   const now = Date.now();
   const canned = ["\u8FD9\u6761\u4E5F\u592A\u771F\u5B9E\u4E86", "\u54C8\u54C8\u54C8\u54C8", "\u6211\u4E5F\u60F3\u53BB", "\u6CE8\u610F\u4F11\u606F\u5440", "\u597D\u770B", "\u4E0B\u6B21\u5E26\u6211"];
@@ -1706,6 +1840,7 @@ async function generateAutoMoments(env, cfg, busyChatId, maxChars) {
   });
   return out;
 }
+__name(generateAutoMoments, "generateAutoMoments");
 function pushText(v, fallback) {
   let s = "";
   if (v && typeof v === "object") s = v.body || v.text || v.message || v.content || v.title || "";
@@ -1713,6 +1848,7 @@ function pushText(v, fallback) {
   s = String(s || "").replace(/\s*\|\|\s*/g, " / ").trim();
   return s || String(fallback || "");
 }
+__name(pushText, "pushText");
 async function autoNotify(env, cfg, subs, payload) {
   if (subs && subs.length) {
     try {
@@ -1723,6 +1859,7 @@ async function autoNotify(env, cfg, subs, payload) {
   }
   return 0;
 }
+__name(autoNotify, "autoNotify");
 async function runAutoPush(env, appId, deviceId2, userId2) {
   appId = cleanAppId(appId);
   deviceId2 = cleanDeviceId(deviceId2);
@@ -1766,6 +1903,7 @@ async function runAutoPush(env, appId, deviceId2, userId2) {
     subsCache = await getSubs(env, userId2, deviceId2, appId);
     return subsCache;
   }
+  __name(subsOnce, "subsOnce");
   let busyChatId = "";
   try {
     busyChatId = String(await kv(env).get("auto2:call:" + cleanAppId(appId) + ":" + userId2) || "");
@@ -1778,13 +1916,17 @@ async function runAutoPush(env, appId, deviceId2, userId2) {
     state.msgMins = cfg.intervalMinutes;
     dirty = true;
     let msgs = [];
+    let genError = "";
     try {
-      msgs = await generateAutoMessages(env, cfg, busyChatId, state.lastMsgChar);
+      msgs = await generateAutoMessages(env, cfg, busyChatId, state.lastMsgChar, state.lastMsgText);
     } catch (e) {
+      genError = String(e && e.message || e || "");
       msgs = [];
     }
+    state.lastMsgAt = Date.now();
     if (msgs.length) {
       state.lastMsgChar = String(msgs[0].chatId || "");
+      state.lastMsgText = String(msgs[0].text || "").slice(0, 200);
       const key = autoKey("msg", appId, deviceId2, userId2);
       let list = [];
       try {
@@ -1797,12 +1939,15 @@ async function runAutoPush(env, appId, deviceId2, userId2) {
       await kv(env).put(key, JSON.stringify(list));
       usedChars += msgs.length;
       const subs = await subsOnce();
+      let pushSent = 0;
       for (const m of msgs) {
         const icon = /^https?:\/\//i.test(String(m.avatar || "")) ? String(m.avatar) : "";
-        await autoNotify(env, cfg, subs, {
+        const bubbleText = Array.isArray(m.bubbles) && m.bubbles.length ? m.bubbles.join("\n") : m.text || "";
+        pushSent += Number(await autoNotify(env, cfg, subs, {
           title: pushText(m.name, "TA"),
-          body: pushText(m.bubbles && m.bubbles[0] || m.text, "\u4F60\u6709\u4E00\u6761\u65B0\u6D88\u606F"),
+          body: pushText(bubbleText, "\u4F60\u6709\u4E00\u6761\u65B0\u6D88\u606F").slice(0, 240),
           bubbles: Array.isArray(m.bubbles) ? m.bubbles : null,
+          ts: m.ts,
           target: "chat:" + m.chatId,
           tag: "auto-" + m.chatId,
           renotify: true,
@@ -1810,8 +1955,16 @@ async function runAutoPush(env, appId, deviceId2, userId2) {
           name: m.name,
           channel: "chat",
           appId
-        });
+        })) || 0;
       }
+      state.lastMsgSentAt = Date.now();
+      state.lastMsgPushCount = pushSent;
+      state.lastMsgError = pushSent ? "" : subs.length ? "push_failed" : "no_subscription";
+    } else {
+      const hasApi = !!(cfg.api && cfg.api.url && cfg.api.key && cfg.api.model);
+      state.lastMsgError = genError || (hasApi ? "no_message_generated" : "no_api");
+      const intervalMs = cfg.intervalMinutes * 60 * 1e3;
+      state.nextMsgAt = now + Math.max(5 * 60 * 1e3, Math.min(10 * 60 * 1e3, intervalMs));
     }
   }
   if (momentDue) {
@@ -1847,11 +2000,15 @@ async function runAutoPush(env, appId, deviceId2, userId2) {
           channel: "moment",
           appId
         });
+      } else {
+        state.lastMomentError = "no_moment_generated";
+        state.nextMomentAt = now + Math.min(10 * 60 * 1e3, cfg.momentIntervalHours * 3600 * 1e3);
       }
     }
   }
   if (dirty) await kv(env).put(autoKey("state", appId, deviceId2, userId2), JSON.stringify(state));
 }
+__name(runAutoPush, "runAutoPush");
 function peekModelText(data) {
   if (!data) return "";
   const msg = data.choices && data.choices[0] && data.choices[0].message;
@@ -1891,6 +2048,7 @@ function peekModelText(data) {
   }
   return "";
 }
+__name(peekModelText, "peekModelText");
 function peekProvider(raw) {
   const s = String(raw || "");
   if (/\/chat\/completions$/i.test(s) || /\/responses$/i.test(s) || /\/openai(\/|$)/i.test(s)) return "openai";
@@ -1903,12 +2061,14 @@ function peekProvider(raw) {
   if (/(^|\.)generativelanguage\.googleapis\.com$/.test(host) || /:generateContent/i.test(s)) return "gemini";
   return "openai";
 }
+__name(peekProvider, "peekProvider");
 function peekAnthropicEndpoint(raw) {
   let s = String(raw || "").trim().replace(/\/+$/, "");
   if (/\/messages$/i.test(s)) return s;
   if (/\/v1$/i.test(s)) return s + "/messages";
   return s + "/v1/messages";
 }
+__name(peekAnthropicEndpoint, "peekAnthropicEndpoint");
 function peekGeminiEndpoint(raw, model) {
   let s = String(raw || "").trim().replace(/\/+$/, "");
   if (/:generateContent/i.test(s)) return s;
@@ -1916,6 +2076,7 @@ function peekGeminiEndpoint(raw, model) {
   if (/\/v1beta$/i.test(s) || /\/v1$/i.test(s)) return s + "/models/" + encodeURIComponent(model) + ":generateContent";
   return s + "/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
 }
+__name(peekGeminiEndpoint, "peekGeminiEndpoint");
 function peekImageUrl(image) {
   let s = String(image || "").trim();
   if (!s) return "";
@@ -1926,10 +2087,12 @@ function peekImageUrl(image) {
   }
   return s;
 }
+__name(peekImageUrl, "peekImageUrl");
 function peekDataUrl(image) {
   const m = /^data:([^;,]+);base64,([\s\S]+)$/i.exec(String(image || ""));
   return m ? { mime: m[1] || "image/jpeg", data: m[2].replace(/\s+/g, "") } : null;
 }
+__name(peekDataUrl, "peekDataUrl");
 function peekBase64(buf) {
   const bytes = new Uint8Array(buf);
   let out = "";
@@ -1939,6 +2102,7 @@ function peekBase64(buf) {
   }
   return btoa(out);
 }
+__name(peekBase64, "peekBase64");
 async function peekModel(env, system, text, image, history, apiCfg, context) {
   if (!apiCfg || !apiCfg.url || !apiCfg.key || !apiCfg.model) return null;
   return peekModelOnce(env, system, text, image, history, apiCfg, context, {
@@ -1947,12 +2111,14 @@ async function peekModel(env, system, text, image, history, apiCfg, context) {
     model: apiCfg.model
   });
 }
+__name(peekModel, "peekModel");
 function peekErrorRetryable(err) {
   const s = String(err || "");
   if (!s) return false;
   if (/(insufficient|quota|额度|余额|预扣费|billing|payment|402|403|401|unauthorized|invalid[_\s-]?api[_\s-]?key|permission|model_not_found|no available channel|invalid\s*model)/i.test(s)) return false;
   return /(temperature|max_tokens|max_completion_tokens|unsupported|invalid|reasoning|image_url|content|format|parameter)/i.test(s);
 }
+__name(peekErrorRetryable, "peekErrorRetryable");
 async function peekModelOnce(env, system, text, image, history, apiCfg, context, forcedCfg) {
   const rawUrl = forcedCfg && forcedCfg.url || "";
   const key = forcedCfg && forcedCfg.key || "";
@@ -2003,6 +2169,7 @@ async function peekModelOnce(env, system, text, image, history, apiCfg, context,
       return { text: "", error: String(e && e.message || e || "") };
     }
   }
+  __name(send, "send");
   function openAIContent(useImage, imageMode, imageFirst) {
     if (!useImage || !imageUrl) return textPrompt;
     let u = imageUrl;
@@ -2014,6 +2181,7 @@ async function peekModelOnce(env, system, text, image, history, apiCfg, context,
     const textPart = { type: "text", text: textPrompt };
     return imageFirst ? [part, textPart] : [textPart, part];
   }
+  __name(openAIContent, "openAIContent");
   async function callOpenAI(useImage, tokenField, imageMode, opts) {
     opts = opts || {};
     if (isResponses) {
@@ -2042,6 +2210,7 @@ async function peekModelOnce(env, system, text, image, history, apiCfg, context,
     body[tokenField || "max_tokens"] = 1200;
     return send(body, { "Authorization": "Bearer " + key });
   }
+  __name(callOpenAI, "callOpenAI");
   async function callAnthropic(useImage) {
     const messages = baseMessages.map(function(m) {
       return { role: m.role === "assistant" ? "assistant" : "user", content: m.content };
@@ -2066,6 +2235,7 @@ async function peekModelOnce(env, system, text, image, history, apiCfg, context,
       "Authorization": "Bearer " + key
     });
   }
+  __name(callAnthropic, "callAnthropic");
   async function callGemini(useImage) {
     const contents = baseMessages.map(function(m) {
       return { role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] };
@@ -2092,6 +2262,7 @@ async function peekModelOnce(env, system, text, image, history, apiCfg, context,
     if (system) body.systemInstruction = { parts: [{ text: system }] };
     return send(body, { "x-goog-api-key": key, "Authorization": "Bearer " + key });
   }
+  __name(callGemini, "callGemini");
   let r;
   if (provider === "anthropic") {
     r = await callAnthropic(!!imageUrl);
@@ -2117,10 +2288,12 @@ async function peekModelOnce(env, system, text, image, history, apiCfg, context,
   }
   return { text: r.text ? String(r.text).trim() : "", error: r.error || "" };
 }
+__name(peekModelOnce, "peekModelOnce");
 var LINK_HOST_RE = /(^|\.)(xiaohongshu\.com|xhslink\.[a-z.]+|xhs\.cn|douyin\.com|iesdouyin\.com|taobao\.com|tmall\.com|tb\.cn|jd\.com|3\.cn|bilibili\.com|b23\.tv|weibo\.com|weibo\.cn)$/i;
 function linkHostAllowed(host) {
   return LINK_HOST_RE.test(String(host || "").toLowerCase());
 }
+__name(linkHostAllowed, "linkHostAllowed");
 function linkDecodeHtml(s) {
   return String(s || "").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&#x27;/gi, "'").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/\\u([\dA-Fa-f]{4})/g, function(_, h) {
     try {
@@ -2130,6 +2303,7 @@ function linkDecodeHtml(s) {
     }
   }).replace(/\s+/g, " ").trim();
 }
+__name(linkDecodeHtml, "linkDecodeHtml");
 function linkAbsImg(u) {
   u = linkDecodeHtml(String(u || "")).replace(/\\\//g, "/").replace(/&amp;/g, "&");
   if (!u) return "";
@@ -2150,9 +2324,11 @@ function linkAbsImg(u) {
   if (!/^https?:\/\//i.test(u)) return "";
   return u;
 }
+__name(linkAbsImg, "linkAbsImg");
 function linkCleanText(s) {
   return String(s || "").replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<[^>]+>/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]{2,}/g, " ").trim();
 }
+__name(linkCleanText, "linkCleanText");
 function linkBalancedJson(text, start) {
   text = String(text || "");
   const i = text.indexOf("{", start);
@@ -2167,11 +2343,15 @@ function linkBalancedJson(text, start) {
     } else {
       if (c === '"') inStr = true;
       else if (c === "{") depth++;
-      else if (c === "}") { depth--; if (!depth) return text.slice(i, j + 1); }
+      else if (c === "}") {
+        depth--;
+        if (!depth) return text.slice(i, j + 1);
+      }
     }
   }
   return "";
 }
+__name(linkBalancedJson, "linkBalancedJson");
 function parseXhsInitialState(html) {
   html = String(html || "");
   const m = html.match(/__INITIAL_STATE__\s*=\s*/);
@@ -2180,14 +2360,18 @@ function parseXhsInitialState(html) {
   if (!raw) return null;
   raw = raw.replace(/([:\[,]\s*)undefined(\s*[,}\]])/g, "$1null$2");
   let state;
-  try { state = JSON.parse(raw); } catch (e) { return null; }
+  try {
+    state = JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
   const map = state && state.note && state.note.noteDetailMap;
   if (!map || typeof map !== "object") return null;
   let note = null;
   Object.keys(map).some(function(k) {
     const item = map[k];
     const n = item && (item.note || item.noteCard || item);
-    if (n && (n.title || n.desc || (Array.isArray(n.imageList) && n.imageList.length))) {
+    if (n && (n.title || n.desc || Array.isArray(n.imageList) && n.imageList.length)) {
       note = n;
       return true;
     }
@@ -2203,17 +2387,20 @@ function parseXhsInitialState(html) {
   const parts = [];
   if (title) parts.push(title);
   if (desc) parts.push(desc);
-  if (tags.length) parts.push(tags.map(function(t) { return "#" + t; }).join(" "));
-  if (author) parts.push("作者：" + author);
+  if (tags.length) parts.push(tags.map(function(t) {
+    return "#" + t;
+  }).join(" "));
+  if (author) parts.push("\u4F5C\u8005\uFF1A" + author);
   const images = [];
   (Array.isArray(note.imageList) ? note.imageList : []).forEach(function(im) {
     if (!im) return;
-    const u = im.urlDefault || im.urlPre || im.url || (Array.isArray(im.infoList) && im.infoList[0] && im.infoList[0].url) || "";
+    const u = im.urlDefault || im.urlPre || im.url || Array.isArray(im.infoList) && im.infoList[0] && im.infoList[0].url || "";
     if (u) images.push(String(u));
   });
   if (!title && !desc && !images.length) return null;
-  return { title: title, desc: desc, content: parts.join("\n"), images: images };
+  return { title, desc, content: parts.join("\n"), images };
 }
+__name(parseXhsInitialState, "parseXhsInitialState");
 function parseLinkPage(html) {
   html = String(html || "").replace(/\\u002F/gi, "/").replace(/\\\//g, "/");
   const xhs = parseXhsInitialState(html);
@@ -2221,17 +2408,19 @@ function parseLinkPage(html) {
     const m2 = html.match(re2);
     return m2 ? m2[1] : "";
   }
+  __name(pick, "pick");
   function jsonField(name) {
     const m2 = html.match(new RegExp('"' + name + '"\\s*:\\s*"([^"]{2,})"', "i"));
     return m2 ? linkDecodeHtml(String(m2[1]).replace(/\\n/g, " ")) : "";
   }
+  __name(jsonField, "jsonField");
   const docTitle = pick(/<meta[^>]+(?:property|name)=["'](?:og:title|twitter:title)["'][^>]*content=["']([\s\S]*?)["']/i) || pick(/<meta[^>]+content=["']([\s\S]*?)["'][^>]*(?:property|name)=["'](?:og:title|twitter:title)["']/i) || pick(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const jsonTitle = jsonField("title") || jsonField("noteTitle") || jsonField("displayTitle");
-  let title = (xhs && xhs.title) || docTitle;
+  let title = xhs && xhs.title || docTitle;
   if (!title || /^(小红书|抖音|快手|微博|哔哩哔哩|B站)/i.test(linkDecodeHtml(title))) {
-    title = (xhs && xhs.title) || jsonTitle || title;
+    title = xhs && xhs.title || jsonTitle || title;
   }
-  let desc = (xhs && xhs.desc) || pick(/<meta[^>]+(?:property|name)=["'](?:og:description|description|twitter:description)["'][^>]*content=["']([\s\S]*?)["']/i) || pick(/<meta[^>]+content=["']([\s\S]*?)["'][^>]*(?:property|name)=["'](?:og:description|description|twitter:description)["']/i) || jsonField("desc") || jsonField("description");
+  let desc = xhs && xhs.desc || pick(/<meta[^>]+(?:property|name)=["'](?:og:description|description|twitter:description)["'][^>]*content=["']([\s\S]*?)["']/i) || pick(/<meta[^>]+content=["']([\s\S]*?)["'][^>]*(?:property|name)=["'](?:og:description|description|twitter:description)["']/i) || jsonField("desc") || jsonField("description");
   const imgs = [];
   const seen = {};
   function addImg(u) {
@@ -2241,6 +2430,7 @@ function parseLinkPage(html) {
     seen[u] = 1;
     if (imgs.length < 6) imgs.push(u);
   }
+  __name(addImg, "addImg");
   if (xhs && xhs.images && xhs.images.length) xhs.images.forEach(addImg);
   let re = /<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]*content=["']([^"']+)["']/gi, m;
   while (m = re.exec(html)) addImg(m[1]);
@@ -2270,6 +2460,7 @@ function parseLinkPage(html) {
   const body = xhs && xhs.content ? [xhs.content, jsonField("share_title")].filter(Boolean).join("\n").slice(0, 7e3) : [jsonTitle, jsonField("desc"), jsonField("share_title"), jsonField("description"), desc, visible].filter(Boolean).join("\n").slice(0, 7e3);
   return { title, desc, content: body, images: imgs, price };
 }
+__name(parseLinkPage, "parseLinkPage");
 function linkLooksBlocked(finalUrl, data) {
   if (/website-login|captcha|verify|\/login|signin/i.test(String(finalUrl || ""))) return true;
   const title = String(data && data.title || "");
@@ -2278,6 +2469,7 @@ function linkLooksBlocked(finalUrl, data) {
   if (/滑动验证|请登录|安全验证|访问异常|captcha|想了解些什么|登录后|扫码登录|登录小红书|亲，请登录|扫码查看|商品不存在|商品已下架|您查看的宝贝不存在|页面不存在/i.test(content)) return true;
   return false;
 }
+__name(linkLooksBlocked, "linkLooksBlocked");
 function linkCoverOnly(data, url) {
   if (!data || !Array.isArray(data.images) || !data.images.length) return null;
   let title = String(data.title || "").trim();
@@ -2294,6 +2486,7 @@ function linkCoverOnly(data, url) {
     price: ""
   };
 }
+__name(linkCoverOnly, "linkCoverOnly");
 function xhsDirectUrls(finalUrl, originalUrl) {
   const out = [];
   function info(raw) {
@@ -2305,6 +2498,7 @@ function xhsDirectUrls(finalUrl, originalUrl) {
       return { id: "", token: "" };
     }
   }
+  __name(info, "info");
   const fi = info(finalUrl);
   const oi = info(originalUrl);
   let id = fi.id || oi.id;
@@ -2331,6 +2525,7 @@ function xhsDirectUrls(finalUrl, originalUrl) {
   out.push("https://www.xiaohongshu.com/discovery/item/" + id + (q ? q + "&source=webshare" : "?source=webshare"));
   return out;
 }
+__name(xhsDirectUrls, "xhsDirectUrls");
 function parseJinaText(raw) {
   raw = String(raw || "");
   const tm = raw.match(/^\s*Title\s*:\s*(.+)$/im);
@@ -2355,11 +2550,13 @@ function parseJinaText(raw) {
     price: ""
   };
 }
+__name(parseJinaText, "parseJinaText");
 function linkSleep(ms) {
   return new Promise(function(resolve) {
     setTimeout(resolve, ms);
   });
 }
+__name(linkSleep, "linkSleep");
 async function fetchTextWithTimeout(target, headers, ms) {
   const controller = new AbortController();
   const timer = setTimeout(function() {
@@ -2378,6 +2575,105 @@ async function fetchTextWithTimeout(target, headers, ms) {
     clearTimeout(timer);
   }
 }
+__name(fetchTextWithTimeout, "fetchTextWithTimeout");
+async function fetchDouyinComments(awemeId, mobileUA) {
+  if (!awemeId) return [];
+  const endpoints = [
+    "https://www.iesdouyin.com/web/api/v2/comment/list/?aweme_id=" + encodeURIComponent(awemeId) + "&cursor=0&count=12&item_type=0",
+    "https://www.douyin.com/aweme/v1/web/comment/list/?aweme_id=" + encodeURIComponent(awemeId) + "&cursor=0&count=12"
+  ];
+  for (const target of endpoints) {
+    const r = await fetchTextWithTimeout(target, {
+      "User-Agent": mobileUA,
+      "Accept": "application/json, text/plain, */*",
+      "Referer": "https://www.douyin.com/"
+    }, 5e3);
+    if (!r || !r.text) continue;
+    try {
+      const j = JSON.parse(r.text);
+      const list = j && (j.comments || j.data && j.data.comments) || [];
+      const out = [];
+      list.forEach(function(c) {
+        if (!c) return;
+        const text = String(c.text || c.content || "").replace(/\s+/g, " ").trim();
+        if (!text) return;
+        out.push({
+          author: String(c.user && (c.user.nickname || c.user.unique_id) || ""),
+          text: text.slice(0, 300),
+          likes: Number(c.digg_count || c.like_count || 0) || 0,
+          replies: Number(c.reply_comment_total || 0) || 0
+        });
+      });
+      if (out.length) return out.slice(0, 12);
+    } catch (e) {
+    }
+  }
+  return [];
+}
+__name(fetchDouyinComments, "fetchDouyinComments");
+function findDouyinAweme(obj, depth) {
+  if (!obj || typeof obj !== "object" || (depth || 0) > 8) return null;
+  if (obj.desc && (obj.author || obj.video) && (obj.aweme_id || obj.awemeId || obj.statistics)) return obj;
+  if (obj.aweme_detail && obj.aweme_detail.desc) return obj.aweme_detail;
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    try {
+      const hit = findDouyinAweme(obj[keys[i]], (depth || 0) + 1);
+      if (hit) return hit;
+    } catch (e) {
+    }
+  }
+  return null;
+}
+__name(findDouyinAweme, "findDouyinAweme");
+function parseDouyinHtml(text) {
+  const s = String(text || "");
+  const tryJson = /* @__PURE__ */ __name(function(raw) {
+    if (!raw) return null;
+    let t = raw.trim().replace(/;$/, "");
+    try {
+      return findDouyinAweme(JSON.parse(t), 0);
+    } catch (e) {
+    }
+    try {
+      return findDouyinAweme(JSON.parse(decodeURIComponent(t)), 0);
+    } catch (e) {
+    }
+    return null;
+  }, "tryJson");
+  let m = s.match(/<script[^>]+id=["']RENDER_DATA["'][^>]*>([\s\S]*?)<\/script>/i);
+  let hit = m ? tryJson(m[1]) : null;
+  if (hit) return hit;
+  m = s.match(/window\._ROUTER_DATA\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i) || s.match(/window\.__INITIAL_STATE__\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/i);
+  hit = m ? tryJson(m[1]) : null;
+  if (hit) return hit;
+  m = s.match(/"aweme_id"\s*:\s*"(\d{8,})"[\s\S]{0,200000}?"desc"\s*:\s*"((?:\\.|[^"\\])*)"/);
+  if (m) return { aweme_id: m[1], desc: m[2].replace(/\\n/g, " ").replace(/\\"/g, '"') };
+  return null;
+}
+__name(parseDouyinHtml, "parseDouyinHtml");
+function parseDouyinSeoMeta(html) {
+  const s = String(html || "");
+  function meta(name) {
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    let m = s.match(new RegExp(`<meta[^>]+name=["']` + esc + `["'][^>]*content=["']([^"']*)["']`, "i"));
+    if (!m) m = s.match(new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*name=["']` + esc + `["']`, "i"));
+    return m ? linkDecodeHtml(m[1].replace(/&amp;/g, "&")) : "";
+  }
+  __name(meta, "meta");
+  const desc = meta("description");
+  const am = desc.match(/ - (.+?)于\s*\d{8}\s*发布在抖音/);
+  const lm = desc.match(/收获了([\d.]+万?)个喜欢/);
+  return {
+    title: meta("lark:url:video_title") || meta("lark:url:note_title") || meta("og:title"),
+    desc,
+    cover: meta("lark:url:video_cover_image_url") || meta("lark:url:note_cover_image_url") || meta("og:image"),
+    iframe: meta("lark:url:video_iframe_url") || meta("lark:url:note_iframe_url"),
+    author: am ? am[1] : "",
+    likes: lm ? lm[1] : ""
+  };
+}
+__name(parseDouyinSeoMeta, "parseDouyinSeoMeta");
 async function fetchLinkPreview(url, env) {
   let u;
   try {
@@ -2400,12 +2696,15 @@ async function fetchLinkPreview(url, env) {
   let firstOk = false;
   if (first && first.text) {
     const data = parseLinkPage(first.text);
-    const ok = (data.title || data.content) && !linkLooksBlocked(first.resp.url || u.href, data);
+    const isDouyinHost = /douyin|iesdouyin/i.test(u.hostname);
+    const ok = !isDouyinHost && (data.title || data.content) && !linkLooksBlocked(first.resp.url || u.href, data);
     if (ok) {
       return Object.assign({ url: first.resp.url || u.href }, data);
     }
-    const cover = linkCoverOnly(data, first.resp.url || u.href);
-    if (cover) return cover;
+    if (!isDouyinHost) {
+      const cover = linkCoverOnly(data, first.resp.url || u.href);
+      if (cover) return cover;
+    }
     firstOk = false;
   }
   if (!firstOk && /douyin|iesdouyin|taobao|tb\.cn|tmall/i.test(u.hostname)) {
@@ -2417,11 +2716,11 @@ async function fetchLinkPreview(url, env) {
     }, 1e4);
     if (desk && desk.text) {
       const d2 = parseLinkPage(desk.text);
-      if ((d2.title || d2.content || d2.images && d2.images.length) && !linkLooksBlocked(desk.resp.url || u.href, d2)) {
+      if (!/douyin|iesdouyin/i.test(u.hostname) && (d2.title || d2.content || d2.images && d2.images.length) && !linkLooksBlocked(desk.resp.url || u.href, d2)) {
         return Object.assign({ url: desk.resp.url || u.href, via: "desktop" }, d2);
       }
       const cover2 = linkCoverOnly(d2, desk.resp.url || u.href);
-      if (cover2) return cover2;
+      if (cover2 && !/douyin|iesdouyin/i.test(u.hostname)) return cover2;
     }
   }
   const directUrls = xhsDirectUrls(first && first.resp ? first.resp.url : u.href, u.href);
@@ -2448,6 +2747,17 @@ async function fetchLinkPreview(url, env) {
     const finalUrl = String(first && first.resp && first.resp.url || u.href);
     const vm = finalUrl.match(/\/(?:video|note|slides)\/(\d{8,})/) || (first && first.text ? first.text.match(/"aweme_id"\s*:\s*"(\d{8,})"/) : null);
     if (vm && vm[1]) {
+      const dyKind = ((finalUrl.match(/\/(video|note|slides)\//i) || [])[1] || "video").toLowerCase();
+      let seo = null;
+      try {
+        const sr = await fetchTextWithTimeout("https://www.iesdouyin.com/share/" + dyKind + "/" + vm[1] + "/", {
+          "User-Agent": "Mozilla/5.0 (compatible; Baiduspider/2.0; +http://www.baidu.com/search/spider.html)",
+          "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "zh-CN,zh;q=0.9"
+        }, 1e4);
+        if (sr && sr.text) seo = parseDouyinSeoMeta(sr.text);
+      } catch (e) {
+      }
       const a = await fetchTextWithTimeout("https://www.iesdouyin.com/web/api/v2/aweme/iteminfo/?item_ids=" + vm[1], {
         "User-Agent": mobileUA,
         "Accept": "application/json, text/plain, */*",
@@ -2455,18 +2765,81 @@ async function fetchLinkPreview(url, env) {
       }, 1e4);
       if (a && a.text) {
         try {
-          const aj = JSON.parse(a.text);
-          const item = aj && aj.item_list && aj.item_list[0];
+          let item = null;
+          try {
+            const aj = JSON.parse(a.text);
+            item = aj && aj.item_list && aj.item_list[0] || null;
+          } catch (e) {
+          }
+          if (!item) {
+            const d = await fetchTextWithTimeout("https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=" + vm[1] + "&aid=6383", {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "Accept": "application/json, text/plain, */*",
+              "Referer": "https://www.douyin.com/"
+            }, 8e3);
+            if (d && d.text) {
+              try {
+                const dj = JSON.parse(d.text);
+                item = dj && (dj.aweme_detail || dj.aweme_details && dj.aweme_details[0]) || null;
+              } catch (e) {
+              }
+            }
+          }
+          if (!item && first && first.text) item = parseDouyinHtml(first.text);
+          if (!item || !(item.desc || item.video && (item.video.cover || item.video.dynamic_cover) || item.images && item.images.length)) {
+            const sh = await fetchTextWithTimeout("https://www.iesdouyin.com/share/" + dyKind + "/" + vm[1] + "/", {
+              "User-Agent": mobileUA,
+              "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+              "Referer": "https://www.iesdouyin.com/"
+            }, 1e4);
+            if (sh && sh.text) {
+              const si = parseDouyinHtml(sh.text);
+              if (si) item = si;
+            }
+          }
           if (item) {
-            const desc = String(item.desc || "").replace(/\s+/g, " ").trim();
-            const cover = item.video && item.video.cover && item.video.cover.url_list && item.video.cover.url_list[0] || item.video && item.video.dynamic_cover && item.video.dynamic_cover.url_list && item.video.dynamic_cover.url_list[0] || "";
+            const desc = String(item.desc || seo && seo.desc || "").replace(/\s+/g, " ").trim();
+            const author = String(item.author && (item.author.nickname || item.author.unique_id) || seo && seo.author || "");
+            const coverObj = item.video && (item.video.cover || item.video.dynamic_cover || item.video.origin_cover);
+            const cover = typeof coverObj === "string" && coverObj || coverObj && Array.isArray(coverObj.url_list) && coverObj.url_list[0] || coverObj && Array.isArray(coverObj.uri) && coverObj.uri[0] || item.video && item.video.play_addr && item.video.play_addr.url_list && item.video.play_addr.url_list[0] || item.images && item.images[0] && (item.images[0].url_list && item.images[0].url_list[0] || item.images[0].url || item.images[0].uri) || item.share_info && item.share_info.share_image_url || seo && seo.cover || "";
+            const stats = item.statistics || {};
+            const music = item.music && (item.music.title || item.music.author) ? String(item.music.title || item.music.author) : "";
+            const tags = (Array.isArray(item.text_extra) ? item.text_extra : []).map(function(t) {
+              return t && t.hashtag_name ? "#" + t.hashtag_name : "";
+            }).filter(Boolean);
+            const comments = await fetchDouyinComments(item.aweme_id || item.awemeId || vm[1], mobileUA);
+            const statLine = [
+              stats.digg_count != null ? "\u70B9\u8D5E " + stats.digg_count : "",
+              stats.comment_count != null ? "\u8BC4\u8BBA " + stats.comment_count : "",
+              stats.share_count != null ? "\u5206\u4EAB " + stats.share_count : "",
+              stats.collect_count != null ? "\u6536\u85CF " + stats.collect_count : ""
+            ].filter(Boolean).join(" \xB7 ");
+            const contentParts = [
+              desc,
+              author ? "\u4F5C\u8005\uFF1A" + author : "",
+              tags.length ? tags.join(" ") : "",
+              music ? "\u97F3\u4E50\uFF1A" + music : "",
+              statLine
+            ].filter(Boolean);
+            if (comments.length) {
+              contentParts.push("\u70ED\u8BC4\uFF1A\n" + comments.slice(0, 8).map(function(c, i) {
+                return i + 1 + ". " + (c.author ? c.author + "\uFF1A" : "") + c.text + (c.likes ? "\uFF08\u8D5E " + c.likes + "\uFF09" : "");
+              }).join("\n"));
+            }
             if (desc || cover) {
               return {
                 url: finalUrl,
                 via: "douyin-api",
+                platform: "douyin",
                 title: (desc || "\u6296\u97F3\u89C6\u9891").slice(0, 120),
                 desc: desc.slice(0, 180),
-                content: [desc, item.author && item.author.nickname ? "\u4F5C\u8005\uFF1A" + item.author.nickname : ""].filter(Boolean).join("\n").slice(0, 7e3),
+                content: contentParts.join("\n").slice(0, 7e3),
+                author,
+                stats,
+                comments,
+                music,
+                tags,
+                awemeId: String(item.aweme_id || item.awemeId || vm[1] || ""),
                 images: cover ? [linkAbsImg(cover)] : [],
                 price: ""
               };
@@ -2474,6 +2847,26 @@ async function fetchLinkPreview(url, env) {
           }
         } catch (e) {
         }
+      }
+      if (seo && (seo.desc || seo.cover)) {
+        const sdesc = String(seo.desc || "").replace(/\s+/g, " ").trim();
+        const stitle = String(seo.title || sdesc || "\u6296\u97F3\u89C6\u9891").replace(/\s*-\s*抖音$/, "").slice(0, 120);
+        return {
+          url: finalUrl,
+          via: "douyin-seo",
+          platform: "douyin",
+          title: stitle,
+          desc: sdesc.slice(0, 180),
+          content: [stitle, sdesc, seo.author ? "\u4F5C\u8005\uFF1A" + seo.author : ""].filter(Boolean).join("\n").slice(0, 7e3),
+          author: seo.author || "",
+          stats: seo.likes ? { digg_count_text: seo.likes } : {},
+          comments: [],
+          music: "",
+          tags: [],
+          awemeId: vm[1],
+          images: seo.cover ? [linkAbsImg(seo.cover)] : [],
+          price: ""
+        };
       }
     }
   }
@@ -2528,8 +2921,41 @@ async function fetchLinkPreview(url, env) {
     const cover5 = linkCoverOnly(data, u.href);
     if (cover5) return cover5;
   }
+  try {
+    const ml = await fetchTextWithTimeout("https://api.microlink.io/?url=" + encodeURIComponent(u.href) + "&meta=true", {
+      "Accept": "application/json"
+    }, 2e4);
+    if (ml && ml.text) {
+      const mj = JSON.parse(ml.text);
+      const md = mj && mj.status === "success" ? mj.data : null;
+      let img = md && md.image && (md.image.url || md.image) || "";
+      if (/logo_launcher|douyinstatic\.com\/obj\/eden-cn/i.test(String(img))) img = "";
+      const title = md && md.title ? String(md.title).trim() : "";
+      const desc = md && md.description ? String(md.description).replace(/\s+/g, " ").trim() : "";
+      if (img || title && !/记录美好生活|帮助用户表达自我/i.test(title)) {
+        return {
+          url: u.href,
+          via: "microlink",
+          platform: /douyin|iesdouyin/i.test(u.hostname) ? "douyin" : /xiaohongshu|xhslink/i.test(u.hostname) ? "xiaohongshu" : "",
+          title: title.slice(0, 120),
+          desc: desc.slice(0, 180),
+          content: [title, desc].filter(Boolean).join("\n").slice(0, 7e3),
+          author: "",
+          stats: {},
+          comments: [],
+          music: "",
+          tags: [],
+          awemeId: "",
+          images: img ? [linkAbsImg(img)] : [],
+          price: ""
+        };
+      }
+    }
+  } catch (e) {
+  }
   return null;
 }
+__name(fetchLinkPreview, "fetchLinkPreview");
 var HOT_LABEL = { weibo: "\u5FAE\u535A", douyin: "\u6296\u97F3", baidu: "\u767E\u5EA6", toutiao: "\u4ECA\u65E5\u5934\u6761", bilibili: "B\u7AD9" };
 var HOT_DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 var HOT_MOBILE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -2538,6 +2964,7 @@ function hotItem(title, hot, url) {
   if (!title) return null;
   return { title: title.slice(0, 160), hot: Number(hot) || 0, url: String(url || "") };
 }
+__name(hotItem, "hotItem");
 async function hotWeibo() {
   const r = await fetchTextWithTimeout("https://weibo.com/ajax/statuses/hot_band", {
     "User-Agent": HOT_DESKTOP_UA,
@@ -2551,6 +2978,7 @@ async function hotWeibo() {
     return hotItem(x.word || x.note, x.num, "https://s.weibo.com/weibo?q=" + encodeURIComponent(x.word_scheme || x.word || ""));
   }).filter(Boolean).slice(0, 20);
 }
+__name(hotWeibo, "hotWeibo");
 async function hotDouyin() {
   const r = await fetchTextWithTimeout("https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/", {
     "User-Agent": HOT_MOBILE_UA,
@@ -2563,6 +2991,7 @@ async function hotDouyin() {
     return hotItem(x.word, x.hot_value, "https://www.douyin.com/search/" + encodeURIComponent(x.word || ""));
   }).filter(Boolean).slice(0, 20);
 }
+__name(hotDouyin, "hotDouyin");
 async function hotBaidu() {
   const r = await fetchTextWithTimeout("https://top.baidu.com/api/board?platform=wise&tab=realtime", {
     "User-Agent": HOT_MOBILE_UA,
@@ -2572,7 +3001,7 @@ async function hotBaidu() {
   if (!r) return [];
   const j = JSON.parse(r.text);
   const out = [], seen = {};
-  (function walk(o) {
+  (/* @__PURE__ */ __name((function walk(o) {
     if (!o || out.length >= 20) return;
     if (Array.isArray(o)) {
       o.forEach(walk);
@@ -2586,9 +3015,10 @@ async function hotBaidu() {
     Object.keys(o).forEach(function(k) {
       walk(o[k]);
     });
-  })(j);
+  }), "walk"))(j);
   return out.filter(Boolean).slice(0, 20);
 }
+__name(hotBaidu, "hotBaidu");
 async function hotToutiao() {
   const r = await fetchTextWithTimeout("https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", {
     "User-Agent": HOT_DESKTOP_UA,
@@ -2601,6 +3031,7 @@ async function hotToutiao() {
     return hotItem(x.Title, x.HotValue, x.Url);
   }).filter(Boolean).slice(0, 20);
 }
+__name(hotToutiao, "hotToutiao");
 async function hotBilibili() {
   const r = await fetchTextWithTimeout("https://s.search.bilibili.com/main/hotword", {
     "User-Agent": HOT_DESKTOP_UA,
@@ -2614,6 +3045,7 @@ async function hotBilibili() {
     return hotItem(word, x.heat_score, "https://search.bilibili.com/all?keyword=" + encodeURIComponent(word));
   }).filter(Boolean).slice(0, 20);
 }
+__name(hotBilibili, "hotBilibili");
 var HOT_SOURCES = { weibo: hotWeibo, douyin: hotDouyin, baidu: hotBaidu, toutiao: hotToutiao, bilibili: hotBilibili };
 async function getHotTopics(source) {
   source = String(source || "").trim().toLowerCase();
@@ -2627,6 +3059,7 @@ async function getHotTopics(source) {
     }
   }));
 }
+__name(getHotTopics, "getHotTopics");
 var ACC_SESSION_TTL = 30 * 24 * 60 * 60;
 var ACC_MAX_DEVICES = 3;
 var ACC_PBKDF2_ITER = 3e4;
@@ -2636,27 +3069,33 @@ var ACC_USER_PREFIX = "acct:user:";
 function accNormName(v) {
   return String(v == null ? "" : v).trim();
 }
+__name(accNormName, "accNormName");
 function accLowerName(v) {
   return accNormName(v).toLowerCase();
 }
+__name(accLowerName, "accLowerName");
 function accUserKey(name) {
   return ACC_USER_PREFIX + accLowerName(name);
 }
+__name(accUserKey, "accUserKey");
 function accSessKey(name) {
   return ACC_SESS_PREFIX + accLowerName(name);
 }
+__name(accSessKey, "accSessKey");
 function accB64(buf) {
   const bytes = new Uint8Array(buf);
   let s = "";
   for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
   return btoa(s);
 }
+__name(accB64, "accB64");
 function accUnb64(str) {
   const bin = atob(String(str || ""));
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+__name(accUnb64, "accUnb64");
 function accRandomHex(bytes) {
   const b = new Uint8Array(bytes || 16);
   crypto.getRandomValues(b);
@@ -2664,6 +3103,7 @@ function accRandomHex(bytes) {
     return x.toString(16).padStart(2, "0");
   }).join("");
 }
+__name(accRandomHex, "accRandomHex");
 async function accHash(password, saltB64) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(String(password)), "PBKDF2", false, ["deriveBits"]);
@@ -2675,12 +3115,14 @@ async function accHash(password, saltB64) {
   }, key, 256);
   return accB64(bits);
 }
+__name(accHash, "accHash");
 function accCleanSessions(list) {
   const now = Date.now();
   return (Array.isArray(list) ? list : []).filter(function(s) {
     return s && s.token && (!s.exp || Number(s.exp) > now);
   });
 }
+__name(accCleanSessions, "accCleanSessions");
 function accPublicSessions(list, currentSid) {
   return (Array.isArray(list) ? list : []).map(function(s) {
     return {
@@ -2695,6 +3137,7 @@ function accPublicSessions(list, currentSid) {
     return (b.lastSeen || 0) - (a.lastSeen || 0);
   });
 }
+__name(accPublicSessions, "accPublicSessions");
 async function accReadUser(env, name) {
   const raw = await kv(env).get(accUserKey(name));
   if (!raw) return null;
@@ -2704,6 +3147,7 @@ async function accReadUser(env, name) {
     return null;
   }
 }
+__name(accReadUser, "accReadUser");
 async function accReadSessions(env, name) {
   const raw = await kv(env).get(accSessKey(name));
   if (!raw) return [];
@@ -2713,9 +3157,11 @@ async function accReadSessions(env, name) {
     return [];
   }
 }
+__name(accReadSessions, "accReadSessions");
 async function accSaveSessions(env, name, list) {
   await kv(env).put(accSessKey(name), JSON.stringify(accCleanSessions(list)));
 }
+__name(accSaveSessions, "accSaveSessions");
 async function accDropSession(env, name, sess) {
   if (!sess) return;
   try {
@@ -2723,6 +3169,7 @@ async function accDropSession(env, name, sess) {
   } catch (e) {
   }
 }
+__name(accDropSession, "accDropSession");
 async function accIssueSession(env, user, body) {
   const now = Date.now();
   const deviceId2 = String(body && body.deviceId || "").slice(0, 80) || accRandomHex(8);
@@ -2764,6 +3211,7 @@ async function accIssueSession(env, user, body) {
   }), { expirationTtl: ACC_SESSION_TTL });
   return { session: sess, sessions: list, evicted };
 }
+__name(accIssueSession, "accIssueSession");
 async function accAuth(env, token) {
   token = String(token || "").trim();
   if (!token) return null;
@@ -2785,6 +3233,7 @@ async function accAuth(env, token) {
   if (!sess) return null;
   return { user, session: sess, sessions: list, token };
 }
+__name(accAuth, "accAuth");
 function accAdminOk(request, env, body) {
   const need = String(env && env.ACCOUNT_ADMIN_TOKEN || "");
   if (!need) return { ok: false, error: "\u670D\u52A1\u7AEF\u672A\u914D\u7F6E ACCOUNT_ADMIN_TOKEN" };
@@ -2794,12 +3243,15 @@ function accAdminOk(request, env, body) {
   for (let i = 0; i < need.length; i++) diff |= got.charCodeAt(i) ^ need.charCodeAt(i);
   return diff === 0 ? { ok: true } : { ok: false, error: "\u7BA1\u7406\u5458\u5BC6\u94A5\u9519\u8BEF" };
 }
+__name(accAdminOk, "accAdminOk");
 function accValidName(name) {
   return /^[a-zA-Z0-9_\u4e00-\u9fa5.-]{2,24}$/.test(name);
 }
+__name(accValidName, "accValidName");
 function accRole(user) {
   return user && user.role === "admin" ? "admin" : "user";
 }
+__name(accRole, "accRole");
 async function accReadPolicy(env) {
   const defaults = { allowUserImport: false, allowRegister: true, allowMarketUpload: true };
   const raw = await kv(env).get("acct:policy");
@@ -2816,10 +3268,12 @@ async function accReadPolicy(env) {
     return defaults;
   }
 }
+__name(accReadPolicy, "accReadPolicy");
 async function accAdminAccess(request, env, body, auth) {
   if (auth && accRole(auth.user) === "admin") return { ok: true, by: "role" };
   return accAdminOk(request, env, body);
 }
+__name(accAdminAccess, "accAdminAccess");
 function accCode(prefix, groups) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let out = String(prefix || "NANO").toUpperCase();
@@ -2832,9 +3286,11 @@ function accCode(prefix, groups) {
   }
   return out;
 }
+__name(accCode, "accCode");
 function accDeviceKey(user, deviceId2) {
   return "acct:dev:" + accLowerName(user.u) + ":" + String(deviceId2 || "");
 }
+__name(accDeviceKey, "accDeviceKey");
 async function accReadDevice(env, user, deviceId2) {
   if (!user || !deviceId2) return null;
   const raw = await kv(env).get(accDeviceKey(user, deviceId2));
@@ -2845,6 +3301,7 @@ async function accReadDevice(env, user, deviceId2) {
     return null;
   }
 }
+__name(accReadDevice, "accReadDevice");
 function accPublicDevice(dev) {
   if (!dev) return null;
   return {
@@ -2856,6 +3313,7 @@ function accPublicDevice(dev) {
     lastSeen: dev.lastSeen || dev.at || 0
   };
 }
+__name(accPublicDevice, "accPublicDevice");
 function accAdminDevice(dev, user) {
   if (!dev) return null;
   return Object.assign(accPublicDevice(dev), {
@@ -2864,6 +3322,7 @@ function accAdminDevice(dev, user) {
     activationAt: dev.activationAt || 0
   });
 }
+__name(accAdminDevice, "accAdminDevice");
 async function accReadDeviceByCode(env, code) {
   const c = String(code || "").trim().toUpperCase().replace(/\s+/g, "");
   if (!c) return null;
@@ -2879,6 +3338,7 @@ async function accReadDeviceByCode(env, code) {
     return null;
   }
 }
+__name(accReadDeviceByCode, "accReadDeviceByCode");
 async function accNewActivationCode(env, user, deviceId2) {
   for (let i = 0; i < 10; i++) {
     const code = accCode("ACT", 2);
@@ -2890,6 +3350,7 @@ async function accNewActivationCode(env, user, deviceId2) {
   }
   return accCode("ACT", 3);
 }
+__name(accNewActivationCode, "accNewActivationCode");
 async function accEnsureDevice(env, user, deviceId2, deviceName) {
   if (!user || !deviceId2) return null;
   const now = Date.now();
@@ -2926,6 +3387,7 @@ async function accEnsureDevice(env, user, deviceId2, deviceName) {
   if (changed) await kv(env).put(accDeviceKey(user, deviceId2), JSON.stringify(dev));
   return dev;
 }
+__name(accEnsureDevice, "accEnsureDevice");
 async function accHandle(request, env, pathname) {
   if (!pathname.startsWith("/account/") && !pathname.startsWith("/gate/")) return null;
   const method = request.method;
@@ -3303,8 +3765,9 @@ async function accHandle(request, env, pathname) {
   }
   return json({ ok: false, error: "not found" }, 404);
 }
+__name(accHandle, "accHandle");
 var index_default = {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") return new Response(null, { headers: CORS });
     const __reqUrl = new URL(request.url);
     if (__reqUrl.hostname === "music.nano315.online") {
@@ -3711,7 +4174,7 @@ var index_default = {
       const host = String(u.hostname || "").toLowerCase();
       const blocked = !host || host === "localhost" || host === "::1" || /\.local$/i.test(host) || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host.indexOf(":") !== -1;
       if (blocked) return new Response("blocked", { status: 400, headers: CORS });
-      const withTimeout = async function(url) {
+      const withTimeout = /* @__PURE__ */ __name(async function(url) {
         const ctrl = new AbortController();
         const timer = setTimeout(function() {
           try {
@@ -3728,7 +4191,7 @@ var index_default = {
         } finally {
           clearTimeout(timer);
         }
-      };
+      }, "withTimeout");
       const candidates = [
         "https://wsrv.nl/?url=" + encodeURIComponent(u.href) + "&w=1400&output=jpg&q=85",
         u.href
@@ -3778,6 +4241,7 @@ var index_default = {
         if (typeof v === "object") return peekImageInput(v.data || v.dataUrl || v.base64 || v.url || v.image || "");
         return String(v).trim();
       };
+      __name(peekImageInput, "peekImageInput");
       let body = {};
       try {
         body = await request.json();
@@ -4334,6 +4798,12 @@ var index_default = {
         state = raw ? JSON.parse(raw) : {};
       } catch (e) {
       }
+      let cronAt = 0;
+      try {
+        cronAt = Number(await kv(env).get("auto2:cron:last")) || 0;
+      } catch (e) {
+        cronAt = 0;
+      }
       let subs = [];
       try {
         subs = await getSubs(env, userId2, deviceId2, appId);
@@ -4358,6 +4828,11 @@ var index_default = {
         chars: cfg && Array.isArray(cfg.chars) ? cfg.chars.length : 0,
         nextMsgAt: Number(state.nextMsgAt) || 0,
         nextMomentAt: Number(state.nextMomentAt) || 0,
+        lastMsgAt: Number(state.lastMsgAt) || 0,
+        lastMsgSentAt: Number(state.lastMsgSentAt) || 0,
+        lastMsgPushCount: Number(state.lastMsgPushCount) || 0,
+        lastMsgError: String(state.lastMsgError || ""),
+        cronAt,
         subs: subs.length
       });
     }
@@ -4371,7 +4846,7 @@ var index_default = {
         await touchActive(env, appId, deviceId2, userId2, false);
       } catch (e) {
       }
-      let messages = [], moments = [];
+      let messages = [], moments = [], state = {};
       try {
         const raw = await kv(env).get(autoKey("msg", appId, deviceId2, userId2));
         messages = raw ? JSON.parse(raw) : [];
@@ -4382,7 +4857,30 @@ var index_default = {
         moments = raw ? JSON.parse(raw) : [];
       } catch (e) {
       }
-      return json({ ok: true, appId, messages, moments });
+      try {
+        const raw = await kv(env).get(autoKey("state", appId, deviceId2, userId2));
+        state = raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        state = {};
+      }
+      try {
+        const nowMs = Date.now();
+        const nMsg = Number(state.nextMsgAt) || 0;
+        const nMoment = Number(state.nextMomentAt) || 0;
+        if (ctx && typeof ctx.waitUntil === "function" && (nMsg && nowMs >= nMsg || nMoment && nowMs >= nMoment)) {
+          ctx.waitUntil(runAutoPush(env, appId, deviceId2, userId2).catch(function() {
+          }));
+        }
+      } catch (e) {
+      }
+      return json({
+        ok: true,
+        appId,
+        messages,
+        moments,
+        nextMsgAt: Number(state.nextMsgAt) || 0,
+        nextMomentAt: Number(state.nextMomentAt) || 0
+      });
     }
     if (pathname === "/auto/ack" && request.method === "POST") {
       let body = {};
@@ -4428,6 +4926,7 @@ var index_default = {
         return {};
       }
     }
+    __name(readMarketCounts, "readMarketCounts");
     function mergeMarketCounts(item, counts) {
       if (!item || !item.id) return item;
       const c = counts && counts[item.id];
@@ -4438,6 +4937,38 @@ var index_default = {
       }
       return item;
     }
+    __name(mergeMarketCounts, "mergeMarketCounts");
+    async function readMarketPins() {
+      try {
+        const raw = await marketKv(env).get("market:pins");
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr.map(String).filter(Boolean) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+    __name(readMarketPins, "readMarketPins");
+    async function writeMarketPins(pins) {
+      await marketKv(env).put("market:pins", JSON.stringify((pins || []).slice(0, 100)));
+    }
+    __name(writeMarketPins, "writeMarketPins");
+    function applyMarketPins(items, pins) {
+      const set = {};
+      (pins || []).forEach(function(id, i) {
+        set[String(id)] = i;
+      });
+      (items || []).forEach(function(x) {
+        if (!x || !x.id) return;
+        x.pinned = Object.prototype.hasOwnProperty.call(set, String(x.id));
+        x.pinRank = x.pinned ? set[String(x.id)] : 9999;
+      });
+      return items.sort(function(a, b) {
+        if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+        if (a.pinned && b.pinned) return (a.pinRank || 0) - (b.pinRank || 0);
+        return (Number(b.created) || 0) - (Number(a.created) || 0);
+      });
+    }
+    __name(applyMarketPins, "applyMarketPins");
     if (pathname === "/market/file" && request.method === "GET") {
       if (!env.MEDIA) return json({ ok: false, error: "no media" }, 404);
       const key = new URL(request.url).searchParams.get("key") || "";
@@ -4472,6 +5003,8 @@ var index_default = {
               if (x && x.id && !seen[x.id]) items2.push(mergeMarketCounts(Object.assign({}, x), counts2));
             });
           }
+          const pins = await readMarketPins();
+          applyMarketPins(items2, pins);
           return json({ ok: true, backend: "supabase", items: items2 });
         } catch (e) {
           console.warn("[market] supabase list failed, fallback KV:", e && e.message);
@@ -4488,6 +5021,7 @@ var index_default = {
       items = (Array.isArray(items) ? items : []).map(function(x) {
         return mergeMarketCounts(x, counts);
       });
+      applyMarketPins(items, await readMarketPins());
       return json({ ok: true, backend: "kv", items });
     }
     if (pathname === "/market/item" && request.method === "GET") {
@@ -4607,6 +5141,95 @@ var index_default = {
       await marketKv(env).put("market:counts", JSON.stringify(counts));
       return json({ ok: true, value: cur[field] });
     }
+    async function marketAdminOk(request2, env2, body) {
+      const h = String(request2.headers.get("Authorization") || "");
+      const token = h.replace(/^Bearer\s+/i, "").trim() || String(body && body.accountToken || "");
+      const auth = token ? await accAuth(env2, token) : null;
+      const chk = await accAdminAccess(request2, env2, body, auth);
+      return !!chk.ok;
+    }
+    __name(marketAdminOk, "marketAdminOk");
+    if (pathname === "/market/admin/pin" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (e) {
+      }
+      if (!await marketAdminOk(request, env, body)) return json({ ok: false, error: "forbidden" }, 403);
+      const id = String(body.id || "").trim();
+      if (!id) return json({ ok: false, error: "no id" }, 400);
+      let pins = await readMarketPins();
+      if (body.pinned) pins = [id].concat(pins.filter(function(x) {
+        return x !== id;
+      }));
+      else pins = pins.filter(function(x) {
+        return x !== id;
+      });
+      await writeMarketPins(pins);
+      return json({ ok: true, pinned: !!body.pinned, pins });
+    }
+    if (pathname === "/market/admin/delete" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (e) {
+      }
+      if (!await marketAdminOk(request, env, body)) return json({ ok: false, error: "forbidden" }, 403);
+      const id = String(body.id || "").trim();
+      if (!id) return json({ ok: false, error: "no id" }, 400);
+      let removed = false;
+      if (supabaseConf(env)) {
+        try {
+          const rows = await supabase(env, "/rest/v1/market_items?id=eq." + encodeURIComponent(id) + "&select=item,summary&limit=1");
+          if (Array.isArray(rows) && rows[0]) {
+            if (env.MEDIA || supabaseConf(env)) {
+              try {
+                await deleteMarketBlobs(env, rows[0].item, rows[0].summary);
+              } catch (e) {
+              }
+            }
+            await supabase(env, "/rest/v1/market_items?id=eq." + encodeURIComponent(id), { method: "DELETE" });
+            removed = true;
+          }
+        } catch (e) {
+          console.warn("[market] admin supabase delete failed, fallback KV:", e && e.message);
+        }
+      }
+      if (!removed) {
+        const key = "market:post:" + id;
+        const raw = await marketKv(env).get(key);
+        if (raw) {
+          let rec = null;
+          try {
+            rec = JSON.parse(raw);
+          } catch (e) {
+          }
+          if (env.MEDIA || supabaseConf(env)) {
+            try {
+              await deleteMarketBlobs(env, rec && rec.item);
+            } catch (e) {
+            }
+          }
+          await marketKv(env).delete(key);
+          removed = true;
+        }
+      }
+      let items = [];
+      try {
+        const rawIdx = await marketKv(env).get("market:index");
+        items = rawIdx ? JSON.parse(rawIdx) : [];
+      } catch (e) {
+        items = [];
+      }
+      items = items.filter(function(x) {
+        return x && x.id !== id;
+      });
+      await marketKv(env).put("market:index", JSON.stringify(items));
+      await writeMarketPins((await readMarketPins()).filter(function(x) {
+        return x !== id;
+      }));
+      return removed ? json({ ok: true }) : json({ ok: false, error: "not found" }, 404);
+    }
     if (pathname === "/market/delete" && request.method === "POST") {
       let body = {};
       try {
@@ -4626,6 +5249,9 @@ var index_default = {
               }
             }
             await supabase(env, "/rest/v1/market_items?id=eq." + encodeURIComponent(id), { method: "DELETE" });
+            await writeMarketPins((await readMarketPins()).filter(function(x) {
+              return x !== id;
+            }));
             return json({ ok: true });
           }
         } catch (e) {
@@ -4658,6 +5284,9 @@ var index_default = {
       }
       items = items.filter((x) => x && x.id !== id);
       await marketKv(env).put("market:index", JSON.stringify(items));
+      await writeMarketPins((await readMarketPins()).filter(function(x) {
+        return x !== id;
+      }));
       return json({ ok: true });
     }
     if (pathname === "/mcp/proxy" && request.method === "POST") {
@@ -4701,6 +5330,10 @@ var index_default = {
   },
   // 每 5 分钟触发：处理 KV 里的预约任务 + 无后台主动消息 / 朋友圈
   async scheduled(event, env, ctx) {
+    try {
+      await kv(env).put("auto2:cron:last", String(Date.now()));
+    } catch (e) {
+    }
     try {
       await cleanupExpiredD1(env);
     } catch (e) {
@@ -4750,6 +5383,7 @@ var index_default = {
       if (!subsCache[k]) subsCache[k] = await getSubs(env, job.userId || null, job.deviceId || null, jobApp);
       return subsCache[k];
     }
+    __name(jobSubs, "jobSubs");
     for (const id of dueIds) {
       let raw = "";
       try {
@@ -4819,6 +5453,7 @@ async function getSubs(env, userId2, deviceId2, appId) {
   }
   return out;
 }
+__name(getSubs, "getSubs");
 async function pushAll(subs, payload, env) {
   const vapid = await ensureVapid(env);
   if (!vapid) return 0;
@@ -4848,11 +5483,13 @@ async function pushAll(subs, payload, env) {
   }
   return sent;
 }
+__name(pushAll, "pushAll");
 async function sendAll(env, payload) {
   const subs = await getSubs(env);
   await pushAll(subs, payload, env);
   return subs.length;
 }
+__name(sendAll, "sendAll");
 export {
   index_default as default
 };

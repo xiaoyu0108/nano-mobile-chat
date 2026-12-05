@@ -17,6 +17,7 @@
     var CONFIG_KEY = 'nano_api_config';
     var PRESET_DATA_KEY = 'nano_api_presets_data';
     var PRESET_LIST_KEY = 'nano_api_preset_list';
+    var PROMPTS_KEY = 'nano_api_prompts';
     var MODEL_LIST_KEY = 'nano_api_model_lists';
     var ASSIGN_KEY = 'nano_api_assign';
 
@@ -220,6 +221,8 @@
         + '.ab-tab.ab-active{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.14);font-weight:600;}'
         + '.ab-select{width:100%;font-size:13px;padding:10px 11px;border-radius:11px;border:0.5px solid rgba(60,60,67,.2);background:#fff;color:#000;margin-bottom:12px;box-sizing:border-box;font-family:inherit;-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\' viewBox=\'0 0 10 6\'><path d=\'M1 1l4 4 4-4\' fill=\'none\' stroke=\'%238e8e93\' stroke-width=\'1.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/></svg>");background-repeat:no-repeat;background-position:right 11px center;padding-right:28px;}'
         + '.ab-select:disabled{opacity:.5;}'
+        + '.ab-prompt-wrap{margin-top:2px;}'
+        + '.ab-prompt-label{font-size:11px;font-weight:600;color:#8e8e93;letter-spacing:.2px;margin:0 2px 6px;}'
         + '.ab-model-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 8px;}'
         + '.ab-model-label{font-size:11px;font-weight:600;color:#8e8e93;letter-spacing:.2px;}'
         + '.ab-pull{width:28px;height:28px;border:none;border-radius:50%;background:rgba(0,122,255,.12);color:#007aff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}'
@@ -290,6 +293,10 @@
         + '<div class="ab-model-head"><span class="ab-model-label">模型</span>'
         + '<button class="ab-pull" title="拉取模型"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><polyline points="20 4 20 11 13 11"/></svg></button></div>'
         + '<select class="ab-select ab-model"></select>'
+        + '<div class="ab-prompt-wrap" style="display:none">'
+        + '<div class="ab-prompt-label">生图提示词</div>'
+        + '<select class="ab-select ab-prompt"></select>'
+        + '</div>'
         + '<button class="ab-save">保存配置</button>'
         + '</div>'
         + '<div class="ab-status"></div>';
@@ -350,6 +357,7 @@
     }
 
     var coreEl, photoEl, presetEl, modelEl, statusEl, pullBtn;
+    var promptEl, promptWrapEl;
     var beautyStatusEl, beautyPresetEl, beautyFontEl;
     function readBeautyCat() {
         try {
@@ -474,6 +482,8 @@
         coreEl = ball.querySelector('.ab-core');
         presetEl = $('.ab-preset');
         modelEl = $('.ab-model');
+        promptEl = $('.ab-prompt');
+        promptWrapEl = $('.ab-prompt-wrap');
         statusEl = $('.ab-status');
         pullBtn = $('.ab-pull');
         beautyStatusEl = beautyPanel.querySelector('.ab-status');
@@ -501,6 +511,7 @@
             b.classList.toggle('ab-active', b.dataset.cat === activeCat);
         });
         presetEl.addEventListener('change', function () { onPresetChange(this.value); });
+        if (promptEl) promptEl.addEventListener('change', function () { onPromptPresetChange(this.value); });
         modelEl.addEventListener('change', function () { working.model = this.value; syncModelText(); });
         pullBtn.addEventListener('click', doPull);
         $('.ab-save').addEventListener('click', doSave);
@@ -753,6 +764,15 @@
         working.model = cfg[c.fields.model] || '';
         working.preset = presetEl.value;
 
+        // Image 分类额外提供「生图提示词」下拉：直接切换 API 页里保存的提示词预设，
+        // 不用再进 API 页面手动改正面 / 反面词。
+        var isImage = (cat === 'image');
+        if (promptWrapEl) promptWrapEl.style.display = isImage ? '' : 'none';
+        if (isImage) {
+            renderPromptPreset(lists);
+            idbGet(PRESET_DATA_KEY).then(function (all) { renderPromptPreset(lists, all); }).catch(function () {});
+        }
+
         return idbGet(MODEL_LIST_KEY).then(function (all) {
             var models = (all && all[c.selectId]) || [];
             modelCache = models.slice();
@@ -791,6 +811,75 @@
                 try { frames[i].contentWindow.postMessage({ type: 'nanoTtsPresetApply', preset: name }, '*'); } catch (e) {}
             }
         } catch (e) {}
+    }
+
+    // 生图提示词预设名：优先用 API 页保存的列表，再从预设数据里补全（兼容列表缺失）。
+    function promptPresetNames(lists, all) {
+        var names = [];
+        function add(n) {
+            n = String(n == null ? '' : n);
+            if (!n || names.indexOf(n) !== -1) return;
+            names.push(n);
+        }
+        if (lists && Array.isArray(lists.prompt)) lists.prompt.forEach(add);
+        if (all && typeof all === 'object') {
+            Object.keys(all).forEach(function (k) {
+                if (k.indexOf('prompt_') === 0) add(k.slice(7));
+            });
+        }
+        return names;
+    }
+
+    function renderPromptPreset(lists, all) {
+        if (!promptEl) return;
+        var names = promptPresetNames(lists, all);
+        var prev = promptEl.value;
+        var active = prev;
+        if (!active) {
+            try { active = localStorage.getItem('nano_api_prompt_active') || ''; } catch (e) { active = ''; }
+        }
+        promptEl.innerHTML = '<option value="">当前提示词（不切换）</option>';
+        names.forEach(function (n) {
+            var o = document.createElement('option');
+            o.value = n;
+            o.textContent = n;
+            promptEl.appendChild(o);
+        });
+        if (!names.length) {
+            var empty = document.createElement('option');
+            empty.value = '';
+            empty.textContent = '暂无提示词预设（去 API 页保存）';
+            empty.disabled = true;
+            promptEl.appendChild(empty);
+        }
+        promptEl.value = names.indexOf(active) !== -1 ? active : '';
+    }
+
+    // 切换提示词预设 = 把该预设的正面 / 反面词写入当前 API 提示词（nano_api_prompts），
+    // 所有生图入口（私聊 / 群聊 / 朋友圈 / INS / 生图室）随后都会立即使用。
+    function onPromptPresetChange(name) {
+        name = String(name || '').trim();
+        if (!name) {
+            try { localStorage.removeItem('nano_api_prompt_active'); } catch (e) {}
+            flash('已停止切换：继续使用当前提示词');
+            return;
+        }
+        return idbGet(PRESET_DATA_KEY).then(function (all) {
+            var preset = all && all['prompt_' + name];
+            if (!preset) { flash('提示词预设不存在，请重新选择'); return; }
+            var data = {
+                positive: Array.isArray(preset.positive) ? preset.positive.slice() : [],
+                negative: Array.isArray(preset.negative) ? preset.negative.slice() : []
+            };
+            return idbSet(PROMPTS_KEY, data).then(function () {
+                // 同步 localStorage 镜像：部分页面（生图 / 生图室）会先读本地镜像。
+                try { localStorage.setItem('nano_api_prompts', JSON.stringify(data)); } catch (e) {}
+                try { localStorage.setItem('nano_api_prompt_active', name); } catch (e) {}
+                flash('已切换提示词：' + name);
+                broadcastReload();
+                try { window.dispatchEvent(new CustomEvent('nanoImagePromptsChanged')); } catch (e) {}
+            });
+        });
     }
 
     function onPresetChange(name) {
