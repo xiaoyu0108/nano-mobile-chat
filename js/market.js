@@ -153,6 +153,22 @@
     if (!b) return Promise.resolve('');
     return new Promise(function (res) { var r = new FileReader(); r.onload = function () { res(String(r.result || '')); }; r.onerror = function () { res(''); }; r.readAsText(b); });
   }
+  // 大角色卡不要手工 atob + new Uint8Array（会同时留 3 份大对象）。
+  // 现代浏览器直接 fetch(dataURL) 由浏览器解码，内存峰值更低。
+  async function dataURLToArrayBufferFast(dataURL) {
+    try {
+      var r = await fetch(dataURL);
+      if (r.ok) return await r.arrayBuffer();
+    } catch (e) {}
+    return await dataURLToArrayBuffer(dataURL);
+  }
+  async function dataURLToTextFast(dataURL) {
+    try {
+      var r = await fetch(dataURL);
+      if (r.ok) return await r.text();
+    } catch (e) {}
+    return await dataURLToText(dataURL);
+  }
   // 压缩图片为 JPEG dataURL（尽量保留画质：max 2048，q0.9）
   function compressImage(file, max, quality) {
     max = max || 2048; quality = quality || 0.9;
@@ -177,6 +193,45 @@
         img.src = url;
       } catch (e) { blobToDataURL(file).then(resolve); }
     });
+  }
+
+  // 大角色卡 PNG 直接整张塞进角色头像会占很多内存 / IndexedDB 空间：
+  // 小图原样保留；超过 1.2MB 时按最长边 1024 缩成 WebP（保留透明），
+  // 既保住能看清的头像，又避免大卡片在手机上导入时爆内存。
+  function resizeImageToDataURL(blob, max) {
+    return new Promise(function (resolve) {
+      var url = '';
+      try { url = URL.createObjectURL(blob); } catch (e) { resolve(blobToDataURL(blob)); return; }
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          if (w > max || h > max) {
+            if (w >= h) { h = Math.max(1, Math.round(h * max / w)); w = max; }
+            else { w = Math.max(1, Math.round(w * max / h)); h = max; }
+          }
+          var cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          var out = '';
+          try { out = cv.toDataURL('image/webp', 0.9); } catch (e) {}
+          if (!/^data:image\/webp/i.test(out)) out = cv.toDataURL('image/png');
+          try { URL.revokeObjectURL(url); } catch (e) {}
+          resolve(out || '');
+        } catch (e) { try { URL.revokeObjectURL(url); } catch (e2) {} resolve(blobToDataURL(blob)); }
+      };
+      img.onerror = function () { try { URL.revokeObjectURL(url); } catch (e) {} resolve(blobToDataURL(blob)); };
+      img.src = url;
+    });
+  }
+  async function cardAvatarDataURL(blob) {
+    try {
+      if (!blob) return '';
+      if (blob.size <= 1.2 * 1024 * 1024) return await blobToDataURL(blob);
+      return await resizeImageToDataURL(blob, 1024);
+    } catch (e) {
+      try { return await blobToDataURL(blob); } catch (e2) { return ''; }
+    }
   }
 
   /* ============================================================
@@ -595,16 +650,19 @@
      下载 / 导入
      ============================================================ */
   function urlToDataURL(url) {
-    return fetch(url).then(function (r) {
-      if (!r.ok) throw new Error('http ' + r.status);
-      return r.blob();
-    }).then(function (blob) {
+    return urlToBlob(url).then(function (blob) {
       return new Promise(function (resolve, reject) {
         var fr = new FileReader();
         fr.onload = function () { resolve(String(fr.result || '')); };
         fr.onerror = function () { reject(fr.error || new Error('read failed')); };
         fr.readAsDataURL(blob);
       });
+    });
+  }
+  function urlToBlob(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.blob();
     });
   }
 
@@ -933,6 +991,19 @@
       return new Response(stream).arrayBuffer();
     } catch (e) { return Promise.resolve(null); }
   }
+  // 大 chunk 不能用 String.fromCharCode.apply 一次性展开：tEXt/zTXt/iTXt 里经常塞
+  // 整张角色卡 JSON（几十~几百 KB），参数太多会抛
+  // RangeError: Maximum call stack size exceeded。这里按 32KB 分块拼接，
+  // 并优先按 UTF-8 解码（Nano 票根 / 现代角色卡）；不是合法 UTF-8 时再用 Latin-1 兜底。
+  function readPNGBytesAsText(bytes) {
+    if (!bytes || !bytes.length) return '';
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) {}
+    var s = '', step = 0x8000;
+    for (var i = 0; i < bytes.length; i += step) {
+      s += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+    }
+    return s;
+  }
   async function readPNGChunks(buf) {
     var u8 = new Uint8Array(buf);
     if (u8.length < 8 || u8[0] !== 137 || u8[1] !== 80 || u8[2] !== 78 || u8[3] !== 71) return {};
@@ -944,22 +1015,23 @@
       var dataStart = off + 8;
       if (type === 'tEXt') {
         var nul = dataStart; while (nul < dataStart + len && u8[nul] !== 0) nul++;
-        var kw = String.fromCharCode.apply(null, u8.slice(dataStart, nul));
-        var val = String.fromCharCode.apply(null, u8.slice(nul + 1, dataStart + len));
+        // 用 subarray（视图）而不是 slice（复制），大卡片导入时少一份整块内存。
+        var kw = readPNGBytesAsText(u8.subarray(dataStart, nul));
+        var val = readPNGBytesAsText(u8.subarray(nul + 1, dataStart + len));
         out[kw] = (out[kw] || '') + val;
       } else if (type === 'zTXt') {
         var z = dataStart; while (z < dataStart + len && u8[z] !== 0) z++;
-        var kw2 = String.fromCharCode.apply(null, u8.slice(dataStart, z));
-        var inf = await inflate(u8.slice(z + 2, dataStart + len));
+        var kw2 = readPNGBytesAsText(u8.subarray(dataStart, z));
+        var inf = await inflate(u8.subarray(z + 2, dataStart + len));
         if (inf) out[kw2] = (out[kw2] || '') + new TextDecoder('utf-8').decode(inf);
       } else if (type === 'iTXt') {
         var k = dataStart; while (k < dataStart + len && u8[k] !== 0) k++;
-        var kw3 = String.fromCharCode.apply(null, u8.slice(dataStart, k));
+        var kw3 = readPNGBytesAsText(u8.subarray(dataStart, k));
         var compFlag = u8[k + 1];
         var rest = k + 3; // keyword\0 compFlag compMethod \0 lang \0 translated \0 text
         var nul2 = rest; while (nul2 < dataStart + len && u8[nul2] !== 0) nul2++;
         var nul3 = nul2 + 1; while (nul3 < dataStart + len && u8[nul3] !== 0) nul3++;
-        var txtBytes = u8.slice(nul3 + 1, dataStart + len);
+        var txtBytes = u8.subarray(nul3 + 1, dataStart + len);
         var dec;
         if (compFlag === 1) { var inf2 = await inflate(txtBytes); dec = inf2 ? new TextDecoder('utf-8').decode(inf2) : ''; }
         else dec = new TextDecoder('utf-8').decode(txtBytes);
@@ -1103,7 +1175,12 @@
     var cardObj = null;
     var isPngCard = /^image\/png/i.test(file.mime || '') || /\.png$/i.test(file.name || '');
     if (isPngCard) {
-      var buf = await dataURLToArrayBuffer(file.data);
+      // 优先直接用 R2 取回的 Blob / ArrayBuffer，避免再转一层 dataURL。
+      var buf;
+      if (file.arrayBuffer) buf = file.arrayBuffer;
+      else if (file.blob && file.blob.arrayBuffer) buf = await file.blob.arrayBuffer();
+      else if (file.data) buf = await dataURLToArrayBufferFast(file.data);
+      else throw new Error('这份资源没有可读取的文件');
       var chunks = await readPNGChunks(buf);
       var hasCharChunk = !!(chunks.nano_card || chunks.nano_character || chunks.ccv3 ||
         chunks.character_card_v3 || chunks.chara || chunks.character || chunks.card ||
@@ -1124,7 +1201,7 @@
       }
       if (!cardObj) throw new Error('无法解析 PNG 角色卡数据');
     } else {
-      var text = await dataURLToText(file.data);
+      var text = file.blob ? await file.blob.text() : await dataURLToTextFast(file.data);
       cardObj = parseLooseJson(text);
       if (!cardObj) throw new Error('无法解析角色卡 JSON');
     }
@@ -1134,9 +1211,15 @@
     if (card.kind === 'user') throw new Error('这是用户人设卡，集市只导入角色卡，不会导入 user');
     var bindUser = await currentMaskId();
     if (!bindUser) throw new Error('请先在角色库选择一个 user 面具，再导入角色卡');
+    // 普通 PNG 角色卡用文件本体当头像；大卡片自动缩到 1024 并转 WebP，
+    // 避免几十 MB 的卡面原图占满内存 / IndexedDB 配额。
+    var avatarData = '';
+    if (isPngCard && !card.isNanoTicket) {
+      avatarData = file.blob ? await cardAvatarDataURL(file.blob) : (file.data || '');
+    }
     var rec = {
       // Nano 票根用票根里记录的 avatar；普通 PNG 角色卡才用文件本体当头像。
-      id: 'c' + Date.now(), name: card.name, avatar: card.isNanoTicket ? (card.nano.avatar || '') : (isPngCard ? file.data : ''), gender: card.gender,
+      id: 'c' + Date.now(), name: card.name, avatar: card.isNanoTicket ? (card.nano.avatar || '') : avatarData, gender: card.gender,
       nationality: card.nationality, setting: card.setting, bindUser: bindUser,
       isNpc: false, nanoAssistant: false, greetings: card.greetings, worldbookBindings: [],
       regexScripts: Array.isArray(card.regexScripts) ? card.regexScripts : [],
@@ -1489,9 +1572,14 @@
       else if (p.otherType === 'app-html') handler = importAppHtml;
     }
     if (!handler) { downloadFile(p, index); toast('「' + catName(p.category) + '」请下载后自行使用'); return; }
+    var remoteFetched = false;
     try {
-      // 新市场把文件放 R2，item 里只有 URL；导入前按需取回 dataURL，旧数据仍然直接用 f.data。
-      if (!f.data && f.url) f.data = await urlToDataURL(f.url);
+      // 新市场把文件放 R2，item 里只有 URL；先取 Blob。
+      // 角色卡直接用 Blob / ArrayBuffer 解析，不再把几十 MB 的 PNG 转成 dataURL；
+      // 其它资源仍然需要 dataURL，才在这里转。
+      if (!f.data && !f.blob && f.url) { f.blob = await urlToBlob(f.url); remoteFetched = true; }
+      if (!f.data && f.blob && p.category !== 'character') f.data = await blobToDataURL(f.blob);
+      if (!f.data && !f.blob) f.data = await urlToDataURL(f.url);
     } catch (e) {
       toast('文件读取失败，请检查 R2 跨域设置');
       return;
@@ -1511,7 +1599,18 @@
     } catch (e) {
       if (e && e.silent) return;
       console.warn('[market] import failed', e);
-      toast('导入失败：' + (e && e.message ? e.message : '文件格式不支持'));
+      var msg = (e && e.message) ? e.message : '文件格式不支持';
+      // 内存 / 配额类错误给更明确的方向，避免只看到一句「导入失败」。
+      if (e && (e.name === 'QuotaExceededError' || /quota|out of memory|allocation/i.test(String(msg)))) {
+        msg = '文件太大，设备内存或存储配额不足；请换一张更小的 PNG 卡片重试';
+      }
+      toast('导入失败：' + msg);
+    } finally {
+      // 远程取回的大 Blob / dataURL 不要一直挂在市场缓存对象上，导入结束就释放。
+      if (remoteFetched) {
+        try { f.blob = null; } catch (e) {}
+        try { if (f.data) delete f.data; } catch (e) {}
+      }
     }
   }
 
