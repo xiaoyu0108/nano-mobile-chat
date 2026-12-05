@@ -4474,7 +4474,8 @@ async function requestReply(opts) {
       // 已停止生成：静默收尾，不弹错误框
     } else {
       let errorMsg = err.message || String(err);
-      if (err.status) errorMsg = `状态码: ${err.status}\n${errorMsg}`;
+      if (err.network) errorMsg = '网络错误\n' + errorMsg;
+      else if (err.status) errorMsg = `状态码: ${err.status}\n${errorMsg}`;
       if (err.responseText) errorMsg += `\n\n响应: ${err.responseText}`;
       if (err.stack) errorMsg += `\n\n堆栈: ${err.stack}`;
       showErrorModal(errorMsg);
@@ -4599,6 +4600,105 @@ function buildTavernSystemPrompt(wb, charSetting) {
     const key = String(k || '').toLowerCase();
     return macros[key] != null ? macros[key] : m;
   });
+}
+
+// 读取主 API 的流式响应。非流式（中转忽略 stream）时也能把整段 JSON 解析出来。
+// 以前 stream:false 要等模型全部写完才返回，经过中转/网关时第一次长请求很容易
+// 被网关超时断开（Safari 表现为 TypeError: Load failed），重试又能成功且第一次已扣费。
+// 改成流式后一有数据就往下读，连接不会长时间空闲，明显减少这种“失败一次再成功”。
+async function readOfflineApiStream(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buf = '', raw = '', content = '', reasoning = '', finish = '', sawSSE = false, errMsg = '';
+  function takeLine(line) {
+    const m = /^\s*data:\s?(.*)$/.exec(line);
+    if (!m) return;
+    sawSSE = true;
+    const p = String(m[1] || '').trim();
+    if (!p || p === '[DONE]') return;
+    let o = null;
+    try { o = JSON.parse(p); } catch (e) { return; }
+    if (!o || typeof o !== 'object') return;
+    // 有些中转把错误也塞进 SSE：{"error":{...}}，没有 type 字段。
+    if (o.error) {
+      const em = (o.error && (o.error.message || o.error)) || o.message || 'stream error';
+      errMsg = String(typeof em === 'string' ? em : JSON.stringify(em));
+      return;
+    }
+    // Anthropic 原生流
+    if (/^content_block_delta$/i.test(String(o.type || ''))) {
+      if (o.delta && typeof o.delta.text === 'string') content += o.delta.text;
+      return;
+    }
+    if (/^content_block_start$/i.test(String(o.type || ''))) {
+      if (o.content_block && typeof o.content_block.text === 'string') content += o.content_block.text;
+      return;
+    }
+    if (/^message_delta$/i.test(String(o.type || ''))) {
+      if (o.delta && o.delta.stop_reason) finish = o.delta.stop_reason === 'max_tokens' ? 'length' : o.delta.stop_reason;
+      return;
+    }
+    if (/^error$/i.test(String(o.type || ''))) {
+      const em = (o.error && (o.error.message || o.error)) || 'stream error';
+      errMsg = String(typeof em === 'string' ? em : JSON.stringify(em));
+      return;
+    }
+    // OpenAI 兼容流
+    const ch = (o.choices && o.choices[0]) || {};
+    const d = ch.delta || ch.message || {};
+    if (typeof d.content === 'string') content += d.content;
+    else if (Array.isArray(d.content)) content += d.content.map(function (x) { return (x && (x.text || x.content)) || (typeof x === 'string' ? x : ''); }).join('');
+    if (typeof d.reasoning_content === 'string') reasoning += d.reasoning_content;
+    else if (typeof d.reasoning === 'string') reasoning += d.reasoning;
+    if (ch.finish_reason) finish = ch.finish_reason;
+  }
+  while (true) {
+    const r = await reader.read();
+    if (r.done) break;
+    const text = decoder.decode(r.value, { stream: true });
+    raw += text;
+    buf += text;
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      let line = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      if (line.endsWith('\r')) line = line.slice(0, -1);
+      takeLine(line);
+    }
+  }
+  const tail = decoder.decode();
+  if (tail) { raw += tail; buf += tail; }
+  if (buf) takeLine(buf);
+  if (errMsg) throw new Error('API 流错误：' + errMsg);
+  if (sawSSE) return { content: content, reasoning: reasoning, finish: finish };
+  // 不是 SSE：中转忽略了 stream，直接返回整段 JSON / 纯文本
+  const rawText = String(raw || '').trim();
+  if (!rawText) return { content: '', reasoning: '', finish: '' };
+  let j = null;
+  try { j = JSON.parse(rawText.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')); } catch (e) {}
+  if (j && typeof j === 'object') {
+    if (j.error) {
+      const em = (j.error && (j.error.message || j.error)) || j.message || j.error;
+      throw new Error('API 错误：' + String(typeof em === 'string' ? em : JSON.stringify(em)));
+    }
+    if (!j.choices && Array.isArray(j.content)) {
+      const t = j.content.map(function (x) { return (x && (x.text || x.content)) || (typeof x === 'string' ? x : ''); }).join('');
+      const f = j.stop_reason === 'max_tokens' ? 'length' : (j.stop_reason || 'stop');
+      return { content: t, reasoning: '', finish: f };
+    }
+    const ch = (j.choices && j.choices[0]) || {};
+    const msg = ch.message || {};
+    let t = msg.content;
+    if (t == null && ch.text != null) t = ch.text;
+    if (Array.isArray(t)) t = t.map(function (x) { return (x && (x.text || x.content)) || (typeof x === 'string' ? x : ''); }).join('');
+    if (t && typeof t === 'object') t = t.text || t.content || '';
+    if (typeof t !== 'string') t = '';
+    let rs = msg.reasoning_content || msg.reasoning || msg.thinking || ch.reasoning_content || ch.reasoning || '';
+    if (typeof rs !== 'string') rs = '';
+    return { content: t, reasoning: rs, finish: ch.finish_reason || '' };
+  }
+  if (/^\s*<(?:!doctype\s+html|html[\s>])/i.test(rawText)) throw new Error('服务器返回了 HTML 错误页（可能是中转/网关错误）');
+  return { content: rawText, reasoning: '', finish: '' };
 }
 
 async function callMainAPI(history, opts) {
@@ -5070,7 +5170,7 @@ ${offlineStyleLibrary()}
       messages: history.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
       max_tokens: offlineMaxTokens,
       temperature: 0.8,
-      stream: false
+      stream: true
     } : {
       model: mainModel,
       messages: [
@@ -5078,7 +5178,7 @@ ${offlineStyleLibrary()}
       ...history.map(m => ({ role: m.role, content: m.content }))
       ],
       temperature: 0.8,
-      stream: false
+      stream: true
     };
 
     try { if (offAbortTimer) clearTimeout(offAbortTimer); } catch (e) {}
@@ -5090,6 +5190,7 @@ ${offlineStyleLibrary()}
     }
     let response;
     let preReadRaw = '';
+    let streamedReply = null;
     try {
       // 只发一次：即使中转返回 token 上限错误，也不自动降档重发（避免重复扣费）。
       response = await fetch(mainEndpoint, {
@@ -5109,12 +5210,21 @@ ${offlineStyleLibrary()}
       if (!response.ok) {
         preReadRaw = '';
         try { preReadRaw = await response.text(); } catch (e) {}
+      } else if (response.body && typeof response.body.getReader === 'function') {
+        // 一边生成一边读，避免网关等到超时把连接掐断（Load failed）。
+        streamedReply = await readOfflineApiStream(response);
       }
     } catch (netErr) {
       const aborted = !!(__ctrl && __ctrl.signal && __ctrl.signal.aborted) || !!(netErr && (netErr.name === 'AbortError' || /abort/i.test(String(netErr.message || ''))));
-      const ee = new Error(aborted ? '已停止生成' : ((netErr && netErr.message) || 'API 请求失败'));
+      const rawMsg = (netErr && netErr.message) || 'API 请求失败';
+      const recognized = /^API 流错误|^API 错误|^服务器返回|^API 返回/.test(rawMsg);
+      const friendly = recognized
+        ? rawMsg
+        : ('网络连接中断：' + rawMsg + '\n\n如果是长回复，通常是中转/网关在生成完成前把连接断开了（第一次已扣费、重试成功就是这个原因）。现在已经改成流式请求，若仍出现请换一个中转或缩短上下文。');
+      const ee = new Error(aborted ? '已停止生成' : friendly);
       ee.status = aborted ? 0 : 500;
       ee.aborted = aborted;
+      ee.network = !aborted && !recognized;
       throw ee;
     } finally {
       if (offAbort === __ctrl) offAbort = null;
@@ -5160,6 +5270,15 @@ ${offlineStyleLibrary()}
       throw e2;
     }
 
+    if (streamedReply) {
+      lastOfflineFinishReason = String(streamedReply.finish || '');
+      const streamText = String(streamedReply.content || '').trim();
+      const streamReasoning = String(streamedReply.reasoning || '').trim();
+      // 推理模型可能把内容放在 reasoning_content；正文为空时至少别显示空回复。
+      const streamOut = streamText || streamReasoning;
+      if (!streamOut) throw new Error('API 返回内容为空');
+      return streamOut;
+    }
     const data = await response.json();
     try {
       lastOfflineFinishReason = isAnthropic
@@ -5180,6 +5299,7 @@ ${offlineStyleLibrary()}
     error.status = err.status || 500;
     error.responseText = err.responseText || '';
     error.aborted = !!err.aborted;
+    error.network = !!err.network;
     throw error;
   } finally {
     setOfflineBusy(false, 'gen');

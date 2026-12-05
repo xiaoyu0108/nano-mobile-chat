@@ -167,7 +167,13 @@
                 try {
                     var tx = db.transaction(API_STORE, 'readwrite');
                     tx.objectStore(API_STORE).put({ key: key, value: value });
-                    tx.oncomplete = function () { resolve(); try { db.close(); } catch (e) {} };
+                    tx.oncomplete = function () {
+                        // 同步 localStorage 镜像，避免只读 localStorage 的老模块继续用旧配置。
+                        if (key === CONFIG_KEY || key === PROMPTS_KEY || key === ASSIGN_KEY) {
+                            try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+                        }
+                        resolve(); try { db.close(); } catch (e) {}
+                    };
                     tx.onerror = function () { resolve(); try { db.close(); } catch (e) {} };
                 } catch (e) { resolve(); try { db.close(); } catch (e2) {} }
             });
@@ -512,7 +518,13 @@
         });
         presetEl.addEventListener('change', function () { onPresetChange(this.value); });
         if (promptEl) promptEl.addEventListener('change', function () { onPromptPresetChange(this.value); });
-        modelEl.addEventListener('change', function () { working.model = this.value; syncModelText(); });
+        modelEl.addEventListener('change', function () {
+            working.model = this.value;
+            syncModelText();
+            // 选完模型立即落库：否则只改下拉不点「保存配置」时，
+            // 生图/聊天仍然读到上一次的模型。
+            doSave();
+        });
         pullBtn.addEventListener('click', doPull);
         $('.ab-save').addEventListener('click', doSave);
 
@@ -1249,7 +1261,12 @@
                     for (var i = 0; i < frames.length; i++) {
                         try { frames[i].contentWindow.postMessage({ type: 'beautify:refresh' }, '*'); } catch (e) {}
                     }
-                    try { if (window.__nanoAppearance) window.__nanoAppearance.applySaved(); } catch (e) {}
+                    // 强制重读字体：applySaved 在「已有字体」时会跳过 IDB，
+                    // 切到文件字体后可能不生效，看起来又回到没字体。
+                    try {
+                        if (window.__nanoAppearance && window.__nanoAppearance.reloadFont) window.__nanoAppearance.reloadFont();
+                        else if (window.__nanoAppearance) window.__nanoAppearance.applySaved();
+                    } catch (e) {}
                 });
             }
             p.then(function () {
@@ -1263,10 +1280,13 @@
             localStorage.removeItem('beautify_font_pending');
             localStorage.removeItem('nano_beautify_font');
         } catch (e) {}
-        bdbSet('settings', { key: 'appliedFont', value: null });
         if (beautyFontEl) beautyFontEl.value = '';
-        broadcastFont(null);
-        flash('已还原系统字体', beautyStatusEl);
+        // 先等 IDB 里的 appliedFont 真正清掉，再广播 null；
+        // 否则 storage 事件延迟读到的还是旧字体，会把还原后的页面又换回去。
+        return bdbSet('settings', { key: 'appliedFont', value: null }).then(function () {
+            broadcastFont(null);
+            flash('已还原系统字体', beautyStatusEl);
+        });
     }
 
     function doBeautyClear() {

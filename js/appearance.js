@@ -982,7 +982,9 @@ function applyChatCss(css) {
         } catch (e) { return Promise.resolve(''); }
     }
 
+    var _fontApplied = false;
     function applyFontCfg(cfg) {
+        _fontApplied = !!cfg;
         if (!cfg) {
             applyStyle('nano-beautify-font', '');
             ensureFontLink('');
@@ -1123,7 +1125,7 @@ function applyChatCss(css) {
             var _fOnly = readFontCfgSync();
             if (_fOnly) {
                 applyFontCfg(_fOnly);
-            } else {
+            } else if (!_fontApplied) {
                 loadFontCfgFromIDB().then(function (c) { if (c) applyFontCfg(c); });
             }
             return;
@@ -1142,7 +1144,7 @@ function applyChatCss(css) {
             var _nanoFont = readFontCfgSync();
             if (_nanoFont) {
                 applyFontCfg(_nanoFont);
-            } else {
+            } else if (!_fontApplied) {
                 loadFontCfgFromIDB().then(function (c) { if (c) applyFontCfg(c); });
             }
             return;
@@ -1183,7 +1185,9 @@ function applyChatCss(css) {
         var cfg = readFontCfgSync();
         if (cfg) {
             applyFontCfg(cfg);
-        } else {
+        } else if (!_fontApplied) {
+            // 已经有字体时不要再用 IDB 里的旧值覆盖：切换文件字体/URL 字体时会
+            // 出现「刚换好一会儿又变回没字体」，就是这里的旧读取晚到导致的。
             loadFontCfgFromIDB().then(function(c) { if (c) applyFontCfg(c); });
         }
         // localStorage 缺失时，从美化 App 的 IndexedDB 兜底恢复「已应用」的美化
@@ -1325,11 +1329,13 @@ function applyChatCss(css) {
                 applyBottomShift(data.value);
             } else if (data.type === 'beautify:refresh') {
                 applySaved();
+                reloadFontFromSaved();
             }
         },
         applyTopShift: applyTopShift,
         applyBottomShift: applyBottomShift,
-        applySaved: applySaved
+        applySaved: applySaved,
+        reloadFont: reloadFontFromSaved
     };
 
     window.addEventListener('message', function(e) {
@@ -1339,13 +1345,39 @@ function applyChatCss(css) {
         if (window.__nanoAppearance) {
             window.__nanoAppearance.applyMessage(d);
         }
+        // 顶层页面把字体消息转发给所有 iframe：美化页只 postMessage 给父级，
+        // 不转发的话其它 iframe 要等重新可见才会换字体。
+        if (d.type === 'beautify:font' && window.top === window.self) {
+            var frames = document.querySelectorAll('iframe');
+            for (var i = 0; i < frames.length; i++) {
+                try { frames[i].contentWindow.postMessage(d, '*'); } catch (err) {}
+            }
+        }
     });
 
     // 跨标签页/跨 iframe 字体同步：美化页写入 beautify_font 后，其他页面立即跟随
+    var _fontStorageTimer = null;
     window.addEventListener('storage', function(e) {
         if (!e || e.key !== 'beautify_font') return;
-        try { applyFontCfg(readFontCfgSync()); } catch (err) {}
+        var cfg = readFontCfgSync();
+        if (cfg) { try { applyFontCfg(cfg); } catch (err) {} return; }
+        // beautify_font 被移除通常是在切换「文件字体」或还原系统字体。
+        // 不要立刻 applyFontCfg(null)，否则会把刚应用的新字体清掉（看起来就是
+        // 换了一会儿又变回没字体）。延迟一点从 IDB 读最新值再决定。
+        clearTimeout(_fontStorageTimer);
+        _fontStorageTimer = setTimeout(function () {
+            try { reloadFontFromSaved(); } catch (err) {}
+        }, 180);
     });
+
+    // 强制按当前存储重新应用一次字体：优先 URL 字体配置，其次文件字体（IDB）。
+    // 用于悬浮球 / 美化页切换字体后的 refresh 消息，避免被 applySaved 的
+    // “已有字体就不再读 IDB” 逻辑挡住。
+    function reloadFontFromSaved() {
+        var cfg = readFontCfgSync();
+        if (cfg) { applyFontCfg(cfg); return; }
+        loadFontCfgFromIDB().then(function (c) { if (c) applyFontCfg(c); });
+    }
 
     // 页面重新可见 / 从后台恢复时，重读一次已保存美化，确保头像框等样式不丢
     window.addEventListener('pageshow', function() { try { applySaved(); } catch (e) {} });

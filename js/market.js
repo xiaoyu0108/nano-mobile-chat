@@ -817,14 +817,19 @@
   // ---- 世界书 ----
   function wbEntry(src) {
     var e = src || {};
+    // 同时兼容 SillyTavern（comment/key/order）和 Nano V5（title/keywords/priority）。
     var keys = e.key || e.keys || e.keywords || e.keyword || '';
     if (Array.isArray(keys)) keys = keys.join(',');
+    var pos = e.position;
+    if (pos !== 'before_char' && pos !== 'after_char' && pos !== 'after_chat') pos = 'before_char';
+    var permanent = e.constant === true || e.permanent === true;
     return {
       id: 'e_' + Date.now() + rand(4), enabled: e.disable !== true && e.enabled !== false,
-      title: e.comment || e.name || '', keywords: String(keys).replace(/,\s+/g, ','),
-      keywordEnabled: e.constant !== true, vectorEnabled: e.vectorized === true,
-      permanent: e.constant === true, position: 'before_char', scanDepth: 4,
-      priority: typeof e.order === 'number' ? e.order : 100,
+      title: e.comment || e.name || e.title || '', keywords: String(keys).replace(/,\s+/g, ','),
+      keywordEnabled: !permanent && e.keywordEnabled !== false, vectorEnabled: e.vectorized === true,
+      permanent: permanent, position: pos,
+      scanDepth: typeof e.scanDepth === 'number' ? e.scanDepth : (typeof e.depth === 'number' ? e.depth : 4),
+      priority: typeof e.order === 'number' ? e.order : (typeof e.priority === 'number' ? e.priority : 100),
       probability: typeof e.probability === 'number' ? e.probability : 100,
       content: String(e.content || ''), collapsed: true
     };
@@ -841,12 +846,20 @@
   function importWorldbook(file, bindCharId) {
     // 集市「世界书」入口第二个参数是帖子对象，不是角色 id；只有明确传字符串时才绑定角色。
     var bindId = (typeof bindCharId === 'string' || typeof bindCharId === 'number') ? String(bindCharId) : '';
-    return dataURLToText(file.data).then(function (text) {
+    // 角色卡自带的世界书默认是「单人」：只给这张角色用，不能做成全局书泄漏给所有角色。
+    var scope = file && file.scope;
+    if (scope !== 'local' && scope !== 'online' && scope !== 'global') scope = bindId ? 'local' : 'global';
+    var group = (file && file.group) || null;
+    var boundCharacters = Array.isArray(file && file.boundCharacters) ? file.boundCharacters.slice() : [];
+    if (bindId && boundCharacters.indexOf(bindId) === -1) boundCharacters.push(bindId);
+    // 角色卡内嵌世界书直接传 text，避免再走一遍 base64 dataURL。
+    var textPromise = (file && typeof file.text === 'string') ? Promise.resolve(file.text) : dataURLToText(file.data);
+    return textPromise.then(function (text) {
       var parsed = parseWbEntries(text);
       var name = (file.name || 'worldbook').replace(/\.[^.]+$/, '');
       var newFile = {
         id: 'f_' + Date.now(), name: parsed.name || name, entries: parsed.entries,
-        group: null, scope: 'global', boundCharacters: bindId ? [bindId] : [],
+        group: group, scope: scope, boundCharacters: boundCharacters,
         size: Math.ceil(text.length / 1024) + 'KB', ext: (fileExt(file.name) || 'txt').toLowerCase()
       };
       return new Promise(function (res, rej) {
@@ -863,7 +876,8 @@
             st.put({ key: 'data', value: val });
             try { localStorage.setItem('nano_worldbook_data_v5', JSON.stringify(val)); } catch (e) {}
           };
-          tx.oncomplete = function () { d.close(); postToShell({ type: 'nanoWorldbookUpdated' }); res(); };
+          // 返回新世界书，调用方（角色卡导入）据此写入角色的 worldbookBindings。
+          tx.oncomplete = function () { d.close(); postToShell({ type: 'nanoWorldbookUpdated' }); res(newFile); };
           tx.onerror = function () { d.close(); rej(tx.error); };
         };
         req.onerror = function () { rej(req.error); };
@@ -1079,8 +1093,13 @@
       if (Array.isArray(alt)) greetings = alt.slice();
       if (first) greetings.unshift(first);
     }
-    var embedded = d.character_book || (d.extensions && d.extensions.world) || null;
-    var embeddedWorldbooks = Array.isArray(nano.worldbooks) ? nano.worldbooks.filter(function (b) { return b && Array.isArray(b.entries) && b.entries.length; }) : [];
+    // 世界书位置兼容：V2/V3 在 data.character_book，有些卡在根节点 / extensions / nano 里。
+    var embedded = d.character_book || (d.extensions && d.extensions.world) ||
+      json.character_book || (json.extensions && json.extensions.world) ||
+      nano.character_book || (nano.extensions && nano.extensions.world) || nano.worldbook || null;
+    var nanoBooks = Array.isArray(nano.worldbooks) ? nano.worldbooks
+      : (Array.isArray(json.worldbooks) ? json.worldbooks : []);
+    var embeddedWorldbooks = nanoBooks.filter(function (b) { return b && Array.isArray(b.entries) && b.entries.length; });
     var regexScripts = [];
     try {
       if (window.NanoTavernRegex && NanoTavernRegex.extract) regexScripts = NanoTavernRegex.extract(json) || [];
@@ -1227,6 +1246,42 @@
       tavernCard: card.tavernCard || null,
       charMode: card.charMode === 'tavern' ? 'tavern' : 'nano'
     };
+    // 角色卡内嵌世界书：Nano 票根可能打包了多本，普通卡只有一本 character_book。
+    // 先导入世界书并收集绑定，再一次性写角色记录；否则世界书虽然进了世界书页，
+    // 角色的 worldbookBindings 还是空的，编辑页和聊天里都像是「没导入」。
+    var wbBindings = [];
+    function rememberWorldbook(wb) {
+      if (!wb || !wb.id) return;
+      if (!wbBindings.some(function (b) { return String(b.id) === String(wb.id); })) {
+        wbBindings.push({ id: wb.id, group: wb.group || '' });
+      }
+    }
+    if (Array.isArray(card.embeddedWorldbooks) && card.embeddedWorldbooks.length) {
+      for (var bi = 0; bi < card.embeddedWorldbooks.length; bi++) {
+        try {
+          var book = card.embeddedWorldbooks[bi];
+          if (!book || !Array.isArray(book.entries) || !book.entries.length) continue;
+          var wbBook = await importWorldbook({
+            name: (book.name || ((card.name || '角色') + ' 的世界书')) + '.json',
+            scope: book.scope || 'local',
+            group: book.group || null,
+            text: JSON.stringify(book)
+          }, rec.id);
+          rememberWorldbook(wbBook);
+        } catch (e) {}
+      }
+    } else if (card.embeddedWorldbook && card.embeddedWorldbook.entries && card.embeddedWorldbook.entries.length) {
+      try {
+        var wbBook2 = await importWorldbook({
+          name: (card.name || '角色') + '-世界书.json',
+          scope: card.embeddedWorldbook.scope || 'local',
+          group: card.embeddedWorldbook.group || null,
+          text: JSON.stringify(card.embeddedWorldbook)
+        }, rec.id);
+        rememberWorldbook(wbBook2);
+      } catch (e) {}
+    }
+    if (wbBindings.length) rec.worldbookBindings = wbBindings;
     await new Promise(function (res, rej) {
       var req = indexedDB.open('nano_characters_db');
       req.onupgradeneeded = function (e) { var d = e.target.result; if (!d.objectStoreNames.contains('characters')) d.createObjectStore('characters', { keyPath: 'id' }); };
@@ -1239,24 +1294,6 @@
       };
       req.onerror = function () { rej(req.error); };
     });
-    // 角色卡内嵌世界书：Nano 票根可能打包了多本，普通卡只有一本 character_book
-    if (Array.isArray(card.embeddedWorldbooks) && card.embeddedWorldbooks.length) {
-      for (var bi = 0; bi < card.embeddedWorldbooks.length; bi++) {
-        try {
-          var book = card.embeddedWorldbooks[bi];
-          var wbText = JSON.stringify(book);
-          await importWorldbook({
-            name: (book.name || ((card.name || '角色') + ' 的世界书')) + '.json',
-            data: 'data:application/json;base64,' + btoa(unescape(encodeURIComponent(wbText)))
-          }, rec.id);
-        } catch (e) {}
-      }
-    } else if (card.embeddedWorldbook) {
-      try {
-        var wbText2 = JSON.stringify(card.embeddedWorldbook);
-        await importWorldbook({ name: (card.name || '角色') + '-世界书.json', data: 'data:application/json;base64,' + btoa(unescape(encodeURIComponent(wbText2))) }, rec.id);
-      } catch (e) {}
-    }
     postToShell({ type: 'contactsDataUpdated' });
     postToShell({ type: 'nanoCharUpdated', chatId: rec.id, name: rec.name, avatar: rec.avatar });
   }

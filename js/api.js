@@ -73,6 +73,12 @@
         catch (e) {
             console.warn('IDB 保存失败，降级 localStorage:', e);
             try { localStorage.setItem(key, JSON.stringify(value)); } catch (e2) {}
+            return;
+        }
+        // 很多老模块（iMessage / schedule / halo / 生图等）会直接读 localStorage。
+        // 这些关键键在写入 IDB 后必须同步一份镜像，否则它们会一直用旧配置。
+        if (key === 'nano_api_config' || key === 'nano_api_prompts' || key === 'nano_api_assign') {
+            try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
         }
     }
 
@@ -1311,7 +1317,21 @@
             });
         }
         var imgModelSel = document.getElementById('imgModelSelect');
-        if (imgModelSel) imgModelSel.addEventListener('change', function () { updateNaiSummary(); });
+        if (imgModelSel) imgModelSel.addEventListener('change', function () {
+            updateNaiSummary();
+            // 选了预设后再改模型：把新模型同步进该预设，
+            // 否则下次再选这个预设又会回到旧模型。
+            var presetSel = document.getElementById('imgPreset');
+            if (presetSel && presetSel.value) {
+                var picked = getModelForConfig('imgModelSelect');
+                savePresetConfig('img_', presetSel.value, {
+                    url: (document.getElementById('imgUrl') || {}).value || '',
+                    key: (document.getElementById('imgKey') || {}).value || '',
+                    modelValue: picked.value || '',
+                    modelText: picked.text || ''
+                });
+            }
+        });
         var naiCustomModel = document.getElementById('imgNaiModelCustom');
         if (naiCustomModel) naiCustomModel.addEventListener('input', function () { updateNaiSummary(); });
 
@@ -1336,7 +1356,12 @@
             var urlId = p + 'Url', keyId = p + 'Key', modelId = p + 'ModelSelect', statusId = p + 'Status';
             [urlId, keyId, modelId].forEach(function (id) {
                 var el = document.getElementById(id);
-                if (el) el.addEventListener('change', function () { updateConnectionStatus(statusId, urlId, keyId, modelId); });
+                if (el) el.addEventListener('change', function () {
+                    updateConnectionStatus(statusId, urlId, keyId, modelId);
+                    // 地址 / Key / 模型改完立即保存，避免切了模型但没点保存就返回，
+                    // 生图或聊天还在用旧配置。
+                    saveAllToStorage();
+                });
             });
         });
 
