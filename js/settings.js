@@ -649,9 +649,10 @@ const APP_ICONS = {
               status.textContent = '已开启 · 服务端定时任务已停止运行（Cron 超过 15 分钟没触发）。请重新部署 push-worker，并到 Cloudflare → Worker → Triggers 确认 Cron 已保存';
               return;
             }
-            // 已经过了预定时间 10 分钟还没推进：Cron 没跑到 / 生成失败正在等补跑。
-            var overdue = !!(j.nextMsgAt && (serverNow - Number(j.nextMsgAt) > 10 * 60 * 1000));
-            if (overdue) hint = '（已过预定时间仍未推送：请打开一次私聊触发补跑，若持续请重新部署 Worker）';
+            // Worker 现在按作用域分片，每个用户约每 5.5 小时才检查一次；
+            // 计划时间过后最多可能延迟约 5.5 小时，不能用 10 分钟判断异常。
+            var overdue = !!(j.nextMsgAt && (serverNow - Number(j.nextMsgAt) > 6 * 60 * 60 * 1000));
+            if (overdue) hint = '（已超过计划时间 6 小时：请确认 Worker 已重新部署；后台主动消息约每 5.5 小时检查一次）';
             status.textContent = '已开启 · 后台运行中' + (when ? ('（下次 ' + when + '）') : '') + hint;
             // 服务端有订阅但最近一次推送失败：常见于 VAPID 换钥后旧订阅失效。
             // 自检时强制重订阅一次，避免「一直显示已开启、却永远收不到」。

@@ -1834,7 +1834,8 @@
         // 思维链（COT）：由「思维链」开关控制；开着才思考，思考必须在说话之前
         const cotPrompt = getChatSetting('cotPrompt', '');
         const cotSaved = getChatSetting('cotEnabled', null);
-        const cotOn = (cotSaved === null || cotSaved === undefined) ? !!cotPrompt : !!cotSaved;
+        // 新用户默认开启思维链，并使用内置的 1~7 结构化自检；老用户显式关闭仍尊重。
+        const cotOn = (cotSaved === null || cotSaved === undefined) ? true : !!cotSaved;
         if (cotOn) {
             prompt += '\n【思维链 · 已开启（每一轮都必须做，哪怕只回一句话）】\n';
         prompt += '你本轮回复的**第一个字符必须是 <think>**，先完成思考，再用 </think> 收尾，思考必须独占在正文之前。\n';
@@ -5840,16 +5841,20 @@
             }
         } catch (e) {}
         typingIndicator.classList.add('active');
-        // 「正在输入」绝对定位在底栏上方，不再塞进 messageContainer，
-        // 上划聊天记录时不会跟着移动；同时给消息区补足底部留白。
-        try { if (typingIndicator.parentElement) typingIndicator.parentElement.classList.add('typing-on'); } catch (e) {}
+        // 只把「正在输入」移到列表末尾，不整段重绘：每次回复都重绘上百行会明显卡顿。
+        try { messageContainer.appendChild(typingIndicator); } catch (e) {}
         scrollToBottom();
     }
 
     function hideTyping() {
         typingIndicator.classList.remove('active');
-        try { if (typingIndicator.parentElement) typingIndicator.parentElement.classList.remove('typing-on'); } catch (e) {}
-        // 强制重绘一次，避免安卓 WebView 上最后几条消息残留旧像素（文字乱、头像点不动）。
+        // 把“正在输入”节点移回消息容器外，并强制重绘一次，
+        // 避免安卓 WebView 上最后几条消息残留旧像素（文字乱、头像点不动）。
+        try {
+            if (typingIndicator.parentNode === messageContainer && messageContainer.parentNode) {
+                messageContainer.parentNode.insertBefore(typingIndicator, messageContainer.nextSibling);
+            }
+        } catch (e) {}
         try {
             void messageContainer.offsetHeight;
         } catch (e) {}
@@ -6139,6 +6144,9 @@
             }
         } catch (e) {}
         // 不再自动为撤回消息补翻译，避免打开聊天时额外触发 API。
+        if (typingIndicator.classList.contains('active')) {
+            messageContainer.appendChild(typingIndicator);
+        }
         if (pendingJumpMsgId) {
             const target = messageContainer.querySelector('[data-id="' + pendingJumpMsgId + '"]');
             pendingJumpMsgId = null;
@@ -6186,6 +6194,12 @@
                 messageContainer.appendChild(divider);
             }
         } catch (e) {}
+        // 输入中指示器先挪开，保证新消息插在它前面
+        try {
+            if (typingIndicator && typingIndicator.parentNode === messageContainer) {
+                messageContainer.removeChild(typingIndicator);
+            }
+        } catch (e) {}
         messageContainer.appendChild(row);
         // 只保留最近约 140 行，避免长时间连聊时 DOM 无限增长
         // （以前靠每条消息都整页重绘来兜底，现在改成增量追加，就必须自己裁剪）。
@@ -6217,6 +6231,11 @@
             }
         } catch (e) {}
         // 不再自动为撤回消息补翻译，避免打开聊天时额外触发 API。
+        try {
+            if (typingIndicator && typingIndicator.classList.contains('active')) {
+                messageContainer.appendChild(typingIndicator);
+            }
+        } catch (e) {}
         try {
             lastCollapseSig = messages.length + '|' + (messages.length ? messages[messages.length - 1].id : '');
         } catch (e) {}
@@ -8357,7 +8376,7 @@
             } catch (e) {}
             // 一次调用同时产出：思维链 + 心声 + 1~3 条气泡；必须和上下文强相关
             let cotOn = false;
-            try { const p = getChatSetting('cotPrompt', ''); const s = getChatSetting('cotEnabled', null); cotOn = (s === null || s === undefined) ? !!p : !!s; } catch (e) {}
+            try { const s = getChatSetting('cotEnabled', null); cotOn = (s === null || s === undefined) ? true : !!s; } catch (e) {}
             let instr = '（现在没有对方的新消息。请你以角色身份，主动给对方发消息。）\n【硬性要求】\n';
             instr += '- 必须和你们【最近的聊天】强相关：接住上一次的话题、情绪或还没说完的事，或就你们最近聊过的内容/约定/共同经历发起；不要凭空另起无关话题。\n';
             instr += '- 严禁口水话与空话：禁止“在吗/在干嘛/吃了吗/睡了吗/忙不忙”“想你了”却没有下文这类没信息量的句子；禁止汇报与话题无关的日常流水账（上课/下课/写作业/做卷子/吃饭睡觉等）；禁止编造不存在的日程；禁止括号旁白；禁止复述设定或系统提示。\n';
@@ -9468,7 +9487,7 @@
             const beforeIds = {}; messages.forEach(function (m) { if (m && m.id) beforeIds[m.id] = 1; });
             // 思维链（开关开启才展示）
             let cotOn = false;
-            try { const p = getChatSetting('cotPrompt', ''); const s = getChatSetting('cotEnabled', null); cotOn = (s === null || s === undefined) ? !!p : !!s; } catch (e) {}
+            try { const s = getChatSetting('cotEnabled', null); cotOn = (s === null || s === undefined) ? true : !!s; } catch (e) {}
             if (cotOn && obj.think && String(obj.think).trim()) addThinkMessage(String(obj.think).trim(), nowHHMM());
             const sendBubble = function (line) {
                 if (!addCharSaid(line)) addMessage('left', line, nowHHMM(), null, false, false, null, null, null, null);
@@ -13450,9 +13469,8 @@
             if (__salvage) replyBody = __salvage;
         }
         // 思维链开关关闭时：仍然把思考内容从正文里删掉，但不展示思维区块
-        const cotPromptP = getChatSetting('cotPrompt', '');
         const cotSavedP = getChatSetting('cotEnabled', null);
-        const cotOnP = (cotSavedP === null || cotSavedP === undefined) ? !!cotPromptP : !!cotSavedP;
+        const cotOnP = (cotSavedP === null || cotSavedP === undefined) ? true : !!cotSavedP;
         // 正文里没有思考标签时，用接口单独返回的 reasoning_content 兜底（推理模型常见）。
         const __standaloneThink = cotOnP ? (roundThink || lastReplyReasoning || '') : '';
         pendingTurnThink = '';

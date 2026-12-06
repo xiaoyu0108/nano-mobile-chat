@@ -388,7 +388,7 @@
             }
         });
 
-        var cotVal = getSetting('cotPrompt', '');
+        var cotVal = getSetting('cotPrompt', '') || (window.NanoBuiltinCot && window.NanoBuiltinCot.content) || '';
         cotPreview.textContent = cotVal ? (cotVal.length > 8 ? cotVal.slice(0, 8) + '…' : cotVal) : '未设置';
 
         if (chatAvatar && chatAvatar.trim() !== '') {
@@ -511,7 +511,8 @@
         }
         // 思维链开关：兼容旧设置（以前只要填了预设就等于开启）
         var cotSaved = getSetting('cotEnabled', null);
-        var cotEnabled = (cotSaved === null || cotSaved === undefined) ? !!getSetting('cotPrompt', '') : !!cotSaved;
+        // 默认开启（使用内置预设），用户仍可手动关闭。
+        var cotEnabled = (cotSaved === null || cotSaved === undefined) ? true : !!cotSaved;
         if (cotToggle) {
             cotToggle.checked = cotEnabled;
             if (cotToggleStatus) cotToggleStatus.textContent = cotEnabled ? '开启' : '关闭';
@@ -608,7 +609,9 @@
     function applyPreview(val) {
         cotPreview.textContent = val ? (val.length > 8 ? val.slice(0, 8) + '…' : val) : '未设置';
     }
-    function updateCotPreview() { applyPreview(getSetting('cotPrompt', '')); }
+    function updateCotPreview() {
+        applyPreview(getSetting('cotPrompt', '') || (window.NanoBuiltinCot && window.NanoBuiltinCot.content) || '');
+    }
 
     function matchCotPresetIndex(presets, content, name) {
         var want = String(content || '').trim();
@@ -653,7 +656,8 @@
 
     function openCotModal() {
         populateCotPresets();
-        var cur = getSetting('cotPrompt', '') || '';
+        // 没选过时默认回显内置预设（结构化自检），用户也可以改或关闭。
+        var cur = getSetting('cotPrompt', '') || (window.NanoBuiltinCot && window.NanoBuiltinCot.content) || '';
         cotInput.value = cur;
         cotPresetName.value = '';
         if (cotImportName) cotImportName.textContent = '';

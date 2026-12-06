@@ -391,6 +391,18 @@ function autoActiveKey(appId, deviceId) {
 // cron 只 get 索引；旧数据/索引丢失时才 list 一次重建。
 const AUTO_INDEX_KEY = 'auto2:_index';
 const JOB_INDEX_KEY = 'job:_index';
+// 主动消息/朋友圈的最短间隔是 6h，不需要每 5 分钟把所有用户查一遍。
+// 按作用域做稳定分片：每 66 个 tick（66 * 5min = 5.5h）才轮到同一个用户。
+// 150 人时每个 tick 大约只处理 2~3 个作用域，避免免费版 subrequest 超限。
+const AUTO_CHECK_TICKS = 66;
+function autoScopeShard(scope, mod) {
+  var s = String(scope || ''), h = 2166136261;
+  for (var i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % mod;
+}
 function autoScopeOf(appId, deviceId, userId) {
   return cleanAppId(appId) + ':' + cleanDeviceId(deviceId) + ':' + cleanUserId(userId);
 }
@@ -4618,7 +4630,12 @@ export default {
     // 通过 auto2:_index 读取作用域，避免每 5 分钟 list 一次（免费版 list 额度只有 1000/天）。
     try {
       const scopes = await getAutoScopes(env);
+      // 稳定分片：同一个人固定落在某个 shard，只有当前 tick 轮到的 shard 才执行。
+      // 66 个 tick ≈ 5.5h；150 人时每 5 分钟只处理约 2~3 人，而不是全部 150 人。
+      const tick = Math.floor(Date.now() / (5 * 60 * 1000));
+      const shard = ((tick % AUTO_CHECK_TICKS) + AUTO_CHECK_TICKS) % AUTO_CHECK_TICKS;
       for (const scope of scopes) {
+        if (autoScopeShard(scope, AUTO_CHECK_TICKS) !== shard) continue;
         const parts = String(scope || '').split(':');
         const appId = parts[0] || 'legacy';
         const deviceId = parts[1] || 'default';

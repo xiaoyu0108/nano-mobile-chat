@@ -740,21 +740,9 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .longpress-menu .menu-divider { height: 0.5px; background: rgba(0,0,0,0.04); margin: 4px 8px; }
 
 .typing-indicator {
-    /* 固定在底栏上方：绝对定位到 .chat-container，不放进 .message-scroll，
-       上划聊天记录时不会跟着滚走。 */
-    display: none; align-items: flex-end; gap: 8px;
-    position: absolute !important; left: 0 !important; right: 0 !important;
-    bottom: var(--chat-bottom-inset) !important;
-    padding: 0 14px 4px 14px !important; margin: 0;
-    width: auto; z-index: 39 !important; pointer-events: none;
+    display: none; align-items: flex-end; gap: 8px; padding: 4px 0 6px 0; margin-left: 0;
 }
-.typing-indicator > * { pointer-events: auto; }
 .typing-indicator.active { display: flex; }
-/* 输入中浮在底栏上方时，给消息区多留出它的高度，避免最后一条被遮住 */
-.chat-container.typing-on .message-scroll {
-    padding-bottom: calc(var(--chat-bottom-inset) + var(--chat-bottom-extra, 14px) + 44px);
-}
-body.popup-open .typing-indicator { display: none !important; }
 .typing-indicator .ti-avatar {
     width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
     overflow: hidden; background: #e8e8ec; border: 0.5px solid rgba(0,0,0,0.04);
@@ -2000,7 +1988,10 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     max-width: 100%;
     margin: 0 0 4px 0;
     align-self: flex-start;
+    /* 永远排在引用/气泡正文之前；美化若给 .quote-block 设 order 也压不过它 */
+    order: -9999 !important;
 }
+
 .message-row.right .msg-think {
     align-self: flex-end;
 }
