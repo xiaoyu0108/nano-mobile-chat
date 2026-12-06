@@ -1318,6 +1318,13 @@
         }
         var imgModelSel = document.getElementById('imgModelSelect');
         if (imgModelSel) imgModelSel.addEventListener('change', function () {
+            // 明确从下拉/搜索里选了模型后，清掉 NovelAI 弹窗里残留的手填模型 ID。
+            // 否则中转模式下旧的 nai-* 会一直覆盖这里选择的 gpt-image。
+            var mode = String((document.getElementById('imgApiMode') || {}).value || 'openai');
+            if (mode !== 'nai-direct' && mode !== 'nai-proxy') {
+                var naiCustomEl = document.getElementById('imgNaiModelCustom');
+                if (naiCustomEl) naiCustomEl.value = '';
+            }
             updateNaiSummary();
             // 选了预设后再改模型：把新模型同步进该预设，
             // 否则下次再选这个预设又会回到旧模型。

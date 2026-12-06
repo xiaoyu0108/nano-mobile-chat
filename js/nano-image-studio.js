@@ -2024,7 +2024,6 @@
         }
       }, { passive: true });
     }
-    if (renameBtn) renameBtn.addEventListener('click', function () { renameSession(state.currentId); });
 
     var useBase = $('niUseBase');
     if (useBase) useBase.addEventListener('change', function () {

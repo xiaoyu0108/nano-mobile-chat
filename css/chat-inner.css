@@ -574,6 +574,22 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .image-bubble.left { align-self: flex-start; }
 .image-bubble img { width: 100%; display: block; }
 .image-bubble.video { max-width: 220px; position: relative; background: #000; }
+/* 生图占位：先出框，图片在框里异步加载，不阻塞继续聊天 */
+.image-bubble.image-loading {
+    width: 168px; min-height: 112px; padding: 14px 12px; box-sizing: border-box;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    background: rgba(120,120,128,0.10); color: #8e8e93; font-size: 12px; line-height: 1.35;
+    text-align: center;
+}
+.image-bubble.image-loading.left { border-bottom-left-radius: 6px; }
+.image-bubble.image-loading.right { border-bottom-right-radius: 6px; }
+.image-bubble.image-loading .img-spinner {
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 2px solid rgba(0,0,0,0.12); border-top-color: rgba(0,0,0,0.45);
+    animation: imgSpin 0.8s linear infinite;
+}
+.image-bubble.image-loading .img-retry { font-size: 11px; opacity: 0.65; }
+@keyframes imgSpin { to { transform: rotate(360deg); } }
 .image-bubble.video video { width: 100%; display: block; max-height: 320px; object-fit: contain; background: #000; }
 .image-bubble .video-duration {
     position: absolute;
@@ -609,10 +625,11 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
     border: 1px solid rgba(255, 255, 255, 0.7);
     border-radius: 16px; padding: 18px;
     box-shadow: 0 6px 22px rgba(0, 0, 0, 0.08), inset 0 0 40px rgba(255, 255, 255, 0.6);
-    display: flex; align-items: center; justify-content: center;
+    display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center;
     align-self: flex-end; overflow: hidden;
 }
 .text-image-bubble.left { align-self: flex-start; }
+.text-image-bubble .ti-error { font-size: 11px; font-style: normal; color: #ff3b30; opacity: 0.85; font-weight: 500; }
 .text-image-bubble .ti-text {
     font-weight: 800; font-style: italic; font-size: 17px;
     color: #3a3a3c; text-align: center; line-height: 1.4;
@@ -723,9 +740,21 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .longpress-menu .menu-divider { height: 0.5px; background: rgba(0,0,0,0.04); margin: 4px 8px; }
 
 .typing-indicator {
-    display: none; align-items: flex-end; gap: 8px; padding: 4px 0 6px 0; margin-left: 0;
+    /* 固定在底栏上方：绝对定位到 .chat-container，不放进 .message-scroll，
+       上划聊天记录时不会跟着滚走。 */
+    display: none; align-items: flex-end; gap: 8px;
+    position: absolute !important; left: 0 !important; right: 0 !important;
+    bottom: var(--chat-bottom-inset) !important;
+    padding: 0 14px 4px 14px !important; margin: 0;
+    width: auto; z-index: 39 !important; pointer-events: none;
 }
+.typing-indicator > * { pointer-events: auto; }
 .typing-indicator.active { display: flex; }
+/* 输入中浮在底栏上方时，给消息区多留出它的高度，避免最后一条被遮住 */
+.chat-container.typing-on .message-scroll {
+    padding-bottom: calc(var(--chat-bottom-inset) + var(--chat-bottom-extra, 14px) + 44px);
+}
+body.popup-open .typing-indicator { display: none !important; }
 .typing-indicator .ti-avatar {
     width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
     overflow: hidden; background: #e8e8ec; border: 0.5px solid rgba(0,0,0,0.04);

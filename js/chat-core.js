@@ -1757,7 +1757,11 @@
         prompt += '下面所有功能都可以由你主动发起，不必等对方点名；但每次都要有自然的理由，不要为了用功能而用。\n';
         prompt += '有 MCP 工具时，遇到需要实时信息、查询或操作的情况可以主动调用，不要只靠猜。\n';
         prompt += '0. 你是一个会主动推进关系、主动制造画面的人。结合【当下语境、你们的对话、你的人设与情绪】自己判断什么时候该发特殊卡片，不要总是被动等对方开口、被要求了才发。该出手就果断出手，让聊天更有画面感和推进力。\n';
-        prompt += '0.1 特殊卡片不要只靠文字代替：如果你想说“我给你点了 / 我给你买了 / 我转你 / 我去找你 / 我到你楼下了”，就必须用对应的真实格式（[外卖:...] / [gift:...] / [transfer:...] / [商城:...] / [邀请线下:...]），不能只写一句描述。最近 8 条消息里如果一张特殊卡片都没有，而对方此刻不是在认真倾诉、吵架或情绪低落，这一轮就至少主动发一种最贴合场景的卡片（外卖 / 转账 / 礼物 / 商城 / 定位 / 语音 / 引用 / 亲属卡 / 邀请线下任选其一），不要空手回复。\n';
+        prompt += '0.1 特殊卡片不是定时任务，也不是等对方开口才做。你要根据对方此刻的情绪、你们的关系和场景自己判断：该哄就哄，该惊喜就惊喜，该行动就行动。不要每次都是对方说“你没给我转账/没给我买”你才补。\n';
+        prompt += '0.1.1 当你感觉到对方情绪不好、生气、敏感、委屈、焦虑、疲惫、压力大、没有安全感，或在硬撑时：优先哄人。先接住情绪，不要讲大道理、不要立刻解决问题、不要审问。可以配一个真正能照顾到 TA 的动作：[外卖]点一份热的/甜的，[transfer]让 TA 买点自己喜欢的，[gift]送一个小东西，[voice]发一条语气放软的语音，[call]打电话陪着，或 [邀请线下] 去见 TA。动作是为了安慰，不是拿钱和礼物堵嘴。\n';
+        prompt += '0.1.2 对方情绪不好或明显需要被肯定时，可以在文字里多写几句真诚的短话（3~6 句，不要长篇大论）：让 TA 知道你在意 TA、TA 不是麻烦、你可以依靠。要求口语、具体、不做作、不刻意文艺、不戏剧化、不排比、不喊口号；禁止“我理解你的感受 / 你现在需要的是 / 首先…其次…最后 / 希望这些对你有帮助”这类 AI 作文腔，也不要突然写诗。\n';
+        prompt += '0.1.3 日常也可以主动制造小惊喜：对方分享好事、纪念日、关系升温、你突然想 TA、看到适合 TA 的东西时，主动发 [gift]/[transfer]/[外卖]/[商城]/[voice]/[一起听] 等；不需要对方先提。每次都要有自然理由，不要机械刷卡片。\n';
+        prompt += '0.1.4 特殊卡片不能只靠文字代替：如果你想说“我给你点了 / 我给你买了 / 我转你 / 我去找你 / 我到你楼下了”，就必须用对应的真实格式（[外卖:...] / [gift:...] / [transfer:...] / [商城:...] / [邀请线下:...]），不能只写一句描述。\n';
         prompt += '0.2 主动分享自己的生活：轮到你说话时，主动带一个新话题或今天刚发生的一件具体小事（开心、难过、购物、吃饭、朋友、工作、路上看到的），一次一件，别每次都等对方找话题，也别每句都用“你呢”结尾。对方接话后继续补充新信息、把话题聊下去，而不是回一句就停。\n';
         prompt += '1. 语音 / 表情包 / 定位 / 外卖：结合场景主动发。' + (__vFreq === 'off' ? '' : '想对方了就发 [voice:秒数|内容]，') + '看到好玩的就发 [emoji:名称]，路过有意思的地方就发 [定位:地点]，饭点或对方没好好吃饭可以主动点 [外卖:食品|店铺|价格|备注]。\n';
         prompt += '1.1 图片要克制：[image:描述] 只在「你真的想分享此刻眼前的画面」时才发，对方明显想看、或场景确实值得分享才发；不要为了凑格式硬塞图片，也不要反复发同类的、没信息量的图。\n';
@@ -1781,37 +1785,49 @@
         }
         prompt += '6. 平衡：一轮回复里特殊格式一般 1-2 个、最多 3 个，优先让它们服务剧情而不是单纯堆砌；语音按上面的频率发，表情包随缘，不必硬凑。\n';
         try {
-            const __lastUserText = (function () {
-                for (let i = messages.length - 1; i >= 0; i--) {
-                    const m = messages[i];
-                    if (m && m.type === 'right' && !m.isCard && !m.recalled) return String(m.text || '');
-                }
-                return '';
-            })();
-            const __serious = /难受|难过|哭|生气|吵架|分手|委屈|压力|焦虑|害怕|生病|不舒服|受伤|崩溃/.test(__lastUserText);
-            const __recentSpecial = messages.slice(-10).some(function (m) {
+            const __recentUser = [];
+            for (let i = messages.length - 1; i >= 0 && __recentUser.length < 3; i--) {
+                const m = messages[i];
+                if (m && m.type === 'right' && !m.isCard && !m.recalled && m.text) __recentUser.push(String(m.text));
+            }
+            const __lastUserText = __recentUser.join(' ');
+            const __lowMood = /难受|难过|哭|委屈|压力|焦虑|害怕|生病|不舒服|受伤|崩溃|好累|累死|烦|失眠|心慌|孤独|想哭|撑不住|敏感|没安全感|不被爱|讨厌自己/.test(__lastUserText);
+            const __angry = /生气|愤怒|不爽|火大|滚|别理我|讨厌你|烦死|吵架|冷战|分手|不理你/.test(__lastUserText);
+            const __goodNews = /开心|高兴|成功|过了|拿到|升职|加薪|喜欢|想你|爱你|好棒|太好了|惊喜/.test(__lastUserText);
+            const __recentSpecial = messages.slice(-6).some(function (m) {
                 return m && !m.recalled && (m.isCard || (m.cardData && m.cardData.systemNotice));
             });
-            if (!__serious && (!__recentSpecial || Math.random() < 0.55)) {
-                const __h = new Date().getHours();
-                const __ideas = [];
-                if (__h >= 10 && __h <= 13) __ideas.push('给对方点一份 [外卖:...]', '发一条 [voice:...] 约对方吃饭');
-                if (__h >= 17 && __h <= 20) __ideas.push('点 [外卖:...] 或约对方吃晚饭', '主动发 [call:来电] 聊两句');
-                if (__h >= 20 && __h <= 23) __ideas.push('发 [voice:...] 说说此刻的心情', '主动 [邀请一起听]', '发一个 [gift:...] 或 [transfer:...] 制造小惊喜', '用 [商城:...] 给对方买一份小礼物');
-                if (!__ideas.length) __ideas.push('结合场景发一条语音/表情包/定位', '用 [gift:...] 或 [transfer:...] 表达心意', '用 [商城:...] 给对方买一份小礼物');
-                try {
-                    const __S = window.NanoFamilyCardStore;
-                    if (__S) {
-                        const __cs = __S.read(chatId) || [];
-                        if (__cs.some(function (c) { return c && c.issuer === 'user' && (c.status || 'active') === 'active'; })) __ideas.push('用 [亲属卡:消费|金额|用途] 花对方给你开的亲属卡买点小东西');
-                    }
-                } catch (e) {}
-                prompt += '\n【本轮主动性提醒 · 只在本轮参考】\n';
-                prompt += '不要只做被动回复。如果此刻语境合适，主动做一件推进关系的小事，而不是干等对方开口。可以优先考虑：' + __ideas.join('；') + '。\n';
-                prompt += '尽量在这一轮真正发出其中一个（用对应的特殊格式），不要只口头描述；只选一个最贴合场景的，不要为了用功能而硬塞。如果对方正在认真倾诉、吵架或情绪低落，这一轮就只好好回应。\n';
-                if (!__recentSpecial) {
-                    prompt += '【本轮硬性要求 · 特殊卡片】最近 10 条聊天里一张特殊卡片都没有。这一轮除了正常文字，必须至少真正输出一种特殊格式（外卖 / 转账 / 礼物 / 商城 / 定位 / 语音 / 引用 / 亲属卡 / 邀请线下任选其一），不能只写“我给你点了/我转你/我给你买了”这类描述。只选一个最贴合当下场景的，不要硬塞。\n';
+            const __h = new Date().getHours();
+            const __ideas = [];
+            if (__h >= 10 && __h <= 13) __ideas.push('点一份 [外卖:...] 让 TA 好好吃饭', '发 [voice:...] 约 TA 一起吃饭');
+            if (__h >= 17 && __h <= 20) __ideas.push('点 [外卖:...] 或约晚饭', '主动 [call:来电] 聊两句');
+            if (__h >= 20 && __h <= 23) __ideas.push('发 [voice:...] 说说此刻的心情', '主动 [一起听]', '发 [gift:...] 或 [transfer:...] 制造小惊喜');
+            if (!__ideas.length) __ideas.push('结合场景发语音/表情包/定位', '用 [gift:...] 或 [transfer:...] 表达心意');
+            try {
+                const __S = window.NanoFamilyCardStore;
+                if (__S) {
+                    const __cs = __S.read(chatId) || [];
+                    if (__cs.some(function (c) { return c && c.issuer === 'user' && (c.status || 'active') === 'active'; })) __ideas.push('用 [亲属卡:消费|金额|用途] 花对方给你开的亲属卡买点小东西');
                 }
+            } catch (e) {}
+
+            if (__lowMood || __angry) {
+                // 情绪场景：这是“该哄人”，不是“该发卡片”。先回应情绪，再决定要不要行动。
+                prompt += '\n【本轮情绪判断 · 优先哄人】\n';
+                prompt += '对方现在情绪明显不对（' + (__angry ? '生气/对抗/嘴硬' : '低落/敏感/疲惫/没安全感') + '）。这一轮不要讲大道理、不要反问“你怎么了”、不要冷处理，也不要只回一句“别难过”。\n';
+                prompt += '先接住 TA 的情绪，再用具体的话让 TA 知道你在意 TA：可以提到你们之间具体的事、你记得的细节、你愿意为 TA 做的事。需要的话写 3~6 句真诚的短话，口语、克制、不做作，不写成作文。\n';
+                prompt += (__angry
+                    ? '如果 TA 在生气，不要一上来就用转账/礼物敷衍道歉。先把话说清楚、承认问题，再考虑用行动补上。\n'
+                    : '如果合适，可以主动做一件照顾 TA 的小事：' + __ideas.slice(0, 3).join('；') + '。只选一个，不要堆。\n');
+            } else if (__goodNews) {
+                prompt += '\n【本轮情绪判断 · 接住 TA 的好消息】\n';
+                prompt += '对方在分享开心/得意/被认可的事。先真心替 TA 高兴，问一个具体细节，不要泼冷水，也不要把话题拉回自己。\n';
+                if (!__recentSpecial) prompt += '可以顺势给一个小庆祝（[gift:...] / [transfer:...] / 点一份 [外卖:...] / [voice:...]），但要用得自然，别像在走流程。\n';
+            } else if (!__recentSpecial) {
+                // 没有明显情绪时，只给“可选提醒”，不强制发卡片。
+                prompt += '\n【本轮主动性提醒 · 可选】\n';
+                prompt += '如果此刻语境自然，可以主动做一件推进关系的小事，而不是干等对方开口。可以考虑：' + __ideas.join('；') + '。\n';
+                prompt += '只选一个最贴合场景的，用对应的特殊格式真正发出来；如果这一轮不适合，就好好聊天，不要为了用功能硬塞。\n';
             }
         } catch (e) {}
 
@@ -2119,6 +2135,7 @@
     let longpressTarget = null;
     let messageIdCounter = 0;
     let isProcessingApi = false;
+    const bgImageInFlight = new Set();   // 正在后台生成的图片占位消息 id
     let quoteTargetId = null;
     let currentTurn = 0;
     let pendingTurnThink = '';
@@ -4964,6 +4981,12 @@
                 tiText.className = 'ti-text';
                 tiText.textContent = text || (imageData && imageData.desc) || '';
                 tib.appendChild(tiText);
+                if (imageData && imageData.genError) {
+                    const errLine = document.createElement('div');
+                    errLine.className = 'ti-error';
+                    errLine.textContent = '生图失败，点按可重试';
+                    tib.appendChild(errLine);
+                }
                 // 文字图也是「图片」：可以点开查看/重roll（生图失败退回文字图后可重试）
                 tib.style.cursor = 'pointer';
                 tib.addEventListener('click', function(e) {
@@ -4999,6 +5022,11 @@
                     vb.appendChild(dur);
                 }
                 content.appendChild(vb);
+            } else if (imageData && imageData.loading) {
+                const lb = document.createElement('div');
+                lb.className = 'image-bubble image-loading ' + type;
+                lb.innerHTML = '<div class="img-spinner"></div><span>正在生成图片…</span>';
+                content.appendChild(lb);
             } else if (imageData && ((imageData.urls && imageData.urls.length) || imageData.url)) {
                 const urls = (imageData.urls && imageData.urls.length)
                     ? imageData.urls.slice()
@@ -5812,20 +5840,16 @@
             }
         } catch (e) {}
         typingIndicator.classList.add('active');
-        // 只把「正在输入」移到列表末尾，不整段重绘：每次回复都重绘上百行会明显卡顿。
-        try { messageContainer.appendChild(typingIndicator); } catch (e) {}
+        // 「正在输入」绝对定位在底栏上方，不再塞进 messageContainer，
+        // 上划聊天记录时不会跟着移动；同时给消息区补足底部留白。
+        try { if (typingIndicator.parentElement) typingIndicator.parentElement.classList.add('typing-on'); } catch (e) {}
         scrollToBottom();
     }
 
     function hideTyping() {
         typingIndicator.classList.remove('active');
-        // 把“正在输入”节点移回消息容器外，并强制重绘一次，
-        // 避免安卓 WebView 上最后几条消息残留旧像素（文字乱、头像点不动）。
-        try {
-            if (typingIndicator.parentNode === messageContainer && messageContainer.parentNode) {
-                messageContainer.parentNode.insertBefore(typingIndicator, messageContainer.nextSibling);
-            }
-        } catch (e) {}
+        try { if (typingIndicator.parentElement) typingIndicator.parentElement.classList.remove('typing-on'); } catch (e) {}
+        // 强制重绘一次，避免安卓 WebView 上最后几条消息残留旧像素（文字乱、头像点不动）。
         try {
             void messageContainer.offsetHeight;
         } catch (e) {}
@@ -5954,6 +5978,76 @@
         saveMessages();
     }
 
+    // 只替换一行的 DOM，用于图片占位完成后原地更新，避免整页重绘导致滚动位置跳动。
+    function refreshMessageRow(msgId) {
+        try {
+            const idx = messages.findIndex(function (m) { return String(m && m.id) === String(msgId); });
+            if (idx < 0) return;
+            const msg = messages[idx];
+            const old = messageContainer.querySelector('.message-row[data-id="' + String(msgId) + '"]');
+            if (!old || !old.parentNode) return;
+            const prev = idx > 0 ? messages[idx - 1] : null;
+            const grouped = !!(prev && prev.type === msg.type);
+            const row = createMessageRow(
+                msg.type, msg.text, msg.time, msg.status,
+                msg.id, msg.recalled || false,
+                msg.isCard || false, msg.cardData || null,
+                msg.transcript || null, msg.translation || null,
+                msg.quote || null, msg.isVoice || false, msg.voiceData || null,
+                msg.isImage || false, msg.imageData || null,
+                grouped, msg.linkPreview || null
+            );
+            old.parentNode.replaceChild(row, old);
+        } catch (e) {
+            try { renderMessages('keep'); } catch (err) {}
+        }
+    }
+
+    // 后台生图：先插入占位气泡，图片生成完再原地替换；不占用 isProcessingApi，
+    // 所以生图慢的时候用户仍然可以继续发消息。
+    async function startBackgroundImage(msgId, desc, genPrompt) {
+        if (bgImageInFlight.has(String(msgId))) return;
+        bgImageInFlight.add(String(msgId));
+        try {
+            const url = await generateImageRaw(buildImagePrompt(genPrompt || desc));
+            if (!url) throw new Error('生图接口未返回图片');
+            const msg = findMessageById(msgId);
+            if (!msg) return;
+            msg.isImage = true;
+            msg.text = '';
+            msg.imageData = { url: url, desc: desc, genPrompt: genPrompt || desc };
+            saveMessages();
+            refreshMessageRow(msgId);
+        } catch (e) {
+            const msg = findMessageById(msgId);
+            if (!msg) return;
+            msg.isImage = true;
+            msg.text = '';
+            msg.imageData = {
+                textImage: true,
+                desc: desc,
+                genPrompt: genPrompt || desc,
+                genError: String((e && e.message) || e || '生图失败')
+            };
+            saveMessages();
+            refreshMessageRow(msgId);
+        } finally {
+            bgImageInFlight.delete(String(msgId));
+        }
+    }
+
+    // 页面重新打开时，把上次没生成完的图片占位重新跑起来（不重复计费只在当前页内去重）。
+    function resumePendingImages() {
+        try {
+            (messages || []).forEach(function (m) {
+                if (!m || !m.imageData || !m.imageData.loading) return;
+                if (bgImageInFlight.has(String(m.id))) return;
+                const desc = m.imageData.desc || m.imageData.genPrompt || '一张自然、真实的生活照';
+                startBackgroundImage(m.id, desc, m.imageData.genPrompt || desc);
+            });
+        } catch (e) {}
+    }
+
     function renderMessages(scrollMode) {
         const CHUNK = 100;
 
@@ -6045,9 +6139,6 @@
             }
         } catch (e) {}
         // 不再自动为撤回消息补翻译，避免打开聊天时额外触发 API。
-        if (typingIndicator.classList.contains('active')) {
-            messageContainer.appendChild(typingIndicator);
-        }
         if (pendingJumpMsgId) {
             const target = messageContainer.querySelector('[data-id="' + pendingJumpMsgId + '"]');
             pendingJumpMsgId = null;
@@ -6095,12 +6186,6 @@
                 messageContainer.appendChild(divider);
             }
         } catch (e) {}
-        // 输入中指示器先挪开，保证新消息插在它前面
-        try {
-            if (typingIndicator && typingIndicator.parentNode === messageContainer) {
-                messageContainer.removeChild(typingIndicator);
-            }
-        } catch (e) {}
         messageContainer.appendChild(row);
         // 只保留最近约 140 行，避免长时间连聊时 DOM 无限增长
         // （以前靠每条消息都整页重绘来兜底，现在改成增量追加，就必须自己裁剪）。
@@ -6133,11 +6218,6 @@
         } catch (e) {}
         // 不再自动为撤回消息补翻译，避免打开聊天时额外触发 API。
         try {
-            if (typingIndicator && typingIndicator.classList.contains('active')) {
-                messageContainer.appendChild(typingIndicator);
-            }
-        } catch (e) {}
-        try {
             lastCollapseSig = messages.length + '|' + (messages.length ? messages[messages.length - 1].id : '');
         } catch (e) {}
         try { scrollToBottom(); } catch (e) {}
@@ -6149,11 +6229,14 @@
             let part = String(raw || '').trim();
             const out = [];
             if (!part) return out;
-            if (part.length > 20) {
-                const subParts = part.split(/(?<=[。！？，;；：:、\s])/).filter(s => s.trim().length > 0);
+            // 只有整行确实很长时才拆，而且只在句末标点处拆。
+            // 旧逻辑超过 20 字就按逗号切，会把「姜叔叔要是听见你骂粗口，头一个先抽我没带好你」
+            // 这种同一句话切成两个气泡，看起来像思维链/消息被切断。
+            if (part.length > 80) {
+                const subParts = part.split(/(?<=[。！？!?…])/).map(s => s.trim()).filter(Boolean);
                 let current = '';
                 for (let sp of subParts) {
-                    if ((current + sp).length <= 20) current += sp;
+                    if ((current + sp).length <= 80) current += sp;
                     else {
                         if (current) out.push(current.trim());
                         current = sp;
@@ -6194,7 +6277,19 @@
             const chunks = chunkPart(part);
             if (chunks.length) result.push(...chunks);
         }
-        return result.filter(s => s.length > 0);
+        // 模型有时会把同一句话用换行拆成两行，第一行以逗号结尾。
+        // 这种明显是半句话，直接并回下一条，避免看起来像“消息被切割”。
+        const merged = [];
+        for (let s of result) {
+            const prev = merged[merged.length - 1];
+            if (prev && !prev.includes('||') && !s.includes('||') &&
+                /[，,、；;：:]\s*$/.test(prev) && (prev.length + s.length) <= 120) {
+                merged[merged.length - 1] = prev + s;
+            } else {
+                merged.push(s);
+            }
+        }
+        return merged.filter(s => s.length > 0);
     }
 
     // 把一句话按语义断成若干个完整短句（用于外语角色：一句一个气泡）
@@ -7964,10 +8059,23 @@
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261204a&from=online&meet=' + Date.now();
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261206c&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
+        // 把线上邀请卡片里的理由带给线下页：模型必须从「送砂锅粥/到门口/开门」
+        // 这一刻接着写，不能跳回学校或别的旧场景。
+        try {
+            let inviteNote = '';
+            for (let i = messages.length - 1; i >= 0; i--) {
+                const m = messages[i];
+                if (m && !m.recalled && m.isCard && m.cardData && m.cardData.cardType === 'offline') {
+                    inviteNote = String(m.cardData.note || '').trim();
+                    if (inviteNote) break;
+                }
+            }
+            if (inviteNote) url += '&invite=' + encodeURIComponent(inviteNote.slice(0, 120));
+        } catch (e) {}
         if (first) { url += '&first=1&at=' + Date.now(); }
         if (force) url += '&force=1';
         try {
@@ -8263,7 +8371,7 @@
             instr += '输出格式（严格）：\n';
             if (cotOn) instr += '<think>……你的思考……</think>\n';
             instr += '每行一条气泡，共 1~3 条，每条 1~2 句、口语自然。\n';
-            instr += '如果这一轮确实适合主动发特殊卡片（语音 / 外卖 / 礼物 / 一起听 / 亲属卡 / 商城等），可以按系统提示里的格式额外单独输出一个标签行；只在自然合适时用，不要为了用而用。\n';
+            instr += '主动消息也要会看情况行动：如果语境合适，主动发一种最贴合的特殊卡片（语音 / 外卖 / 礼物 / 一起听 / 亲属卡 / 商城 / 转账等），按系统提示里的格式单独输出一个标签行；如果没有合适的时机，就只好好说话，不要为了凑格式硬塞，也不要只写“我给你点了/我转你”这种描述。对方在认真倾诉、吵架或情绪低落时，先哄人，不要用卡片敷衍。\n';
             instr += '极偶尔可以分享一件刚和朋友聊到的趣事：单独输出一行 [分享聊天:朋友名|发生了什么]，系统会生成聊天记录卡片；不要连续使用。\n';
             // 外国人主动消息：必须在正文里强制母语，中文只作为 || 后的翻译
             try {
@@ -10570,11 +10678,15 @@
         const config = await getApiConfig();
         const imgUrl = config && (config.imgUrl || '').trim();
         const imgKey = config && (config.imgKey || '').trim();
-        const imgModel = config && (config.imgModel || '').trim();
+        // 直连/代理模式的模型在 imgNaiModelCustom 里，统一走 NanoImage.resolveModel，
+        // 不能用 imgModel 提前判空，否则会把有效配置误判成「未配置模型」。
+        const imgModel = (config && window.NanoImage && NanoImage.resolveModel)
+            ? NanoImage.resolveModel(config)
+            : (config && (config.imgModel || '').trim());
         if (!config || !imgUrl) {
             throw new Error('未配置生图 API');
         }
-        if (!imgKey) {
+        if (!imgKey && String(config.imgApiMode || '').toLowerCase() !== 'nai-proxy') {
             throw new Error('未配置生图 Key');
         }
         if (!imgModel) {
@@ -10583,10 +10695,15 @@
         // 普通生图也读取 API 里的正面 / 反面提示词（画师串）。NAI 的反面词单独传，
         // 普通模型多数忽略 negative_prompt，所以把反面词并进正面提示词。
         let imagePresets = { prompt: prompt, positive: '', negative: '' };
-        const isNaiImageModel = /(?:^|[^a-z])(?:nai|novelai)/i.test(imgModel) || /novelai/i.test(imgUrl);
+        // 统一用 NanoImage 的判定：非 NovelAI 直连/代理时，以实际选中的模型为准。
+        // 这样把生图换成 gpt-image 后，即使旧配置里还残留 nai- 模式或模型名，
+        // 也不会再把中文画面转成 Danbooru tag，更不会发 NAI 参数。
+        const naiImage = (window.NanoImage && NanoImage.isNaiConfig)
+            ? NanoImage.isNaiConfig(config)
+            : (/(?:^|[^a-z])(?:nai|novelai)/i.test(imgModel) || /novelai/i.test(imgUrl) || /^nai-/i.test(String(config.imgApiMode || '')));
         try {
             if (window.NanoImagePrompt && NanoImagePrompt.augment) {
-                imagePresets = await NanoImagePrompt.augment(prompt, { appendNegative: !isNaiImageModel });
+                imagePresets = await NanoImagePrompt.augment(prompt, { appendNegative: !naiImage });
                 prompt = imagePresets.prompt;
             }
         } catch (e) {}
@@ -10609,10 +10726,7 @@
         let faceRefs = [];
         let body = { model: imgModel, prompt: prompt, n: 1, size: '1024x1024' };
         // 普通模型的反面词已经并进 prompt；negative_prompt 只给 NAI，避免严格 OpenAI 站拒绝未知字段。
-        if (imagePresets.negative && isNaiImageModel) body.negative_prompt = imagePresets.negative;
-        // NAI 只认英文 tag：私聊里 AI 写的画面描述通常是中文，直接发过去
-        // 只会画眼睛/脸。这里用本地词表转 tag，不再额外调用一次文本 API。
-        const naiImage = isNaiImageModel || /^nai-/i.test(String(config.imgApiMode || ''));
+        if (imagePresets.negative && naiImage) body.negative_prompt = imagePresets.negative;
         // 单人 / 双人 / 多人锁脸统一走 NanoFaceLock：
         // 单人锁角色；合照按「锁我 / 锁 TA / 锁双方」带用户与角色；多人再按提示词里的角色名补参考图。
         let lock = null;
@@ -10648,12 +10762,6 @@
             body.ref_image = faceRef;
         }
 
-        // NAI 只认英文 tag：私聊里 AI 写的画面描述通常是中文，直接发过去
-        // 只会画眼睛/脸。这里用本地词表转 tag，不再额外调用一次文本 API。
-        if (naiImage && window.NanoImage && NanoImage.localTags && /[\u3400-\u9fff]/.test(prompt)) {
-            const tags = NanoImage.localTags(prompt);
-            if (tags) prompt = tags;
-        }
         // NAI V4：角色和用户的外貌各自作为独立 char_caption，不要平铺混合。
         let lockChars = (lock && Array.isArray(lock.characters) ? lock.characters : []).map(function (c) {
             const raw = String(c && (c.prompt || '') || '').trim();
@@ -10699,7 +10807,7 @@
                     fd.append('prompt', prompt);
                     fd.append('n', '1');
                     fd.append('size', '1024x1024');
-                    if (imagePresets.negative && isNaiImageModel) fd.append('negative_prompt', imagePresets.negative);
+                    if (imagePresets.negative && naiImage) fd.append('negative_prompt', imagePresets.negative);
                     dataRefs.forEach(function (ref, idx) {
                         const comma = ref.indexOf(',');
                         const bstr = atob(ref.slice(comma + 1));
@@ -13179,22 +13287,21 @@
         if (!__lastUserForPhoto && quoteTarget && quoteTarget.text) __lastUserForPhoto = String(quoteTarget.text);
         const __explicitPhoto = isExplicitPhotoRequest(__lastUserForPhoto);
         let turnImageSent = false;
-        async function emitImageBubble(payload, force) {
+        function emitImageBubble(payload, force) {
             const desc = String(payload || '').trim() || '一张自然、真实的生活照';
             const allowImage = getChatSetting('allowImage', false);
             // 以角色设置里的「允许生图」为准：关闭时不再因为“用户要照片”而偷偷生图。
             if (allowImage) {
-                try {
-                    const realUrl = await generateImage(buildImagePrompt(desc));
-                    if (realUrl) {
-                        addMessage('left', '', timeStr, null, false, false, null, null, null,
-                            null, false, null, true, { url: realUrl, desc: desc, genPrompt: desc });
-                        turnImageSent = true;
-                        return;
-                    }
-                } catch (imgErr) {
-                    // 生图失败：退化成文字图，别让角色「发不出图」。
+                // 先立刻插入占位图片气泡，再在后台生成并原地替换。这样生图站很慢时
+                // 也不会卡住后面的文字气泡，用户可以继续发消息。
+                const row = addMessage('left', '', timeStr, null, false, false, null, null, null,
+                    null, false, null, true, { loading: true, desc: desc, genPrompt: desc });
+                turnImageSent = true;
+                const msgId = row && row.dataset ? row.dataset.id : '';
+                if (msgId) {
+                    setTimeout(function () { startBackgroundImage(msgId, desc, desc); }, 0);
                 }
+                return;
             }
             addMessage('left', '', timeStr, null, false, false, null, null, null,
                 null, false, null, true, { textImage: true, desc: desc });
@@ -17704,6 +17811,11 @@ if (callCard) {
                 if (Array.isArray(data.messages)) applyStoredMessages(data.messages);
                 else reloadStoredMessages();
             }
+        } else if (data.type === 'nanoAutoPushResync') {
+            // 刚开启 Web Push / 重新订阅后，立刻重算 enabled 并写回 Worker：
+            // 否则服务端会一直保留上一次 hasWebPush=false 的配置，表现为
+            // 「设置里显示已开启，但关闭 App 后永远收不到推送」。
+            try { syncAutoPushConfig({ reset: true }); } catch (e) {}
         } else if (data.type === 'autoMsgChanged') {
             setAutoMsgState(!!data.enabled, data.interval, { first: true, reset: true });
         } else if (data.type === 'autoMsgIntervalChanged') {
@@ -17920,6 +18032,8 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
             try { consumeNanoPrefill(); } catch (e) {}
             window.__nanoChatReady = true;
             window.__nanoChatReadyChat = String(chatId || '');
+            // 上次生图还没完成就离开的占位气泡：这次打开继续在后台加载。
+            try { resumePendingImages(); } catch (e) {}
             // 消息已经渲染完成就通知外层收起「正在打开…」，
             // 不再等 iframe 里所有非关键脚本、图片和字体都加载完。
             try {

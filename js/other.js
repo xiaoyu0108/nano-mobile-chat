@@ -144,6 +144,13 @@
             try {
                 await NP.enable(true);
                 try { localStorage.setItem('nano_notify_enabled', '1'); } catch (e) {}
+                // 订阅成功后让已打开的聊天帧立刻重同步主动消息配置，避免服务端
+                // 一直保留 hasWebPush=false 的旧配置（否则关闭 App 后收不到推送）。
+                try {
+                    var w = window;
+                    while (w.parent && w.parent !== w) w = w.parent;
+                    w.postMessage({ type: 'nanoAutoPushResync' }, '*');
+                } catch (e) {}
                 var testOk = true;
                 try { if (NP.test) await NP.test(); } catch (e) { testOk = false; }
                 setWebPushStatus(testOk ? '已开启 ✓ 已发送测试通知；关闭 App 也能收到' : '已订阅，但测试通知没弹出：请检查系统通知权限');

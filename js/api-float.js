@@ -923,6 +923,11 @@
             cfg[c.fields.key] = working.key;
             cfg[c.fields.model] = working.model;
             cfg[c.fields.preset] = working.preset;
+            // NovelAI 直连/代理的模型字段是 imgNaiModelCustom（没有模型下拉），
+            // 悬浮球里选了模型就同步过去；其它模式下生图模块只认 imgModel。
+            if (activeCat === 'image' && (cfg.imgApiMode === 'nai-direct' || cfg.imgApiMode === 'nai-proxy')) {
+                cfg.imgNaiModelCustom = working.model;
+            }
             if (activeCat === 'tts' && working.preset) {
                 return idbGet(PRESET_DATA_KEY).then(function (all) {
                     var d = (all && all[c.prefix + working.preset]) || {};

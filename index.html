@@ -4385,6 +4385,23 @@ setTimeout(function () {
                 return;
             }
 
+            // 设置页刚开启/续订 Web Push：让已加载的聊天帧立即把主动消息配置同步给
+            // Worker。没有这一步时，服务端会一直保留「没有 Web Push」的旧配置，
+            // 只有用户再次进入私聊才会重新同步，看起来就像「必须聊过才有推送」。
+            if (data.type === 'nanoAutoPushResync') {
+                try {
+                    document.querySelectorAll('iframe').forEach(function (f) {
+                        try {
+                            var src = String(f.getAttribute('data-loaded-url') || f.getAttribute('src') || '');
+                            if (src.indexOf('chat_inner.html') >= 0 && f.contentWindow) {
+                                f.contentWindow.postMessage({ type: 'nanoAutoPushResync' }, '*');
+                            }
+                        } catch (e) {}
+                    });
+                } catch (e) {}
+                return;
+            }
+
             if (data.type === 'nanoOpenApp') {
                 try { openNanoApp(data.id, data.name); } catch (e) {}
                 return;
@@ -5667,7 +5684,7 @@ setTimeout(function () {
         }
     } catch (e) {}
 </script>
-    <script src="js/api-float.js?v=20261205c"></script>
+    <script src="js/api-float.js?v=20261206a"></script>
 <script src="js/mem-link.js?v=20261125a"></script>
 <script src="js/aux-memory.js?v=20261029d"></script>
 <script src="js/user-scope.js?v=20261020j"></script>

@@ -394,6 +394,7 @@ let offlineAutoAt = '';
 // 从线上私聊进入线下：这次见面要围绕线上最新剧情开新场景，而不是承接上一次线下。
 let offlineFromOnline = false;
 let offlineMeetAt = '';
+let offlineInviteNote = '';
 try {
   const _sp = new URLSearchParams(window.location.search);
   offlineAutoFirst = _sp.get('first') === '1' || _sp.get('first') === 'true';
@@ -401,6 +402,7 @@ try {
   offlineAutoAt = _sp.get('at') || '';
   offlineFromOnline = _sp.get('from') === 'online';
   offlineMeetAt = _sp.get('meet') || '';
+  offlineInviteNote = String(_sp.get('invite') || '').slice(0, 160);
 } catch (e) { offlineAutoFirst = false; offlineForceEnter = false; offlineAutoAt = ''; }
 // 美化预览模式：同一套真实页面，只用来在设置页里实时展示样式，不读写消息、不跑定时
 let OFFLINE_PREVIEW = false;
@@ -4432,9 +4434,11 @@ async function requestReply(opts) {
     if (continueMode) history.push({ role: 'user', content: '（继续）' });
     // 角色主动邀请 / 强制进入线下：只把这条指令临时塞进本次请求，不写进聊天记录
     if (opts && opts.autoOpen) {
+      const __inv = offlineInviteNote ? ('你刚刚在线上邀请对方时说的是：「' + offlineInviteNote + '」。') : '';
+      const __cont = '这必须严格接续线上最后一刻：保持同一个地点、同一件事、同一个动作，不要跳回学校/公司等旧场景，不要换成别的事情，也不要写成回忆或倒叙。';
       history.push({ role: 'user', content: opts.forceOpen
-        ? '（你刚刚在情绪最紧绷的时刻把对方直接拉到了线下，此刻你们已经面对面。请你先开口：描写当下的场景、你的动作和神态，再说出你想说的话。不要替对方说话，也不要解释系统或设定。）'
-        : '（你刚刚把对方约到了线下，此刻你们已经面对面。请你先开口：描写当下的场景、你的动作和神态，再说出你想说的话。不要替对方说话，也不要解释系统或设定。）'
+        ? ('（你刚刚在情绪最紧绷的时刻把对方直接拉到了线下，此刻你们已经面对面。' + __inv + __cont + '请你先开口：描写当下的场景、你的动作和神态，再说出你想说的话。不要替对方说话，也不要解释系统或设定。）')
+        : ('（你刚刚把对方约到了线下，此刻你们已经面对面。' + __inv + __cont + '请你先开口：描写当下的场景、你的动作和神态，再说出你想说的话。不要替对方说话，也不要解释系统或设定。）')
       });
     }
     let result;
@@ -4984,10 +4988,30 @@ ${offlineStyleLibrary()}
     } catch (e) {}
     let onlineBlock = '';
     try {
-      const raw = localStorage.getItem('chat_messages_' + offlineChatId);
-      if (raw) {
-        const arr = JSON.parse(raw);
-        const src = Array.isArray(arr) ? arr : [];
+      // 主聊天记录通常只存在 IndexedDB，localStorage 副本会被清掉。线下页读不到
+      // IndexedDB 时，退回到 chat-core 维护的「最近对话」轻量镜像，否则线上邀请
+      // 的上下文会完全丢失，模型只能自己编地点（例如突然回到学校吃鱼汤）。
+      let src = [];
+      try {
+        const raw = localStorage.getItem('chat_messages_' + offlineChatId);
+        const arr = raw ? JSON.parse(raw) : null;
+        if (Array.isArray(arr)) src = arr;
+      } catch (e) {}
+      if (!src.length) {
+        try {
+          const recentRaw = localStorage.getItem('nano_recent_text_' + offlineChatId);
+          const recentArr = recentRaw ? JSON.parse(recentRaw) : null;
+          if (Array.isArray(recentArr)) {
+            src = recentArr.map(function (x) {
+              return {
+                type: x && x.who === 'user' ? 'right' : 'left',
+                text: String((x && x.text) || '')
+              };
+            });
+          }
+        } catch (e) {}
+      }
+      if (src.length) {
         // 线上邀请进入线下时，多读几轮线上对话，确保围绕最近的约定 / 话题继续；
         // 线下 → 线下（没有 from=online）仍只做轻量衔接。
         const rounds = offlineFromOnline ? 8 : 2;
@@ -5004,6 +5028,18 @@ ${offlineStyleLibrary()}
         if (picked.length) onlineBlock = '【线上最近 ' + rounds + ' 轮完整对话（进入线下前，供衔接与延续）】\n' + picked.join('\n') + '\n\n';
       }
     } catch (e) {}
+
+    // 线上邀请 → 线下：这是同一幕的直接延续，不是新剧情。必须把邀请理由、
+    // 当前地点和正在做的事锁死，否则模型会自己跳回学校/公司等旧场景。
+    const onlineHandoffBlock = offlineFromOnline ? (
+      '\n\n【本次线下开场 · 必须严格接续线上（最高优先级）】\n'
+      + '这是用户刚刚同意你的线下邀请后直接开始的同一幕，不是新的一天、不是新地点、不是回忆。\n'
+      + (offlineInviteNote ? ('你刚刚在线上邀请对方时说的是：「' + offlineInviteNote + '」。\n') : '')
+      + '第一段必须从线上最后一句话、当前地点和正在做的事继续：谁在哪、谁刚做了什么、接下来发生什么。\n'
+      + '地点和时间以线上最近几轮对话为准：线上说在老家/家里/门口，就写老家/家里/门口；线上说你在送东西、敲门、叫对方开门，就从这里继续。\n'
+      + '严禁跳到学校、教室、食堂、宿舍、公司、餐厅等线上没有出现的地点；严禁写“之前在学校/那次一起去吃”的倒叙；严禁换一件新的事重新开场。\n'
+      + '人物动作要接住邀请理由，例如送砂锅粥就写敲门、开门、接过来、还热着，不要改成别的食物或别的约会。\n'
+    ) : '';
 
     const openingBlock = leadingOpening ? ('【已发生的开场（角色已经说过的内容，请顺着它继续，不要重复）】\n' + leadingOpening + '\n\n') : '';
     // 时间感知（与线上共用 chat_setting_timeAware_<角色id>，默认开启）：让角色知道过了多久、今天是不是假期/周末
@@ -5059,7 +5095,7 @@ ${offlineStyleLibrary()}
               .replace(/{{user}}/g, settings.userName || '对方'));
     const systemPromptStr = (plotOnly || sectionsOnly)
       ? systemPrompt
-      : (settingsPriorityBlock + worldbookFirstBlock + personaBlock + timeBlock + scheduleBlock + anchorBlock + memBlock + onlineBlock + openingBlock + scenePrompt + offlineExitedBlock());
+      : (settingsPriorityBlock + worldbookFirstBlock + personaBlock + timeBlock + scheduleBlock + anchorBlock + memBlock + onlineBlock + onlineHandoffBlock + openingBlock + scenePrompt + offlineExitedBlock());
     // 可编辑的角色扮演 Prompt 模板（js/roleplay-prompt.js），用户可自行修改
     let finalSystemPrompt = systemPromptStr;
     if (!plotOnly && !sectionsOnly) try {
@@ -5070,6 +5106,13 @@ ${offlineStyleLibrary()}
           .replace(/\{\{user\}\}/g, settings.userName || '对方');
       }
     } catch (e) {}
+    // 线上邀请入场：把最关键的「不许换地点/换剧情」压在最后，避免长人设把它冲淡。
+    if (offlineFromOnline && !plotOnly && !sectionsOnly && !bodyOnly) {
+      finalSystemPrompt += '\n\n【线下开场硬约束 · 违反即失败】这一幕是线上对话的直接延续。'
+        + (offlineInviteNote ? ('线上邀请理由是：「' + offlineInviteNote + '」。') : '')
+        + '你必须在线上最后的地点、时间、事件上继续，不能跳回学校/教室/食堂/宿舍/公司等旧场景，不能改成另一件事，不能写成回忆或倒叙。'
+        + '如果线上说的是送砂锅粥、叫对方开门，就从敲门/开门/接过砂锅粥继续。';
+    }
     // 用户规则里最关键的禁令在最后再压一遍：长人设 / 世界书容易把中间的规则冲淡。
     if (!plotOnly && !sectionsOnly) try {
       const hardBans = (rules || []).filter(function (r) {
@@ -6128,14 +6171,17 @@ function offlineLocalImageTags(text, charName) {
   return tags.filter(Boolean).join(', ');
 }
 
-// 当前生图配置是不是 NovelAI（直连 / 代理 / 中转 / 模型名或地址带 nai）。
+// 当前生图配置是不是 NovelAI（直连 / 代理 / 实际模型名或地址带 nai）。
 async function offlineImageIsNai() {
   try {
     if (!window.NanoImage || !NanoImage.getConfig) return false;
     var cfg = await NanoImage.getConfig();
     if (!cfg) return false;
+    // 和 NanoImage.generate 用同一套判定：通用/中转以实际模型为准，
+    // 避免改成 gpt-image 后仍被过期的 imgNaiModelCustom 带偏成 NAI。
+    if (NanoImage.isNaiConfig) return NanoImage.isNaiConfig(cfg);
     var mode = String(cfg.imgApiMode || '').toLowerCase();
-    var model = String(cfg.imgNaiModelCustom || cfg.imgModel || cfg.imgNaiModel || '');
+    var model = String(cfg.imgModel || cfg.imgNaiModelCustom || cfg.imgNaiModel || '');
     var url = String(cfg.imgUrl || '');
     return mode.indexOf('nai-') === 0 || /(?:^|[^a-z])(?:nai|novelai)/i.test(model) || /novelai/i.test(url);
   } catch (e) { return false; }

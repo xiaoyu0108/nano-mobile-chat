@@ -1050,6 +1050,16 @@ const APP_ICONS = {
     return endpoint.replace(/\/+$/, '');
   }
 
+  // 通知所有已打开的聊天帧：Web Push 状态变了，立刻把主动消息配置重同步给 Worker。
+  // chat-core 会重算 enabled 并带上最新 recent，不需要用户再进私聊聊一次。
+  function nudgeAutoPushResync() {
+    try {
+      var w = window;
+      while (w.parent && w.parent !== w) w = w.parent;
+      w.postMessage({ type: 'nanoAutoPushResync' }, '*');
+    } catch (e) {}
+  }
+
   async function enablePush() {
     if (!NP) { toast('推送模块未加载'); return false; }
     // APK 内没有 Web Push：走 Android 原生通知（AlarmManager + 通知栏）。
@@ -1060,6 +1070,7 @@ const APP_ICONS = {
       try {
         await NP.enable(true);
         try { localStorage.setItem('nano_notify_enabled', '1'); } catch (e) {}
+        nudgeAutoPushResync();
         refreshNotify();
         refreshPush();
         toast('已开启 APK 原生通知（不依赖 Google 推送）');
@@ -1107,6 +1118,7 @@ const APP_ICONS = {
       // 强制重建订阅：旧订阅可能绑定着服务端已经换掉的 VAPID 私钥。
       await NP.enable(true);
       localStorage.setItem('nano_notify_enabled', '1');
+      nudgeAutoPushResync();
       var testOk = true;
       try { if (NP.test) await NP.test(); } catch (e) { testOk = false; }
       refreshNotify();

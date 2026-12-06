@@ -83,6 +83,36 @@
         if (/\/images\/generations$/i.test(url) || /\/images\/edits$/i.test(url)) return url.replace(/\/images\/(generations|edits)$/i, '/v1');
         return url + '/v1';
     }
+    // 生图模型只有一个真实来源：非直连模式（通用/中转）永远以 imgModel 为准，
+    // 绝不能再让「NovelAI 参数」里残留的 imgNaiModelCustom 覆盖它。否则用户把
+    // 生图换成 gpt-image 后，请求里仍然会带着旧的 nai-* 模型。
+    function resolveModel(cfg) {
+        cfg = cfg || {};
+        var mode = String(cfg.imgApiMode || 'openai').toLowerCase();
+        var custom = String(cfg.imgNaiModelCustom || '').trim();
+        var generic = String(cfg.imgModel || '').trim();
+        var legacy = String(cfg.imgNaiModel || '').trim();
+        if (mode === 'nai-direct' || mode === 'nai-proxy') return custom || generic || legacy;
+        if (mode === 'nai-relay') return generic || custom || legacy;
+        // 通用模式：主模型字段优先；只有它为空时才容忍用户把「非 NAI 模型」
+        // 填进了 NovelAI 弹窗。旧的 nai-* 残值（含 imgNaiModel）绝不回退，
+        // 否则又会偷偷把通用请求发成 NAI。
+        if (generic) return generic;
+        if (custom && !/(?:^|[^a-z])(?:nai|novelai)/i.test(custom)) return custom;
+        return '';
+    }
+    // 是否按 NovelAI 协议发送：直连/代理必然走 NAI；中转/通用看实际模型名和地址，
+    // 这样 nai-relay 模式下改成 gpt-image 也不会再被当成 NAI。
+    function isNaiConfig(cfg, model) {
+        cfg = cfg || {};
+        var mode = String(cfg.imgApiMode || 'openai').toLowerCase();
+        if (mode === 'nai-direct' || mode === 'nai-proxy') return true;
+        var m = model == null ? resolveModel(cfg) : String(model || '');
+        if (/(?:^|[^a-z])(?:nai|novelai)/i.test(m)) return true;
+        // 只有模型为空时才用地址兜底：域名里带 novelai 的中转也可能提供 gpt-image，
+        // 用户已经选了明确模型时必须以模型为准，不能再偷偷按 NAI 发。
+        return !m && /novelai/i.test(String(cfg.imgUrl || ''));
+    }
     function dataUrlToBlob(u) {
         var comma = u.indexOf(',');
         var mime = (u.slice(5, comma).split(';')[0]) || 'image/png';
@@ -222,8 +252,12 @@
         var male = /他|男生|男孩|少年|男性|男朋友|男友|老公|哥哥|弟弟|爸爸|先生|男人/.test(s);
         var intimateHint = /做爱|性交|交合|插入|抽插|口交|前戏|缠绵|肌肤相贴|抱在怀里|高潮/.test(s);
         var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻|靠在一起/.test(s) || intimateHint || (female && male);
+        // 只有明确出现性别/人物时才补人数 tag。纯场景（窗边茶几、咖啡杯、海湾夜景）
+        // 不再强行塞 1girl/solo，否则男角色或空景都会被本地兜底画成女生。
+        var hasPerson = couple || female || male || /人物|角色|身影|背影|侧脸|五官|表情|眼神|站在|坐在|躺着|趴在|靠在|穿着|戴着/.test(s);
         if (couple) add(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
-        else { add(female ? '1girl' : (male ? '1boy' : '1girl')); add('solo'); }
+        else if (female) { add('1girl'); add('solo'); }
+        else if (male) { add('1boy'); add('solo'); }
 
         // 头发 / 眼睛 / 皮肤
         hit(/黑茶色|深棕.*发|茶色.*发|棕.*发|褐色.*发/, ['brown hair']);
@@ -395,7 +429,7 @@
         hit(/过肩/, ['over-the-shoulder']);
         hit(/广角|全景/, ['wide shot']);
         hit(/景深|虚化|散景/, ['depth of field', 'bokeh']);
-        if (!seen['close-up'] && !seen['full body'] && !seen['upper body']) add('upper body');
+        if (hasPerson && !seen['close-up'] && !seen['full body'] && !seen['upper body']) add('upper body');
         // 保留提示词里已经写好的英文 tag（画师串 / 质量 / 外貌 / 服装等），
         // 只把中文部分翻译成 tag，避免本地转换把用户原来的英文风格整体丢掉。
         s.split(/[\n,，。；;]+/).forEach(function (seg) {
@@ -408,6 +442,67 @@
         add('cinematic lighting');
         add('detailed');
         return out.join(', ');
+    }
+
+    // 中文画面 → 英文 Danbooru tag。NAI 只认英文 tag，本地词表会丢掉「木质茶几/
+    // 星巴克杯/日语备注/海湾夜景」这类具体细节，所以优先让主文本模型改写一次；
+    // 主 API 不可用时再退回 localTags。这样重 roll 改提示词才会真正生效。
+    async function rewriteForNai(input, opts) {
+        var src = String(input == null ? '' : input).trim();
+        if (!src) return '';
+        // 已经是英文 tag / 自然语言时不再多调一次文本 API。
+        if (!/[\u3400-\u9fff]/.test(src)) return src;
+        opts = opts || {};
+        try {
+            var cfg = await getConfig();
+            var base = String((cfg && cfg.mainUrl) || '').trim();
+            var key = String((cfg && cfg.mainKey) || '').trim();
+            var model = String((cfg && cfg.mainModel) || '').trim();
+            if (base && key) {
+                base = base.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
+                if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
+                var castLines = (Array.isArray(opts.characters) ? opts.characters : []).map(function (c) {
+                    return (c && c.isUser ? 'user' : 'char') + (c && c.name ? ('「' + c.name + '」') : '') + '：' + String((c && c.prompt) || '');
+                }).filter(function (line) { return line && !/:$/.test(line); }).join('\n');
+                var sys = '你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 tag，用英文逗号分隔。\n'
+                    + '必须保留画面中实际出现的内容：人数与性别、发型/发色/瞳色、服装、动作/表情、地点、关键道具、镜头、构图、光线、时间、氛围。\n'
+                    + '纯场景（例如窗边茶几、咖啡杯、海湾夜景）不要硬加人物；画面里没有的人不要写。人物性别、发色、服装禁止互换。\n'
+                    + '保留原文里已有的英文画师串 / 质量词（masterpiece、best quality 等），不要删掉。\n'
+                    + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。';
+                var usr = (castLines ? ('人物设定：\n' + castLines + '\n') : '') + '画面描述：\n' + src;
+                var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 12000) : null;
+                var resp;
+                try {
+                    resp = await fetch(base + '/chat/completions', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+                        body: JSON.stringify({
+                            model: model || 'gpt-4o-mini',
+                            messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
+                            max_tokens: 260,
+                            temperature: 0.35,
+                            stream: false
+                        }),
+                        signal: ctrl ? ctrl.signal : undefined
+                    });
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+                if (resp && resp.ok) {
+                    var data = await resp.json();
+                    var text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+                    text = String(text).replace(/```[a-zA-Z]*/g, '').replace(/^tags?\s*[:：]\s*/i, '').replace(/^["“”'\s]+|["“”'\s]+$/g, '').replace(/\s*\n+\s*/g, ', ').trim();
+                    // 只要还有中文、或模型在道歉/拒绝，就当改写失败，避免把拒绝话术
+                    // 当成 tag 发给 NAI。
+                    if (text && /(?:i'?m sorry|i cannot|i can'?t|unable to|as an ai|sorry,)/i.test(text)) {
+                        return localTags(src);
+                    }
+                    if (text && /[a-z]/i.test(text) && !/[\u3400-\u9fff]/.test(text)) return text.slice(0, 1200);
+                }
+            }
+        } catch (e) {}
+        return localTags(src);
     }
 
     var CAST_TRAIT_TAG = /\b(?:hair(?:ed)?|eyes?|skin|freckles|heterochromia|beard|mustache|eyebrows|eyelashes)\b/i;
@@ -496,11 +591,9 @@
         var isNaiMode = mode.indexOf('nai-') === 0;
         var rawUrl = String(cfg.imgUrl || '').trim();
         var key = String(cfg.imgKey || '').trim();
-        // 不内置模型：直连/代理只认手填的模型 ID；中转站允许手填或使用拉取的下拉模型。
+        // 不内置模型：直连/代理只认手填的模型 ID；中转站/通用以实际选中的模型为准。
         var directOrProxy = (mode === 'nai-direct' || mode === 'nai-proxy');
-        var model = directOrProxy
-            ? String(cfg.imgNaiModelCustom || '').trim()
-            : String(cfg.imgNaiModelCustom || cfg.imgModel || cfg.imgNaiModel || '').trim();
+        var model = resolveModel(cfg);
         if (!key && mode !== 'nai-proxy') throw new Error('请先在 API → 生图里填写 Key');
         if (!model) throw new Error(directOrProxy
             ? 'NovelAI 直连/代理请在「NovelAI 参数设置」里填写模型 ID'
@@ -508,7 +601,15 @@
         if (mode === 'nai-direct' && !rawUrl) rawUrl = 'https://image.novelai.net';
         if (!isNaiMode && !rawUrl) throw new Error('请先在 API → 生图里配置地址、Key 和模型');
 
-        var isNai = isNaiMode || /(?:^|[^a-z])(?:nai|novelai)/i.test(model) || /novelai/i.test(rawUrl);
+        var isNai = isNaiConfig(cfg, model);
+        // NAI 请求体里的模型直接用上面解析出来的实际模型，避免 buildPayload 又读到旧的自定义模型。
+        var bodyCfg = cfg;
+        if (isNai) {
+            bodyCfg = {};
+            for (var bk in cfg) { if (Object.prototype.hasOwnProperty.call(cfg, bk)) bodyCfg[bk] = cfg[bk]; }
+            bodyCfg.imgNaiModelCustom = model;
+            bodyCfg.imgNaiModel = model;
+        }
         var prompts = {};
         try { prompts = await getPrompts(); } catch (e) { prompts = {}; }
         var positive = joinPrompt(prompts && prompts.positive);
@@ -519,7 +620,7 @@
         // 已由生图室等调用方自己拼过的不要重复加；否则把 API 里的画师串/风格词放在最前面。
         if (positive && finalPrompt.indexOf(positive) < 0) finalPrompt = positive + ', ' + finalPrompt;
 
-        var cast = normalizeCharacters(opts.characters, isNaiMode || isNai);
+        var cast = normalizeCharacters(opts.characters, isNai);
         if (cast.length) {
             if (isNai) {
                 finalPrompt = syncCastComposition(stripCastAppearance(finalPrompt, cast.length), cast);
@@ -537,11 +638,20 @@
                 finalPrompt += '\n【单张画面】只画一个瞬间，不要分镜、多格、连环画、拼图或电影分镜。';
             }
         }
+        // NAI 只认英文 tag：中文提示词先交给主模型改写成 tag，保留具体场景/道具/
+        // 性别和动作；主 API 不可用时才退回本地词表。这样修改提示词后重 roll 才会变。
+        if (isNai && /[\u3400-\u9fff]/.test(finalPrompt) && opts.rewritePrompt !== false) {
+            try {
+                finalPrompt = await rewriteForNai(finalPrompt, { characters: cast });
+            } catch (e) {
+                finalPrompt = localTags(finalPrompt) || finalPrompt;
+            }
+        }
 
         var faceRefs = Array.isArray(opts.faceRefs) ? opts.faceRefs.filter(function (x) { return !!x; }) : [];
         var faceRef = String(opts.faceRef || faceRefs[0] || '');
         if (!faceRefs.length && faceRef) faceRefs = [faceRef];
-        if (faceRefs.length && !isNaiMode) {
+        if (faceRefs.length && !isNai) {
             if (!/face lock|same face|consistent facial|character reference/i.test(finalPrompt)) {
                 finalPrompt += ', same face, consistent facial features, same hairstyle, character reference, (face lock:1.2)';
             }
@@ -551,7 +661,7 @@
         }
 
         var width = 1024, height = 1024;
-        if (isNaiMode) {
+        if (isNai) {
             width = Number(cfg.imgNaiWidth) || 832;
             height = Number(cfg.imgNaiHeight) || 1216;
         } else if (opts.size) {
@@ -582,7 +692,7 @@
         // NovelAI 原生 / 自定义 Worker：POST /ai/generate-image，返回 ZIP 或图片。
         if (isNaiMode && mode !== 'nai-relay') {
             var endpoint = naiEndpoint(rawUrl, mode);
-            var naiBody = buildNaiBody(cfg, finalPrompt, negative, width, height, opts);
+            var naiBody = buildNaiBody(bodyCfg, finalPrompt, negative, width, height, opts);
             var naiResp;
             try {
                 var naiHeaders = {
@@ -621,7 +731,7 @@
                 if (er.ok) return await readImageResponse(er, persist);
             } catch (e) {}
         }
-        var params = buildNaiBody(cfg, finalPrompt, negative, width, height, opts);
+        var params = buildNaiBody(bodyCfg, finalPrompt, negative, width, height, opts);
         var body = {
             model: model,
             prompt: finalPrompt,
@@ -671,6 +781,9 @@
         getConfig: getConfig,
         getPrompts: getPrompts,
         buildNaiBody: buildNaiBody,
+        resolveModel: resolveModel,
+        isNaiConfig: isNaiConfig,
+        rewriteForNai: rewriteForNai,
         localTags: localTags,
         characterTags: characterTags
     };
