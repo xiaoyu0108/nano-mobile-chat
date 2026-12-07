@@ -1114,6 +1114,92 @@ async function jsonDataToNative(data, filename, onPct) {
     try { window.NanoApp.endSave(); } catch (e) {}
 }
 
+// ================= 浏览器流式保存（File System Access） =================
+// 支持 showSaveFilePicker 的浏览器（Chrome / Edge 桌面版）可以边读 IndexedDB
+// 边写文件，不再把整份 JSON / ZIP 留在内存里；这样大备份也不会被系统重启。
+function canStreamSaveToFile() {
+    return typeof window.showSaveFilePicker === 'function' && typeof TextEncoder !== 'undefined';
+}
+function pickSaveFileHandle(filename, mime, desc) {
+    const ext = '.' + (String(filename).split('.').pop() || 'bak');
+    return window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: desc || 'Nano 备份', accept: { [mime || 'application/octet-stream']: [ext] } }]
+    });
+}
+class FileSystemSink {
+    constructor(writable) {
+        this.writable = writable;
+        this.offset = 0;
+        this.chain = Promise.resolve();
+        this.failed = null;
+    }
+    write(bytes) {
+        if (!bytes) return this.chain;
+        const b = (bytes instanceof Uint8Array) ? bytes : new TextEncoder().encode(String(bytes));
+        if (!b.length) return this.chain;
+        this.offset += b.length;
+        this.chain = this.chain.then(() => {
+            if (this.failed) throw this.failed;
+            return this.writable.write(b);
+        }).catch((e) => {
+            this.failed = e;
+            throw e;
+        });
+        return this.chain;
+    }
+    writeString(str) { return this.write(new TextEncoder().encode(String(str))); }
+    flush() { return this.chain; }
+    close() { return this.chain.then(() => this.writable.close()); }
+    abort(err) {
+        try { return this.writable.abort(err); } catch (e) { return Promise.resolve(); }
+    }
+}
+async function writeJsonStreamToSink(sink, opts, onProgress) {
+    let records = 0;
+    for await (const part of streamBackupJsonChunks(opts, function () { records++; })) {
+        await sink.write(part);
+        if (typeof onProgress === 'function' && records % 25 === 0) onProgress(records, sink.offset);
+    }
+    await sink.close();
+}
+// JSZip 生成流 → 直接写文件；用 pause/resume 做背压，内存里只留当前压缩块。
+function generateZipToSink(zip, sink, onPct) {
+    return new Promise(function (resolve, reject) {
+        let stream;
+        try {
+            stream = zip.generateInternalStream({
+                type: 'uint8array',
+                compression: 'DEFLATE',
+                compressionOptions: { level: 6 },
+                streamFiles: true
+            });
+        } catch (e) { reject(e); return; }
+        let failed = null;
+        stream.on('data', function (chunk, meta) {
+            if (failed || !chunk || !chunk.length) return;
+            stream.pause();
+            sink.write(chunk).then(function () {
+                if (typeof onPct === 'function' && meta && typeof meta.percent === 'number') onPct(meta.percent / 100);
+                if (!failed) stream.resume();
+            }).catch(function (err) {
+                failed = err || new Error('写入文件失败');
+                reject(failed);
+            });
+        });
+        stream.on('error', function (err) {
+            if (failed) return;
+            failed = err || new Error('ZIP 生成失败');
+            reject(failed);
+        });
+        stream.on('end', function () {
+            if (failed) return;
+            sink.close().then(resolve).catch(reject);
+        });
+        try { stream.resume(); } catch (e) { reject(e); }
+    });
+}
+
 /** 导出为 JSON（binary=false 时跳过图片/语音，做轻量备份） */
 async function exportJson(opts) {
     opts = opts || {};
@@ -1122,6 +1208,30 @@ async function exportJson(opts) {
     try {
         setProgress(2, '读取数据库…');
         const name = timestampName('Nano', 'json');
+        // 桌面浏览器：直接流式写用户选的文件，不走 collectAllData，也不限制总大小。
+        if (!hasNativeChunkSave() && canStreamSaveToFile()) {
+            let writable = null;
+            try {
+                const handle = await pickSaveFileHandle(name, 'application/json', 'Nano JSON 备份');
+                writable = await handle.createWritable();
+            } catch (e) {
+                if (e && e.name === 'AbortError') return;
+            }
+            if (writable) {
+                const sink = new FileSystemSink(writable);
+                try {
+                    setProgress(10, '流式写入…');
+                    await writeJsonStreamToSink(sink, { binary: binary }, function (records, bytes) {
+                        setProgress(50, '已写入 ' + records + ' 条 · ' + fmtBytes(bytes));
+                    });
+                } catch (e) {
+                    try { await sink.abort(e); } catch (e2) {}
+                    throw e;
+                }
+                setProgress(100, '完成');
+                return;
+            }
+        }
         if (hasNativeChunkSave()) {
             // APK：从 IndexedDB 逐条读取、逐条写盘，200MB+ 也不会把整库 / 整段 JSON 堆进内存。
             setProgress(30, '流式写入…');
@@ -1221,13 +1331,23 @@ async function exportZip(opts) {
     opts = opts || {};
     const binary = opts.binary !== false;
     showProgress(binary ? '正在导出 ZIP（含图片/语音）' : '正在导出 ZIP（轻量）');
+    let fsSink = null;
     try {
+        const zipName = timestampName('Nano', 'zip');
+        // 桌面浏览器：先选好文件，边压缩边写盘；不在内存里保留完整 ZIP。
+        if (!hasNativeChunkSave() && canStreamSaveToFile()) {
+            try {
+                const handle = await pickSaveFileHandle(zipName, 'application/zip', 'Nano ZIP 备份');
+                fsSink = new FileSystemSink(await handle.createWritable());
+            } catch (e) {
+                if (e && e.name === 'AbortError') return;
+            }
+        }
         if (hasNativeChunkSave()) {
             // APK：自己写 ZIP 流，逐条读 IndexedDB、逐条写盘；
             // 不再把 JSZip 对象和整个压缩包留在内存里。
             setProgress(30, '流式打包…');
-            const name = timestampName('Nano', 'zip');
-            await streamZipToNative({ binary: binary }, name, function (bytes) {
+            await streamZipToNative({ binary: binary }, zipName, function (bytes) {
                 setProgress(50, '已写入 ' + fmtBytes(bytes));
             });
             setProgress(100, '完成');
@@ -1335,13 +1455,23 @@ async function exportZip(opts) {
         zip.file('meta.json', JSON.stringify(meta));
 
         setProgress(30, '打包 ZIP…');
-        const name = timestampName('Nano', 'zip');
-        const blob = await generateZipBlob(zip, function (p) {
-            setProgress(30 + p * 65, '压缩 ' + Math.round(p * 100) + '%');
-        });
-        setProgress(97, '准备保存…');
-        await downloadBlob(blob, name);
+        if (fsSink) {
+            await generateZipToSink(zip, fsSink, function (p) {
+                setProgress(30 + p * 65, '压缩 ' + Math.round(p * 100) + '%');
+            });
+        } else {
+            const blob = await generateZipBlob(zip, function (p) {
+                setProgress(30 + p * 65, '压缩 ' + Math.round(p * 100) + '%');
+            });
+            setProgress(97, '准备保存…');
+            await downloadBlob(blob, zipName);
+        }
         setProgress(100, '完成');
+    } catch (e) {
+        if (fsSink) {
+            try { await fsSink.abort(e); } catch (e2) {}
+        }
+        throw e;
     } finally {
         setTimeout(hideProgress, 900);
     }

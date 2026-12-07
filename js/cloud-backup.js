@@ -89,21 +89,6 @@
     }
 
     // ================= 压缩 =================
-    async function gzipBytes(bytes) {
-        if (typeof CompressionStream !== 'undefined') {
-            try {
-                var cs = new CompressionStream('gzip');
-                var stream = new Blob([bytes]).stream().pipeThrough(cs);
-                var ab = await new Response(stream).arrayBuffer();
-                return { bytes: new Uint8Array(ab), gzip: true };
-            } catch (e) {}
-        }
-        if (window.pako && typeof window.pako.gzip === 'function') {
-            try { return { bytes: window.pako.gzip(bytes), gzip: true }; } catch (e) {}
-        }
-        return { bytes: bytes, gzip: false };
-    }
-
     async function gunzipBytes(bytes) {
         if (!(bytes && bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b)) return bytes;
         if (typeof DecompressionStream !== 'undefined') {
@@ -136,37 +121,6 @@
 
     async function confirmFullBinary() {
         return confirm('包含图片 / 语音会把完整数据一起上传到云端，体积可能很大。\n\n备份已改为流式压缩 + 分片上传，不再限制总大小；数据越大耗时越长，请保持页面在前台。继续？');
-    }
-
-    async function packBackup(opts) {
-        opts = opts || {};
-        var useBinary = !!opts.binary;
-        // 自动备份和手动备份可能同时跑（首页有隐藏的自动备份 iframe）：
-        // 用 localStorage 锁避免两份全量数据同时进内存，直接触发 App 重启。
-        var lockAt = 0;
-        try { lockAt = parseInt(localStorage.getItem(BACKUP_LOCK_KEY) || '0', 10) || 0; } catch (e) {}
-        if (lockAt && Date.now() - lockAt < 5 * 60 * 1000) {
-            throw new Error('另一个备份正在进行，请等它完成后再试');
-        }
-        try { localStorage.setItem(BACKUP_LOCK_KEY, String(Date.now())); } catch (e) {}
-        try {
-            if (typeof collectAllData !== 'function') throw new Error('备份模块未加载，请刷新页面');
-            setProgress(4, useBinary ? '读取数据库…' : '读取数据库（轻量备份：跳过图片 / 语音）…');
-            var data = await collectAllData({ binary: useBinary });
-            stripCloudSecrets(data);
-            setProgress(38, '序列化数据…');
-            var json = JSON.stringify(data);
-            data = null;   // 尽早释放整份对象，降低大备份的内存峰值
-            var raw = new TextEncoder().encode(json);
-            json = null;
-            var jsonBytes = raw.length;
-            setProgress(48, '压缩数据…');
-            var gz = await gzipBytes(raw);
-            raw = null;
-            return { jsonBytes: jsonBytes, bytes: gz.bytes, gzip: gz.gzip };
-        } finally {
-            try { localStorage.removeItem(BACKUP_LOCK_KEY); } catch (e) {}
-        }
     }
 
     // 逐段序列化备份对象：每处理完一个 store / 一条记录就释放引用，
@@ -214,6 +168,30 @@
         yield '}';
     }
 
+    // 老浏览器没有 CompressionStream：用 pako 的流式 Deflate 边读边压，
+    // 同样不把整库 / 整段 JSON / 完整 gzip 同时留在内存里。
+    async function packBackupStreamPako(opts, onChunk, onProgress) {
+        var useBinary = !!opts.binary;
+        var def = new window.pako.Deflate({ gzip: true });
+        var queue = [];
+        def.onData = function (chunk) { if (chunk && chunk.length) queue.push(chunk); };
+        var total = 0;
+        try {
+            for await (var part of streamBackupJsonChunks({ binary: useBinary })) {
+                var enc = new TextEncoder().encode(part);
+                total += enc.length;
+                def.push(enc, false);
+                while (queue.length) await onChunk(queue.shift());
+                if (onProgress) onProgress(total, 0);
+            }
+            def.push(new Uint8Array(0), true);
+            while (queue.length) await onChunk(queue.shift());
+        } finally {
+            try { def.onData = null; } catch (e) {}
+        }
+        return { jsonBytes: total, gzip: true };
+    }
+
     // 流式打包：压缩结果按块交给 onChunk（逐片上传），不在内存里保留完整的压缩包和 base64。
     async function packBackupStream(opts, onChunk, onProgress) {
         opts = opts || {};
@@ -232,7 +210,9 @@
             var canCompress = typeof CompressionStream !== 'undefined';
             // 新版本支持直接从 IndexedDB 逐条生成 JSON：不先 collectAllData，
             // 200MB+ 的云端备份也不会因为“整库 + 整段 JSON”同时进内存而重启。
-            var directStream = canCompress && typeof streamBackupJsonChunks === 'function';
+            var canPakoStream = !canCompress && typeof streamBackupJsonChunks === 'function' &&
+                !!(window.pako && typeof window.pako.Deflate === 'function');
+            var directStream = typeof streamBackupJsonChunks === 'function' && (canCompress || canPakoStream);
             var data = null;
             if (!directStream) {
                 data = await collectAllData({ binary: useBinary });
@@ -281,7 +261,11 @@
                 }
                 return { jsonBytes: totalBytes, gzip: true };
             }
-            // 老浏览器没有 CompressionStream：退回整段序列化 + pako。
+            if (canPakoStream) {
+                // 老 WebView：pako 流式压缩，不 collectAllData、不整段 JSON.stringify。
+                return await packBackupStreamPako(opts, onChunk, onProgress);
+            }
+            // 最后兜底：连流式 JSON / pako 都没有的极老浏览器。
             var json = JSON.stringify(data);
             data = null;
             var raw = new TextEncoder().encode(json);
@@ -1089,12 +1073,22 @@
                     throw e;
                 }
             } else {
-                var pack = await packBackup({ binary: useBinary });
-                setProgress(65, '上传 ' + fmtSize(pack.bytes.length) + '…');
+                // 没有流式请求体：仍然流式压缩，只累计压缩后的分块，避免整库 + JSON 同时进内存。
+                var parts = [];
+                await packBackupStream(
+                    { binary: useBinary },
+                    async function (chunk) { parts.push(chunk); },
+                    function (done, total) {
+                        var pct = total ? Math.round(5 + 55 * (done / total)) : 5;
+                        setProgress(pct, '压缩 ' + fmtSize(done) + (total ? ' / ' + fmtSize(total) : '') + '…');
+                    }
+                );
+                var body = new Blob(parts, { type: 'application/octet-stream' });
+                setProgress(65, '上传 ' + fmtSize(body.size) + '…');
                 data = await cfJson('/put?key=' + encodeURIComponent(key) + '&meta=' + meta, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/octet-stream' },
-                    body: pack.bytes
+                    body: body
                 });
             }
             if (!data || data.ok === false) throw new Error((data && data.error) || '上传失败');
@@ -1376,7 +1370,7 @@
         document.querySelectorAll('[data-toggle]').forEach(bindToggle);
 
         var back = $('cloudBack');
-        if (back) back.addEventListener('click', function () { location.href = 'backup.html?v=20261207c'; });
+        if (back) back.addEventListener('click', function () { location.href = 'backup.html?v=20261207d'; });
 
         var ghSave = $('ghSave'); if (ghSave) ghSave.addEventListener('click', ghConnect);
         var ghUploadBtn = $('ghUpload'); if (ghUploadBtn) ghUploadBtn.addEventListener('click', ghUpload);

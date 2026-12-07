@@ -64,14 +64,14 @@
             </button>
         </section>
         <div class="section-footer">
-            导出全部数据：IndexedDB、localStorage、sessionStorage。图片 / 语音多时，建议取消勾选「包含图片 / 语音」做轻量备份，或改用 ZIP / 云端备份。<b>APK 端会边导出边分块写入下载目录</b>，不会再一次性把整份文件塞进内存；旧版 APK 会自动分卷，导入时请多选全部分卷。浏览器端 JSON 完整备份仍需 base64，体积和内存占用最大，手机容易失败。<b>ZIP</b> 需要 JSZip（已内置，联网时也可回退 CDN）。
+            导出全部数据：IndexedDB、localStorage、sessionStorage。<b>APK 端和桌面浏览器会边读边写文件</b>，不限制备份总大小，也不会把整份备份塞进内存；云端备份使用流式压缩 + 分片上传，同样不限制总大小。只有极旧浏览器既不支持直接存盘、又选择「JSON + 包含图片 / 语音」时，才会做保护性体积检查，避免内存不足重启；这种情况请改用 ZIP、云端备份或 APK。旧版 APK 的大文件会自动分卷，导入时请多选全部分卷。
         </div>
 
         <!-- ================= 云端备份 ================= -->
         <section class="list-group">
             <div class="section-title">云端备份</div>
 
-            <button class="list-item" onclick="location.href='cloud-backup.html'">
+            <button class="list-item" onclick="location.href='cloud-backup.html?v=20261207d'">
                 <div class="item-left">
                     <div class="item-icon icon-green">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -207,7 +207,7 @@
     </div>
 
     <script defer src="../js/jszip.min.js"></script>
-    <script defer src="../js/backup.js?v=20261207c"></script>
+    <script defer src="../js/backup.js?v=20261207d"></script>
 <script defer src="../js/api-float.js"></script>
 </body>
 </html>
