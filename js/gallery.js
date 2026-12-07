@@ -105,6 +105,7 @@
         var x = list[index];
         lbImg.classList.remove('zoom');
         lbImg.src = x.url;
+        try { if (window.NanoSaveImage) window.NanoSaveImage.warm(x.url); } catch (e) {}
         lbMeta.textContent = [x.source || '', x.charName || '', x.prompt || ''].filter(Boolean).join(' · ') || '图片';
         lbPrev.disabled = index <= 0;
         lbNext.disabled = index >= list.length - 1;
@@ -147,6 +148,7 @@
         if (!x) return;
         var name = downloadName(x);
         var url = x.url;
+        if (window.NanoSaveImage) { window.NanoSaveImage.save(url, { name: name }); return; }
         function saveBlob(blob) {
             // iOS 走系统分享（半屏原生面板）：不会全屏卡在下载页，也能直接存相册。
             if (shareOnIOS(blob, name)) return;

@@ -483,6 +483,13 @@ if (offlineFromOnline && offlineMeetAt && !OFFLINE_PREVIEW) {
       const _d = new Date();
       const _nm = '见面 · ' + (_d.getMonth() + 1) + '/' + _d.getDate() + ' '
         + String(_d.getHours()).padStart(2, '0') + ':' + String(_d.getMinutes()).padStart(2, '0');
+      // 记住上一段线下存档：线上邀请进入的新「见面」是空的，但模型仍必须
+      // 知道上一次线下已经发生过什么（例如已经订婚），不能把关系倒退回去。
+      try {
+        if (isStoryScene(offlineScene)) {
+          localStorage.setItem('nano_offline_prev_scene_' + (offlineChatId || 'none'), offlineScene);
+        }
+      } catch (e) {}
       offlineScene = newStory(_nm);
       localStorage.setItem(SCENE_KEY, offlineScene);
       localStorage.setItem(seenKey, String(offlineMeetAt));
@@ -580,6 +587,41 @@ const OFFLINE_PLOT_ONLY_PROMPT = '你是剧情推荐生成器。根据最近剧�
   + '只按下面格式输出，不要输出正文或其他内容，也不要照抄示例文字：\n'
   + '[plot:走向1\n走向2\n走向3\n走向4\n走向5]';
 let lastOfflineFinishReason = '';
+// 从设置 / 额外规则 / 文风里解析出来的目标字数（例如用户写了「超过 12000 字」）。
+// 字数兜底用它，而不是只看设置页的 default 1500，否则长番外会在第一次 stop 就收尾。
+let lastOfflineWordTarget = 0;
+function offlineDetectWordTarget(text) {
+  var s = String(text || '');
+  var best = 0;
+  try {
+    var re = /(\d{1,3}(?:,\d{3})+|\d{3,6})\s*(?:个)?字/g;
+    var m;
+    while ((m = re.exec(s))) {
+      var n = parseInt(String(m[1]).replace(/,/g, ''), 10) || 0;
+      if (n > best) best = n;
+    }
+    // 「一万二千字」这类中文数字：只处理常见的一万 / 两万 / 一万二。
+    var cn = /([一二两三四五六七八九十]+)\s*万\s*([一二三四五六七八九千百]*)?\s*字/.exec(s);
+    if (cn) {
+      var map = { '一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9, '十': 10 };
+      var wan = map[cn[1]] || 0;
+      var rest = String(cn[2] || '');
+      var extra = 0;
+      if (rest) {
+        var rm = /^([一二三四五六七八九])\s*千/.exec(rest);
+        if (rm) extra += (map[rm[1]] || 0) * 1000;
+        var bm = /([一二三四五六七八九])\s*百/.exec(rest);
+        if (bm) extra += (map[bm[1]] || 0) * 100;
+        // 「一万二」= 一万二千
+        if (!rm && !bm && /^[一二三四五六七八九]$/.test(rest)) extra += (map[rest] || 0) * 1000;
+      }
+      var cnNum = wan * 10000 + extra;
+      if (cnNum > best) best = cnNum;
+    }
+  } catch (e) {}
+  // 上限防止误解析出离谱数字导致无限续写。
+  return best > 0 ? Math.min(best, 60000) : 0;
+}
 // 告诉外壳「线下正在生成/总结」，回线上时只隐藏、不要销毁 iframe。
 function setOfflineBusy(on, id) {
   try {
@@ -4210,22 +4252,29 @@ function visibleCharCount(content) {
 }
 // 字数硬性兜底：不足或被 max_tokens 截断就接着往下写，直到达到最低字数（最多补 5 段）
 async function ensureOfflineLength(reply, history, continueMode) {
-  const target = parseInt(settings.wordCount, 10) || 0;
-  // 字数已够但 finish_reason=length，说明正文其实被截断了，也要继续补完。
-  if (!target && lastOfflineFinishReason !== 'length') return reply;
+  const settingTarget = parseInt(settings.wordCount, 10) || 0;
+  const detectTarget = lastOfflineWordTarget || 0;
+  // 普通聊天（默认 1500 字）不额外续写，避免每轮都重复消耗 API；
+  // 只有用户明确要长文（例如番外 12000 字）或本轮被 max_tokens 截断时才兜底。
+  const explicitLong = settingTarget >= 4000 || detectTarget >= 4000;
+  if (!explicitLong && lastOfflineFinishReason !== 'length') return reply;
+  const target = explicitLong ? Math.min(60000, Math.max(settingTarget, detectTarget)) : settingTarget;
   let text = String(reply || '');
   let n = visibleCharCount(text);
   let tries = 0;
+  // 目标越长需要补的段数越多；12000 字最多约 15 段，整体上限 24 段防止死循环。
+  const maxTries = target > 0 ? Math.min(24, Math.max(5, Math.ceil(target / 800))) : 6;
   let extraPlots = [];
   let extraThinking = '';
   let extraHeart = '';
   let extraBars = [];
   let extraBody = [];
-  while ((n < target || lastOfflineFinishReason === 'length') && tries < 5) {
+  while ((n < target || lastOfflineFinishReason === 'length') && tries < maxTries) {
     const need = Math.max(0, target - n);
     let raw = '';
     try {
-      raw = await callMainAPI(history.concat([{ role: 'assistant', content: text }]), { continue: true, minExtra: need > 0 ? need : 0 });
+      // 每次续写只要求写 2500 字左右，避免让模型一口气硬凑 10000+ 字而草草收尾。
+      raw = await callMainAPI(history.concat([{ role: 'assistant', content: text }]), { continue: true, minExtra: need > 0 ? Math.min(need, 2500) : 0 });
     } catch (e) { break; }
     const extra = extractMeta(raw);
     if (extra.plots && extra.plots.length && !extraPlots.length) extraPlots = extra.plots.slice(0, 5);
@@ -4235,10 +4284,23 @@ async function ensureOfflineLength(reply, history, continueMode) {
     if (extra.body && extra.body.length && !extraBody.length) extraBody = extra.body.slice();
     const add = String(extra.text || '').replace(/\s+$/g, '').trim();
     if (visibleCharCount(add) < 20) break;
-    // 补写内容插到正文末尾、元标签之前，避免被当成 [plot]/<think> 的内容
-    const metaHit = text.search(/\[\s*(?:heart|心声|plot|身体|生理|body|bar|状态栏|status)\s*[:：]/i);
-    const next = metaHit >= 0
-      ? (text.slice(0, metaHit).replace(/\s+$/g, '') + '\n\n' + add + '\n\n' + text.slice(metaHit))
+    // 补写内容要接在「正文末尾」。heart 在正文前面，不能把补写插到 heart 前面，
+    // 否则 extractMeta 之后正文顺序会变成「新内容 + 旧内容」。这里只找正文后面的
+    // plot / 身体 / bar / 状态栏 作为插入点。
+    let searchFrom = 0;
+    const heartStart = text.search(/[\[【]\s*(?:heart|心声|内心|心理|独白|OS)\s*[:：]/i);
+    if (heartStart >= 0) {
+      let heartClose = text.indexOf(']', heartStart);
+      const fullClose = text.indexOf('】', heartStart);
+      if (fullClose >= 0 && (heartClose < 0 || fullClose < heartClose)) heartClose = fullClose;
+      if (heartClose >= 0) searchFrom = heartClose + 1;
+    }
+    const tailMetaRe = /[\[【]\s*(?:plot|剧情推荐|剧情走向|剧情|身体|生理|body|bar|状态栏|status)\s*(?:[:：\]】]|$)/gi;
+    tailMetaRe.lastIndex = searchFrom;
+    let insertAt = -1, tm;
+    while ((tm = tailMetaRe.exec(text))) insertAt = tm.index;
+    const next = insertAt >= 0
+      ? (text.slice(0, insertAt).replace(/\s+$/g, '') + '\n\n' + add + '\n\n' + text.slice(insertAt))
       : (text.replace(/\s+$/g, '') + '\n\n' + add);
     const nn = visibleCharCount(next);
     if (nn <= n) break;
@@ -4445,6 +4507,11 @@ async function requestReply(opts) {
     // 只允许一次请求：失败就如实报错，不自动重发同一轮（避免用户不知情时重复扣费）。
     result = await callMainAPI(history, { continue: continueMode });
     let reply = typeof result === 'string' ? result : (result?.reply ?? result?.content ?? result?.message ?? '');
+    // 字数兜底：不足目标字数、或被 max_tokens 截断时自动续写补齐。
+    // 长番外（例如用户要求 12000 字）不会再在第一屏就停住。
+    if (reply) {
+      try { reply = await ensureOfflineLength(reply, history, continueMode); } catch (e) { console.warn('[offline] 字数兜底失败:', e && e.message); }
+    }
     // 一次 API 调用直接生成完整回复（正文 + thinking/heart/plot/状态栏）。
     // 缺失字段不再自动追加请求补生成，避免在用户不知情时重复消耗 API。
     try {
@@ -4972,7 +5039,10 @@ ${offlineStyleLibrary()}
         list = (mem && Array.isArray(mem.value)) ? mem.value : [];
       }
       list = Array.isArray(list) ? list : [];
-      const query = history.slice(-6).map(function (h) { return String(h.content || '').slice(0, 80); }).join(' ');
+      // 除了最近对话，再补上关系关键词，避免「订婚/结婚」这类关键记忆因为
+      // 当前在聊做饭、开门而被相似度排序挤掉。
+      const query = history.slice(-6).map(function (h) { return String(h.content || '').slice(0, 80); }).join(' ')
+        + ' 订婚 结婚 求婚 未婚妻 未婚夫 领证 婚礼 戒指 关系 承诺 约定 在一起';
       let picked = [], anchors = [];
       if (window.NanoMemLink && window.NanoMemLink.buildRecall) {
         const recall = window.NanoMemLink.buildRecall(list, { query: query, maxItems: 40, maxAnchors: 10, includeGroups: true });
@@ -5029,6 +5099,64 @@ ${offlineStyleLibrary()}
       }
     } catch (e) {}
 
+    // 上一次线下发生过什么：线上邀请会新开一份空的「见面」存档，如果不把上一段
+    // 线下读进来，模型就会忘记已经订婚/结婚/同居等既成事实，重新演一遍确认关系。
+    let prevOfflineBlock = '';
+    if (offlineFromOnline && isStoryScene(offlineScene)) {
+      try {
+        const cid = offlineChatId || '';
+        const allRaw = await getAllMessagesRaw();
+        const storyMsgs = allRaw.filter(function (m) {
+          return (m.chatId || '') === cid && isStoryScene(m.scene || 'story');
+        });
+        const groups = {};
+        storyMsgs.forEach(function (m) {
+          const sc = m.scene || 'story';
+          if (sc === offlineScene) return;
+          (groups[sc] = groups[sc] || []).push(m);
+        });
+        let prevScene = '';
+        try { prevScene = localStorage.getItem('nano_offline_prev_scene_' + (cid || 'none')) || ''; } catch (e) {}
+        let prevMsgs = (prevScene && groups[prevScene]) ? groups[prevScene] : [];
+        if (!prevMsgs.length) {
+          // 没有标记（旧数据）时，取「最近有消息的其它剧情存档」。
+          let bestScene = '', bestTs = -1;
+          Object.keys(groups).forEach(function (sc) {
+            const ts = Math.max.apply(null, groups[sc].map(function (m) { return offMsgTsStrict(m); }));
+            if (ts > bestTs) { bestTs = ts; bestScene = sc; }
+          });
+          if (bestScene) prevMsgs = groups[bestScene];
+        }
+        const relRe = /(订婚|求婚|结婚|未婚妻|未婚夫|领证|婚礼|戒指|誓言|答应我|在一起|交往|恋爱|同居|老公|老婆|男朋友|女朋友|确定关系|表白成功)/;
+        const allStorySorted = storyMsgs.slice().sort(function (a, b) { return offMsgTsStrict(a) - offMsgTsStrict(b); });
+        const factMsgs = allStorySorted.filter(function (m) { return relRe.test(String(m.content || '')); });
+        const who = function (m) {
+          const n = m.role === 'user' ? (settings.userName || '用户')
+            : (m.name || (m.role === 'assistant' ? (settings.charName || '角色') : '角色'));
+          return n + '：';
+        };
+        const clip = function (s) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, 320); };
+        const contLines = prevMsgs.slice().sort(function (a, b) { return offMsgTsStrict(a) - offMsgTsStrict(b); }).slice(-12)
+          .map(function (m) { const t = clip(m.content); return t ? (who(m) + t) : ''; }).filter(Boolean);
+        const facts = [], seenFact = {};
+        for (let i = factMsgs.length - 1; i >= 0 && facts.length < 10; i--) {
+          const t = clip(factMsgs[i].content);
+          if (!t || seenFact[t]) continue;
+          seenFact[t] = 1;
+          facts.unshift(who(factMsgs[i]) + t);
+        }
+        let block = '';
+        // 上一段线下的连续剧情只在这次见面的开头两轮塞进去，避免之后每轮都重复
+        // 上一场戏；关系事实则持续保留，防止模型把已经订婚/结婚的关系倒退回去。
+        const currentSceneCount = Array.isArray(messages) ? messages.length : 0;
+        if (currentSceneCount <= 2 && contLines.length) {
+          block += '【上一次线下 · 最近发生的事（已经发生，必须承接）】\n' + contLines.join('\n') + '\n\n';
+        }
+        if (facts.length) block += '【线下已确认的关系事实（按时间从旧到新，最新为准，禁止倒退）】\n' + facts.join('\n') + '\n\n';
+        prevOfflineBlock = block;
+      } catch (e) {}
+    }
+
     // 线上邀请 → 线下：这是同一幕的直接延续，不是新剧情。必须把邀请理由、
     // 当前地点和正在做的事锁死，否则模型会自己跳回学校/公司等旧场景。
     const onlineHandoffBlock = offlineFromOnline ? (
@@ -5039,6 +5167,9 @@ ${offlineStyleLibrary()}
       + '地点和时间以线上最近几轮对话为准：线上说在老家/家里/门口，就写老家/家里/门口；线上说你在送东西、敲门、叫对方开门，就从这里继续。\n'
       + '严禁跳到学校、教室、食堂、宿舍、公司、餐厅等线上没有出现的地点；严禁写“之前在学校/那次一起去吃”的倒叙；严禁换一件新的事重新开场。\n'
       + '人物动作要接住邀请理由，例如送砂锅粥就写敲门、开门、接过来、还热着，不要改成别的食物或别的约会。\n'
+      + '关系状态必须承接记忆和之前的线下：如果你们已经订婚 / 结婚 / 在一起 / 同居，就按已确定的关系写；'
+      + '禁止再说“我们要订婚了”“要不要在一起”“关系还没确定”这类倒退情节。'
+      + '角色卡 / 世界书里如果还写着“准备订婚”，以已经发生的线下剧情为准。\n'
     ) : '';
 
     const openingBlock = leadingOpening ? ('【已发生的开场（角色已经说过的内容，请顺着它继续，不要重复）】\n' + leadingOpening + '\n\n') : '';
@@ -5095,7 +5226,7 @@ ${offlineStyleLibrary()}
               .replace(/{{user}}/g, settings.userName || '对方'));
     const systemPromptStr = (plotOnly || sectionsOnly)
       ? systemPrompt
-      : (settingsPriorityBlock + worldbookFirstBlock + personaBlock + timeBlock + scheduleBlock + anchorBlock + memBlock + onlineBlock + onlineHandoffBlock + openingBlock + scenePrompt + offlineExitedBlock());
+      : (settingsPriorityBlock + worldbookFirstBlock + personaBlock + timeBlock + scheduleBlock + anchorBlock + memBlock + prevOfflineBlock + onlineBlock + onlineHandoffBlock + openingBlock + scenePrompt + offlineExitedBlock());
     // 可编辑的角色扮演 Prompt 模板（js/roleplay-prompt.js），用户可自行修改
     let finalSystemPrompt = systemPromptStr;
     if (!plotOnly && !sectionsOnly) try {
@@ -5111,7 +5242,8 @@ ${offlineStyleLibrary()}
       finalSystemPrompt += '\n\n【线下开场硬约束 · 违反即失败】这一幕是线上对话的直接延续。'
         + (offlineInviteNote ? ('线上邀请理由是：「' + offlineInviteNote + '」。') : '')
         + '你必须在线上最后的地点、时间、事件上继续，不能跳回学校/教室/食堂/宿舍/公司等旧场景，不能改成另一件事，不能写成回忆或倒叙。'
-        + '如果线上说的是送砂锅粥、叫对方开门，就从敲门/开门/接过砂锅粥继续。';
+        + '如果线上说的是送砂锅粥、叫对方开门，就从敲门/开门/接过砂锅粥继续。'
+        + '关系状态以长期记忆和【上一次线下】为准：已经订婚 / 结婚 / 在一起 / 同居的，绝不能重新求婚、重新确认关系或说“我们还没订婚”。';
     }
     // 用户规则里最关键的禁令在最后再压一遍：长人设 / 世界书容易把中间的规则冲淡。
     if (!plotOnly && !sectionsOnly) try {
@@ -5202,11 +5334,28 @@ ${offlineStyleLibrary()}
     }
     const promptStr = finalSystemPrompt + '\n\n' + chatText;
 
-    // 不限制主回复的 max_tokens：OpenAI 兼容接口直接省略，让模型用自己的上限。
-    // Anthropic 接口强制要求 max_tokens，只能给足够高的固定值。
-    const offlineMaxTokens = isAnthropic
+    // 解析本轮目标字数：设置页字数 + 额外规则 + 文风/思维链 + 最近用户指令。
+    // 「写个番外，要求超过 12000 字」这种指令必须被兜底续写识别到。
+    try {
+      var __wtScan = [String(settings.wordCount || ''), rules.join('\n'), settings.style || '', settings.cot || ''].join('\n');
+      (history || []).slice(-6).forEach(function (m) {
+        if (m && m.role === 'user' && m.content) __wtScan += '\n' + String(m.content);
+      });
+      lastOfflineWordTarget = offlineDetectWordTarget(__wtScan);
+    } catch (e) { lastOfflineWordTarget = 0; }
+
+    // 不限制 max_tokens 时，很多 OpenAI 兼容中转会用自己的默认值（常见 4096），
+    // 12000 字的长番外会在第一屏就被截断。现在显式给一个足够高的上限，
+    // 超出部分再由 ensureOfflineLength 续写补齐。
+    const __reqMaxTokens = parseInt(opts && opts.maxTokens, 10) || 0;
+    // 只有明确要长文时才给 OpenAI 兼容接口塞 8192，普通聊天继续用服务端默认值，
+    // 避免少数老端点因为 max_tokens 太大直接 400。
+    const __wordNeed = Math.max(parseInt(settings.wordCount, 10) || 0, lastOfflineWordTarget || 0);
+    const offlineMaxTokens = __reqMaxTokens || (isAnthropic
       ? (/claude.*(?:4|3[.-]7)/i.test(String(mainModel || '')) ? 32000 : 8192)
-      : 0;
+      : (__wordNeed >= 4000 ? OFFLINE_SAFE_MAX_TOKENS : 0));
+    const __openaiTokenField = /^(?:o1|o3|o4|gpt-5)/i.test(String(mainModel || ''))
+      ? 'max_completion_tokens' : 'max_tokens';
     const body = isAnthropic ? {
       model: mainModel,
       system: finalSystemPrompt,
@@ -5214,15 +5363,19 @@ ${offlineStyleLibrary()}
       max_tokens: offlineMaxTokens,
       temperature: 0.8,
       stream: true
-    } : {
-      model: mainModel,
-      messages: [
-      { role: 'system', content: finalSystemPrompt },
-      ...history.map(m => ({ role: m.role, content: m.content }))
-      ],
-      temperature: 0.8,
-      stream: true
-    };
+    } : (function () {
+      var b = {
+        model: mainModel,
+        messages: [
+          { role: 'system', content: finalSystemPrompt },
+          ...history.map(m => ({ role: m.role, content: m.content }))
+        ],
+        temperature: 0.8,
+        stream: true
+      };
+      if (offlineMaxTokens > 0) b[__openaiTokenField] = offlineMaxTokens;
+      return b;
+    })();
 
     try { if (offAbortTimer) clearTimeout(offAbortTimer); } catch (e) {}
     let __ctrl = null;
@@ -5234,9 +5387,8 @@ ${offlineStyleLibrary()}
     let response;
     let preReadRaw = '';
     let streamedReply = null;
-    try {
-      // 只发一次：即使中转返回 token 上限错误，也不自动降档重发（避免重复扣费）。
-      response = await fetch(mainEndpoint, {
+    const __sendOfflineBody = function () {
+      return fetch(mainEndpoint, {
         method: 'POST',
         headers: isAnthropic ? {
           'x-api-key': mainKey,
@@ -5250,10 +5402,33 @@ ${offlineStyleLibrary()}
         body: JSON.stringify(body),
         signal: __ctrl ? __ctrl.signal : undefined
       });
+    };
+    try {
+      // 正常只发一次；仅当服务端明确报「max_tokens 太大」时降档重试一次
+      // （400 通常不扣费），避免 8192 被部分旧端点直接拒绝。
+      response = await __sendOfflineBody();
       if (!response.ok) {
         preReadRaw = '';
         try { preReadRaw = await response.text(); } catch (e) {}
-      } else if (response.body && typeof response.body.getReader === 'function') {
+        const __tooManyTokens = response.status === 400 &&
+          /max[_\s-]?tokens?|maximum.{0,12}tokens?|too many tokens?|exceed.{0,12}tokens?|token(s)?\s*(limit|上限)|reduce.{0,12}tokens?/i.test(preReadRaw);
+        if (__tooManyTokens) {
+          let lower = 0;
+          if (isAnthropic) {
+            lower = 8192;
+            if (Number(body.max_tokens) > lower) body.max_tokens = lower; else lower = 0;
+          } else {
+            lower = Math.min(Number(body[__openaiTokenField]) || 0, 4096);
+            if (lower > 0) body[__openaiTokenField] = lower; else lower = 0;
+          }
+          if (lower > 0) {
+            response = await __sendOfflineBody();
+            preReadRaw = '';
+            if (!response.ok) { try { preReadRaw = await response.text(); } catch (e) {} }
+          }
+        }
+      }
+      if (response.ok && response.body && typeof response.body.getReader === 'function') {
         // 一边生成一边读，避免网关等到超时把连接掐断（Load failed）。
         streamedReply = await readOfflineApiStream(response);
       }
@@ -6086,6 +6261,10 @@ async function buildOfflineImageTags(focusText, charName, opts) {
       + '优先画着墨最多、最有张力的部分，但不要漏掉当前场景的关键人物、地点和动作。\n'
       + '只写画面里实际出现的人、动作、表情、地点、光线、镜头和氛围；不要复述剧情，不要写心理总结。\n'
       + '人物必须严格对应：char 用 char 的外貌设定，user 用 user 的外貌设定；性别、发色、发型、瞳色和服装禁止互换；不在画面里的人不要写。\n'
+      + (opts.sceneOnly
+        ? '本条明确要求纯场景 / 空镜：画面以场景为主，不要强行加入人物正脸。\n'
+        : '画面主体必须是人物：优先单人特写，或 char 与 user 的双人互动（对视、拥抱、牵手、靠在一起、喂食、并肩等）；把人物放进当前场景里。'
+          + '绝不能只画环境、物品、风景或空镜；如果无法确定两人都在场，就画单人（char 本人），不要画没有人物的纯场景。\n')
       + (opts.nai
         ? '输出一行英文 Danbooru tag 串，用逗号分隔；不要中文、不要解释、不要换行。\n'
         : '输出一段简洁的英文自然语言画面描述，不超过 90 词；不要中文、不要解释、不要换行。\n')
@@ -6318,10 +6497,15 @@ async function generateSceneImage(opts) {
     .trim()
     .slice(0, 2000) || focusText;
   const hasOverride = !!String(opts.promptOverride || '').trim();
+  // 除非用户明确要求纯场景 / 空镜，否则文生图默认聚焦单人或双人互动，不单独画一个场景。
+  const wantSceneOnly = /(纯场景|空镜|只拍\s*(?:场景|风景|景)|风景照|不要人物|无人物|没有人物|只画\s*(?:场景|风景|景)|拍一张\s*(?:场景|风景))/i
+    .test(String(opts.promptOverride || '') + '\n' + roundDesc);
   setGenStatus(true);
   const naiImage = await offlineImageIsNai();
   const localTagFn = (window.NanoImage && NanoImage.localTags) ? NanoImage.localTags : offlineLocalImageTags;
-  const roundPrompt = '【本轮画面】\n' + roundDesc + '\n\n【要求】按本轮画面生成，人物、地点和动作以本轮描述为准，不要出现文字、字幕、水印。';
+  const roundPrompt = '【本轮画面】\n' + roundDesc + '\n\n【要求】按本轮画面生成，人物、地点和动作以本轮描述为准；'
+    + (wantSceneOnly ? '按描述画纯场景。' : '聚焦单人或双人互动，人物必须是画面主体，不要只画场景。')
+    + '不要出现文字、字幕、水印。';
   const scenePrompt = hasOverride ? String(opts.promptOverride || '').trim() : roundPrompt;
   let faceRef = '';
   let faceRefs = [];
@@ -6346,7 +6530,7 @@ async function generateSceneImage(opts) {
   }).filter(function (c) { return !!c.prompt; });
   let aiPrompt = '';
   if (!hasOverride && naiImage) {
-    try { aiPrompt = await buildOfflineImageTags(roundDesc, charName, { nai: true, characters: lockChars }); } catch (e) { aiPrompt = ''; }
+    try { aiPrompt = await buildOfflineImageTags(roundDesc, charName, { nai: true, characters: lockChars, sceneOnly: wantSceneOnly }); } catch (e) { aiPrompt = ''; }
     if (aiPrompt && /[\u3400-\u9fff]/.test(aiPrompt)) aiPrompt = '';
   }
   let prompt;
@@ -6469,9 +6653,15 @@ function showOfflineImageViewer(url, charName, prompt, msgId) {
       return;
     }
     if (act === 'download') {
+      var saveName = 'nano-offline-' + Date.now() + '.png';
+      // iOS 必须在点击手势里同步弹出系统分享半屏，否则 <a download> 会跳全屏页并退出 Nano。
+      if (window.NanoSaveImage) {
+        window.NanoSaveImage.save(url, { name: saveName }).then(function (ok) { if (!ok) showToast('保存失败'); });
+        return;
+      }
       var a = document.createElement('a');
       a.href = url;
-      a.download = 'nano-offline-' + Date.now() + '.png';
+      a.download = saveName;
       a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
@@ -6479,6 +6669,7 @@ function showOfflineImageViewer(url, charName, prompt, msgId) {
     }
   });
   document.body.appendChild(box);
+  try { if (window.NanoSaveImage) window.NanoSaveImage.warm(url); } catch (e) {}
 }
 if (genImageBtn) genImageBtn.onclick = generateSceneImage;
 
@@ -6691,7 +6882,7 @@ async function offExtractViaMain(chatText, label, opts) {
 // 向量化允许多次调用（Embedding 模型通常免费），这里逐条向量化，兼容性更好。
 function offGuessImportance(type, content) {
   const t = String(type || '') + ' ' + String(content || '');
-  if (/约定|承诺|答应|表白|分手|和好|吵架|纪念日|生日|求婚|结婚|秘密|禁忌|第一次/.test(t)) return 5;
+  if (/约定|承诺|答应|表白|分手|和好|吵架|纪念日|生日|求婚|结婚|订婚|未婚妻|未婚夫|领证|婚礼|秘密|禁忌|第一次/.test(t)) return 5;
   if (/重要|情感|关系|家人|朋友|身世|过往|愿望|梦想/.test(String(type || ''))) return 4;
   if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅/.test(t)) return 2;
   if (String(content || '').length > 120) return 4;

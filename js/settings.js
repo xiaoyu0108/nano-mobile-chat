@@ -625,18 +625,26 @@ const APP_ICONS = {
               return;
             }
             var serverNow = Number(j.serverNow) || Date.now();
-            var when = '';
+            var planText = '';
+            var overdue = false;
             if (j.nextMsgAt) {
-              var d = new Date(j.nextMsgAt);
-              when = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+              var nextMs = Number(j.nextMsgAt) || 0;
+              var d = new Date(nextMs);
+              var hhmm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+              if (nextMs > serverNow) {
+                planText = '计划 ' + hhmm + ' 推送';
+              } else {
+                overdue = (serverNow - nextMs) > 6 * 60 * 60 * 1000;
+                planText = '计划 ' + hhmm + ' 已到点，等下一次后台检查';
+              }
             }
             var hint = '';
-            // 上一次到点没生成出内容（接口失败 / 没有可参与角色）：Worker 会在 10 分钟内自动重试。
+            // 上一次到点没生成出内容（接口失败 / 没有可参与角色）：Worker 会稍后自动重试。
             if (j.lastMsgError) {
-              if (j.lastMsgError === 'push_failed') hint = '（上次系统推送失败，打开 App 可补收）';
-              else if (j.lastMsgError === 'no_api') hint = '（服务端没有主 API，保存一次 API 配置后生效）';
-              else if (j.lastMsgError === 'no_message_generated' || j.lastMsgError === 'no_moment_generated') hint = '（上次没生成出新内容，稍后自动重试）';
-              else hint = '（上次推送异常，稍后自动重试）';
+              if (j.lastMsgError === 'push_failed') hint = '上次系统推送失败，打开 App 可补收';
+              else if (j.lastMsgError === 'no_api') hint = '服务端没有主 API，保存一次 API 配置后生效';
+              else if (j.lastMsgError === 'no_message_generated' || j.lastMsgError === 'no_moment_generated') hint = '上次没生成出新内容，稍后自动重试';
+              else hint = '上次推送异常，稍后自动重试';
             }
             // Cron 心跳：新 Worker 每 5 分钟写一次 auto2:cron:last。缺失 / 过期说明
             // 定时触发器根本没运行——这才是「显示下次时间、到点却永远没消息」最常见的原因。
@@ -649,11 +657,11 @@ const APP_ICONS = {
               status.textContent = '已开启 · 服务端定时任务已停止运行（Cron 超过 15 分钟没触发）。请重新部署 push-worker，并到 Cloudflare → Worker → Triggers 确认 Cron 已保存';
               return;
             }
-            // Worker 现在按作用域分片，每个用户约每 5.5 小时才检查一次；
-            // 计划时间过后最多可能延迟约 5.5 小时，不能用 10 分钟判断异常。
-            var overdue = !!(j.nextMsgAt && (serverNow - Number(j.nextMsgAt) > 6 * 60 * 60 * 1000));
-            if (overdue) hint = '（已超过计划时间 6 小时：请确认 Worker 已重新部署；后台主动消息约每 5.5 小时检查一次）';
-            status.textContent = '已开启 · 后台运行中' + (when ? ('（下次 ' + when + '）') : '') + hint;
+            // Worker 按作用域分片，每个用户约每 5.5 小时才检查一次；计划到点后
+            // 最多会延迟约 5.5 小时才真正生成，这是正常排队，不是 Worker 挂了。
+            var statusParts = [];
+            if (planText) statusParts.push(planText + (overdue ? '，后台约每 5.5 小时检查一次，会自动补发，无需重新部署' : ''));
+            status.textContent = '已开启 · 后台运行中' + (statusParts.length ? ('（' + statusParts.join('；') + '）') : '') + (hint ? ('（' + hint + '）') : '');
             // 服务端有订阅但最近一次推送失败：常见于 VAPID 换钥后旧订阅失效。
             // 自检时强制重订阅一次，避免「一直显示已开启、却永远收不到」。
             if (j.lastMsgError === 'push_failed' && !refreshPush._pushFailedHealed && NP && typeof NP.enable === 'function') {

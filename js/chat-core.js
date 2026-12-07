@@ -5614,6 +5614,7 @@
         ivCurrentSrc = ivList[ivIndex] || '';
         const img = document.getElementById('ivImg');
         if (img) img.src = ivCurrentSrc;
+        try { if (window.NanoSaveImage) window.NanoSaveImage.warm(ivCurrentSrc); } catch (e) {}
         updateIvCounter();
     }
     function openImageViewer(src, msgId, opts) {
@@ -5640,6 +5641,8 @@
             if (textEl) { textEl.style.display = 'none'; textEl.textContent = ''; }
             img.style.display = '';
             img.src = ivCurrentSrc;
+            // 打开大图时预热保存用的 File，保证 iOS 点击保存能同步弹出半屏分享。
+            try { if (window.NanoSaveImage) { NanoSaveImage.warm(ivCurrentSrc); ivList.forEach(function (u) { NanoSaveImage.warm(u); }); } } catch (e) {}
             setIvNav(ivList.length > 1);
             const msg = ivCurrentMsgId ? messages.find(x => x.id === ivCurrentMsgId) : null;
             ivCurrentPrompt = (msg && msg.imageData && (msg.imageData.genPrompt || msg.imageData.desc)) || '';
@@ -5743,10 +5746,20 @@
         // 文字图：渲染成 PNG 再分享/下载（和普通图片同一套保存流程）
         if (!ivCurrentSrc && ivCurrentText) {
             const b = await renderTextImageBlob(ivCurrentText);
-            if (b && await shareOrDownloadBlob(b)) return;
+            if (b) {
+                if (window.NanoSaveImage) {
+                    const ok = await NanoSaveImage.blob(b, 'nano_text_' + Date.now() + '.png');
+                    if (ok) return;
+                } else if (await shareOrDownloadBlob(b)) return;
+            }
             return;
         }
         if (!ivCurrentSrc) return;
+        // iOS：同步使用预热的 File 调起系统分享半屏；先 fetch 会丢失点击手势。
+        if (window.NanoSaveImage) {
+            const ok = await NanoSaveImage.save(ivCurrentSrc, { name: 'nano_' + Date.now() + '.png' });
+            if (ok) return;
+        }
         let blob = null;
         try { const r = await fetch(ivCurrentSrc); if (r.ok) blob = await r.blob(); } catch (e) { blob = null; }
         if (blob && await shareOrDownloadBlob(blob)) return;
@@ -8461,7 +8474,7 @@
         window.__autoMsgEnabled = !!enabled;
         // 旧版本把这里的小时值当成分钟用，导致选「8 小时」实际 8 分钟发一次、疯狂消耗 API。
         // 现在统一按小时解释并换算成分钟。
-        const hours = Math.max(0.5, parseFloat(intervalHours) || 8);
+        const hours = Math.max(6, parseFloat(intervalHours) || 8);
         window.__autoMsgMins = Math.round(hours * 60);
         updateAutoStatus('msg', enabled, window.__autoMsgMins);
         if (!enabled) {
@@ -9545,7 +9558,7 @@
     function setAutoMomentState(enabled, intervalHours, opts) {
         if (autoMomentTimer) { clearTimeout(autoMomentTimer); autoMomentTimer = null; }
         window.__autoMomentEnabled = !!enabled;
-        window.__autoMomentHours = Math.max(0.5, parseFloat(intervalHours) || 24);
+        window.__autoMomentHours = Math.max(6, parseFloat(intervalHours) || 24);
         updateAutoStatus('moment', enabled, Math.round(window.__autoMomentHours * 60));
         if (!enabled) {
             try { if (window.NanoKeepAlive && NanoKeepAlive.cancel) NanoKeepAlive.cancel('nano_auto_moment:' + chatId); } catch (e) {}
@@ -9565,7 +9578,7 @@
     function shouldDoFirstAutoMoment() {
         try {
             const last = parseInt(localStorage.getItem('nano_last_auto_moment_' + chatId) || '0', 10) || 0;
-            const intervalH = Math.max(0.5, parseFloat(getChatSetting('autoMomentInterval', 24)) || 24);
+            const intervalH = Math.max(6, parseFloat(getChatSetting('autoMomentInterval', 24)) || 24);
             // 距上次不足「间隔的 85%」就不再补发，默认 24h → 约 20.4h，
             // 保证「一天只发一次」而不是每次打开聊天都触发。
             const minGap = Math.max(30 * 60 * 1000, intervalH * 0.85 * 3600 * 1000);
@@ -10782,14 +10795,13 @@
         }
 
         // NAI V4：角色和用户的外貌各自作为独立 char_caption，不要平铺混合。
+        // 这里保留中文原文，交给 NanoImage 用主文本模型逐角色改写；本地词表会丢
+        // 耳钉 / 发色等细节（棕色被译成红色、耳钉整条消失），不能提前压成 tag。
         let lockChars = (lock && Array.isArray(lock.characters) ? lock.characters : []).map(function (c) {
-            const raw = String(c && (c.prompt || '') || '').trim();
             return {
                 name: c && c.name || '',
                 isUser: !!(c && c.isUser),
-                prompt: (naiImage && /[\u3400-\u9fff]/.test(raw) && window.NanoImage)
-                    ? ((NanoImage.characterTags ? NanoImage.characterTags(raw) : NanoImage.localTags(raw)) || raw)
-                    : raw
+                prompt: String(c && (c.prompt || '') || '').trim()
             };
         }).filter(function (c) { return !!c.prompt; });
 
@@ -15188,13 +15200,14 @@
         // 所以扫描所有聊天：任意一个开启就继续，间隔优先用当前聊天，否则用第一个开启的。
         // autoMsgInterval 存的是小时；服务端统一用 intervalMinutes
         const toMinutes = function (hours) {
-            return Math.max(30, Math.round((parseFloat(hours) || 8) * 60));
+            // 下拉最短 6 小时；服务端约每 5.5 小时才检查一次，更短没有实际意义。
+            return Math.max(360, Math.round((parseFloat(hours) || 8) * 60));
         };
         const out = {
             msgEnabled: false,
             momentEnabled: false,
             intervalMinutes: toMinutes(getChatSetting('autoMsgInterval', 8)),
-            momentIntervalHours: Math.max(0.5, parseFloat(getChatSetting('autoMomentInterval', 24)) || 24)
+            momentIntervalHours: Math.max(6, parseFloat(getChatSetting('autoMomentInterval', 24)) || 24)
         };
         let msgCurrent = false, momentCurrent = false;
         try {
@@ -15222,8 +15235,8 @@
                         out.momentEnabled = true;
                         let hrs = 24;
                         try { hrs = parseFloat(JSON.parse(localStorage.getItem('chat_setting_autoMomentInterval_' + cid))) || 24; } catch (e) {}
-                        if (cid === chatId) { momentCurrent = true; out.momentIntervalHours = Math.max(0.5, hrs); }
-                        else if (!momentCurrent) out.momentIntervalHours = Math.max(0.5, hrs);
+                        if (cid === chatId) { momentCurrent = true; out.momentIntervalHours = Math.max(6, hrs); }
+                        else if (!momentCurrent) out.momentIntervalHours = Math.max(6, hrs);
                     }
                 }
             }

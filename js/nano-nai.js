@@ -124,10 +124,23 @@
                 return (c.isUser ? 'user' : 'char') + ' ' + String(c.name || '') + ': ' + String(c.prompt || c.caption || '').trim();
             })).join('\n');
         }
+        // NAI 原生接口没有「参考图锁脸」字段；用 img2img 把锁脸参考图作为底图，
+        // 再配合低强度重绘，至少能让 NAI 读到这张脸，而不是完全忽略参考图。
+        var initImage = String(opts.initImage || '').trim();
+        var isImg2Img = false;
+        if (initImage) {
+            var initB64 = initImage.replace(/^data:[^,]*,/, '');
+            if (initB64) {
+                parameters.image = initB64;
+                parameters.strength = clamp(num(opts.strength, 0.62), 0.1, 0.95);
+                parameters.noise = clamp(num(opts.noise, 0.2), 0, 1);
+                isImg2Img = true;
+            }
+        }
         var body = {
             input: basePrompt,
             model: model,
-            action: 'generate',
+            action: isImg2Img ? 'img2img' : 'generate',
             parameters: parameters
         };
         if (v4) {

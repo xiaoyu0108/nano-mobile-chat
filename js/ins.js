@@ -736,6 +736,7 @@ function openInsImageViewer(id) {
   insViewPostId = p.id;
   insViewPrompt = insPromptForPost(p);
   img.src = p.image;
+  try { if (window.NanoSaveImage) window.NanoSaveImage.warm(p.image); } catch (e) {}
   viewer.classList.add('show');
 }
 function closeInsImageViewer() {
@@ -787,6 +788,12 @@ async function downloadInsViewerImage() {
   const p = insPostById(insViewPostId);
   const src = p && p.image;
   if (!src) return;
+  // iOS：打开大图时已预热 File，这里同步调用系统分享半屏，不会跳全屏页退出 Nano。
+  if (window.NanoSaveImage) {
+    const name = 'ins-image-' + Date.now() + '.jpg';
+    const ok = await window.NanoSaveImage.save(src, { name: name });
+    if (ok) { showToast('已保存图片'); return; }
+  }
   try {
     let blob = null;
     if (/^data:image\//i.test(src)) {
@@ -814,6 +821,11 @@ async function downloadInsViewerImage() {
     }
   } catch (e) {}
   try {
+    // iOS 不再用 <a target=_blank> 兜底：会跳到全屏图片页，看起来像退出 Nano。
+    if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+      showToast('保存失败，请长按图片保存');
+      return;
+    }
     const a = document.createElement('a');
     a.href = src; a.download = 'ins-image.jpg'; a.target = '_blank'; a.rel = 'noopener';
     document.body.appendChild(a); a.click(); a.remove();

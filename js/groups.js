@@ -848,10 +848,13 @@
 
     function downloadGroupImage(url, filename){
         if (!url) return;
+        var name = (filename || 'image') + '.png';
+        // iOS 统一走系统分享半屏，避免 <a download> 跳到全屏图片页并退出 Nano。
+        if (window.NanoSaveImage) { window.NanoSaveImage.save(url, { name: name }); return; }
         try {
             var a = document.createElement('a');
             a.href = url;
-            a.download = (filename || 'image') + '.png';
+            a.download = name;
             document.body.appendChild(a);
             a.click();
             setTimeout(function(){ a.remove(); }, 100);
@@ -866,6 +869,7 @@
         lightboxUrl = url;
         lightboxMsgId = msgId || null;
         $('imgLightboxImg').src = url;
+        try { if (window.NanoSaveImage) window.NanoSaveImage.warm(url); } catch (e) {}
         var acts = $('imgLightboxActions');
         var msg = msgId ? messages.find(function(x){ return x.id === msgId; }) : null;
         var gen = msg && msg.imageData && msg.imageData.genPrompt;

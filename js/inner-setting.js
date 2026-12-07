@@ -466,15 +466,18 @@
         autoMsgToggle.checked = autoMsg;
         autoMsgStatus.textContent = autoMsg ? '开启' : '关闭';
         autoMsgIntervalItem.style.display = autoMsg ? 'flex' : 'none';
-        var autoMsgIntervalVal = getSetting('autoMsgInterval', 8);
-        autoMsgInterval.value = autoMsgIntervalVal;
+        // 主动消息最短 6 小时起（服务端本身约每 5.5 小时才检查一次，更短没有意义）。
+        var autoMsgIntervalVal = Math.max(6, parseInt(getSetting('autoMsgInterval', 8), 10) || 8);
+        autoMsgInterval.value = String(autoMsgIntervalVal);
+        if (!autoMsgInterval.value) autoMsgInterval.value = '8';
 
         var autoMoment = getSetting('autoMoment', false);
         autoMomentToggle.checked = autoMoment;
         autoMomentStatus.textContent = autoMoment ? '开启' : '关闭';
         autoMomentIntervalItem.style.display = autoMoment ? 'flex' : 'none';
-        var autoMomentIntervalVal = getSetting('autoMomentInterval', 12);
-        autoMomentInterval.value = autoMomentIntervalVal;
+        var autoMomentIntervalVal = Math.max(6, parseInt(getSetting('autoMomentInterval', 12), 10) || 12);
+        autoMomentInterval.value = String(autoMomentIntervalVal);
+        if (!autoMomentInterval.value) autoMomentInterval.value = '12';
 
         var allowImage = getSetting('allowImage', false);
         allowImageToggle.checked = allowImage;
@@ -1298,13 +1301,13 @@
                 type: 'autoMsgChanged',
                 chatId: chatId,
                 enabled: enabled,
-                interval: parseInt(autoMsgInterval.value)
+                interval: Math.max(6, parseInt(autoMsgInterval.value, 10) || 6)
             }, '*');
         }
     }
 
     function changeAutoMsgInterval() {
-        var val = parseInt(autoMsgInterval.value);
+        var val = Math.max(6, parseInt(autoMsgInterval.value, 10) || 6);
         setSetting('autoMsgInterval', val);
         if (window.parent !== window) {
             window.parent.postMessage({
@@ -1326,13 +1329,13 @@
                 type: 'autoMomentChanged',
                 chatId: chatId,
                 enabled: enabled,
-                interval: parseInt(autoMomentInterval.value)
+                interval: Math.max(6, parseInt(autoMomentInterval.value, 10) || 6)
             }, '*');
         }
     }
 
     function changeAutoMomentInterval() {
-        var val = parseInt(autoMomentInterval.value);
+        var val = Math.max(6, parseInt(autoMomentInterval.value, 10) || 6);
         setSetting('autoMomentInterval', val);
         if (window.parent !== window) {
             window.parent.postMessage({
@@ -2045,7 +2048,7 @@
         setSetting('autoSocial', this.checked);
         autoSocialStatus.textContent = this.checked ? '开启' : '关闭';
         if (window.parent !== window) {
-            window.parent.postMessage({ type: 'autoSocialChanged', chatId: chatId, enabled: this.checked, interval: parseInt(autoMomentInterval.value) }, '*');
+            window.parent.postMessage({ type: 'autoSocialChanged', chatId: chatId, enabled: this.checked, interval: Math.max(6, parseInt(autoMomentInterval.value, 10) || 6) }, '*');
         }
     });
 

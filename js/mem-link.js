@@ -224,7 +224,7 @@
     if (!it) return false;
     var t = String(it.type || '') + ' ' + textOf(it);
     if (Number(it.importance) < 4 && !it.sourceText) return false;
-    return /原话|承诺|答应|约定|表白|吵架|和好|分手|道歉|说过|重要事件|纪念日|求婚|结婚|一直爱|永远|不会离开|等你|别走|回来|对不起|原谅/.test(t);
+    return /原话|承诺|答应|约定|表白|吵架|和好|分手|道歉|说过|重要事件|纪念日|求婚|结婚|订婚|未婚妻|未婚夫|领证|婚礼|一直爱|永远|不会离开|等你|别走|回来|对不起|原谅/.test(t);
   }
 
   function scoreItem(it, terms, now) {

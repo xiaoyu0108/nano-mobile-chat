@@ -464,12 +464,25 @@
                 var castLines = (Array.isArray(opts.characters) ? opts.characters : []).map(function (c) {
                     return (c && c.isUser ? 'user' : 'char') + (c && c.name ? ('「' + c.name + '」') : '') + '：' + String((c && c.prompt) || '');
                 }).filter(function (line) { return line && !/:$/.test(line); }).join('\n');
-                var sys = '你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 tag，用英文逗号分隔。\n'
-                    + '必须保留画面中实际出现的内容：人数与性别、发型/发色/瞳色、服装、动作/表情、地点、关键道具、镜头、构图、光线、时间、氛围。\n'
-                    + '纯场景（例如窗边茶几、咖啡杯、海湾夜景）不要硬加人物；画面里没有的人不要写。人物性别、发色、服装禁止互换。\n'
-                    + '保留原文里已有的英文画师串 / 质量词（masterpiece、best quality 等），不要删掉。\n'
-                    + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。';
-                var usr = (castLines ? ('人物设定：\n' + castLines + '\n') : '') + '画面描述：\n' + src;
+                var sys = opts.characterOnly
+                    ? ('你是 Danbooru / NovelAI 人物外貌 tag 工程师。把下面的中文人物外貌设定改写成一行英文 tag，用英文逗号分隔。\n'
+                        + '必须逐项保留所有外貌细节：性别、发色、发型、发长、瞳色、肤色、脸型、耳钉/耳环/穿刺/项链/戒指/纹身/眼镜、体型、服装与配饰。\n'
+                        + '不能漏掉耳钉、首饰、发色等任何一项；不能把「棕色头发」改成红色，颜色必须准确。\n'
+                        + '不要写场景、地点、动作、镜头、表情、光线；不要输出中文、解释、引号、换行、字幕、水印、logo。')
+                    : (opts.hasCastCaptions
+                        ? ('你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 base tag，用英文逗号分隔。\n'
+                            + '角色外貌已经由单独的 char_caption 提供：这里只写画面本身——人数、动作、表情、互动、场景、地点、关键道具、镜头、构图、光线、时间、氛围。\n'
+                            + '不要在 base tag 里重复或改写发色、发型、瞳色、肤色、耳钉、首饰、服装等外貌细节；画面里没有的人不要写。\n'
+                            + '保留原文里已有的英文画师串 / 质量词（masterpiece、best quality 等），不要删掉。\n'
+                            + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。')
+                        : ('你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 tag，用英文逗号分隔。\n'
+                            + '必须保留画面中实际出现的内容：人数与性别、发型/发色/瞳色、服装、动作/表情、地点、关键道具、镜头、构图、光线、时间、氛围。\n'
+                            + '纯场景（例如窗边茶几、咖啡杯、海湾夜景）不要硬加人物；画面里没有的人不要写。人物性别、发色、服装禁止互换。\n'
+                            + '保留原文里已有的英文画师串 / 质量词（masterpiece、best quality 等），不要删掉。\n'
+                            + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。'));
+                var usr = opts.characterOnly
+                    ? ('人物外貌设定：\n' + src)
+                    : ((castLines ? ('人物设定：\n' + castLines + '\n') : '') + '画面描述：\n' + src);
                 var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
                 var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 12000) : null;
                 var resp;
@@ -531,9 +544,33 @@
             var raw = String(c && (c.prompt || c.caption) || '').trim();
             if (!raw) return null;
             var prompt = raw;
-            if (nai) prompt = /[\u3400-\u9fff]/.test(raw) ? characterTags(raw) : cleanCharacterTags(raw);
+            // NAI 的中文外貌不要在这里用本地词表硬翻：本地词表会丢掉耳钉、把棕色
+            // 发色译错。保留中文，稍后用主文本模型逐角色改写成英文 tag。
+            if (nai && !/[\u3400-\u9fff]/.test(raw)) prompt = cleanCharacterTags(raw);
             return { name: String(c && c.name || ''), isUser: !!(c && c.isUser), prompt: prompt };
         }).filter(function (c) { return c && c.prompt; });
+    }
+
+    // 逐个角色把中文外貌改写成英文 tag。必须保留发色 / 发型 / 瞳色 / 耳钉 /
+    // 首饰 / 纹身 / 服装等细节，且不能把一个人的特征混到另一个人身上。
+    async function rewriteCastForNai(cast) {
+        var arr = Array.isArray(cast) ? cast : [];
+        if (!arr.length) return arr;
+        var out = await Promise.all(arr.map(async function (c) {
+            var raw = String(c && c.prompt || '').trim();
+            if (!raw) return c;
+            var origGender = /男|男生|男孩|男性|男人|少年|\bmale\b|\bboy\b|\bman\b/i.test(raw) ? 'male'
+                : (/女|女生|女孩|女性|女人|少女|\bfemale\b|\bgirl\b|\bwoman\b/i.test(raw) ? 'female' : '');
+            var tags = '';
+            try {
+                tags = /[\u3400-\u9fff]/.test(raw) ? await rewriteForNai(raw, { characterOnly: true }) : raw;
+            } catch (e) { tags = ''; }
+            tags = cleanCharacterTags(String(tags || '').trim());
+            if (!tags || /[\u3400-\u9fff]/.test(tags)) tags = characterTags(raw) || raw;
+            if (origGender && !new RegExp('\\b' + origGender + '\\b', 'i').test(tags)) tags = origGender + ', ' + tags;
+            return { name: c.name, isUser: !!c.isUser, prompt: tags };
+        }));
+        return out;
     }
     function castBlock(chars) {
         if (!chars || !chars.length) return '';
@@ -623,6 +660,10 @@
         var cast = normalizeCharacters(opts.characters, isNai);
         if (cast.length) {
             if (isNai) {
+                // 关键：中文外貌先在生成前用主文本模型逐角色改写，不能只用本地词表。
+                // 否则 user 的「棕色头发」会被译成红发、char 的「满耳耳钉」会整条丢失。
+                try { cast = await rewriteCastForNai(cast); } catch (e) {}
+                opts.characters = cast;
                 finalPrompt = syncCastComposition(stripCastAppearance(finalPrompt, cast.length), cast);
             } else if (finalPrompt.indexOf('【人物设定 · 严格对应') < 0) {
                 finalPrompt = castBlock(cast) + '\n' + finalPrompt;
@@ -642,7 +683,9 @@
         // 性别和动作；主 API 不可用时才退回本地词表。这样修改提示词后重 roll 才会变。
         if (isNai && /[\u3400-\u9fff]/.test(finalPrompt) && opts.rewritePrompt !== false) {
             try {
-                finalPrompt = await rewriteForNai(finalPrompt, { characters: cast });
+                // 只有 V4 的 char_captions 能可靠承载外貌；V3 / 未知中转仍把外貌写进 base。
+                var v4Cast = !!(window.NanoNai && NanoNai.isV4 && NanoNai.isV4(model));
+                finalPrompt = await rewriteForNai(finalPrompt, { characters: cast, hasCastCaptions: v4Cast && cast.length > 0 });
             } catch (e) {
                 finalPrompt = localTags(finalPrompt) || finalPrompt;
             }
@@ -692,14 +735,24 @@
         // NovelAI 原生 / 自定义 Worker：POST /ai/generate-image，返回 ZIP 或图片。
         if (isNaiMode && mode !== 'nai-relay') {
             var endpoint = naiEndpoint(rawUrl, mode);
-            var naiBody = buildNaiBody(bodyCfg, finalPrompt, negative, width, height, opts);
+            // 有锁脸参考图时，把它作为 NAI img2img 底图，让 NAI 真正读到这张脸。
+            var naiOpts = opts;
+            // 只有单张参考图才用 img2img；双人参考是程序拼的合影底图，直接当底图
+            // 容易把两人画成拼贴，双人仍交给 char_captions 描述。
+            if (faceRef && faceRefs.length <= 1 && /^data:image\//i.test(String(faceRef))) {
+                naiOpts = {};
+                for (var ok in opts) { if (Object.prototype.hasOwnProperty.call(opts, ok)) naiOpts[ok] = opts[ok]; }
+                naiOpts.initImage = faceRef;
+                if (naiOpts.strength == null) naiOpts.strength = 0.62;
+            }
+            var naiBody = buildNaiBody(bodyCfg, finalPrompt, negative, width, height, naiOpts);
             var naiResp;
+            var naiHeaders = {
+                'Content-Type': 'application/json',
+                'Accept': 'application/zip, image/*, application/json'
+            };
+            if (key) naiHeaders['Authorization'] = 'Bearer ' + key;
             try {
-                var naiHeaders = {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/zip, image/*, application/json'
-                };
-                if (key) naiHeaders['Authorization'] = 'Bearer ' + key;
                 naiResp = await fetch(endpoint, {
                     method: 'POST',
                     headers: naiHeaders,
@@ -707,6 +760,17 @@
                 });
             } catch (e) {
                 throw new Error('NovelAI 请求失败：' + ((e && e.message) || e) + '（直连可能被浏览器 CORS 拦截，建议用自定义代理或中转站）');
+            }
+            // 部分 NAI 代理不认 img2img：失败后自动退回纯文生图，避免扣了请求却拿不到图。
+            if (!naiResp.ok && naiOpts.initImage) {
+                try {
+                    var fallbackBody = buildNaiBody(bodyCfg, finalPrompt, negative, width, height, opts);
+                    naiResp = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: naiHeaders,
+                        body: JSON.stringify(fallbackBody)
+                    });
+                } catch (e) {}
             }
             return await readImageResponse(naiResp, persist);
         }
@@ -743,7 +807,11 @@
         if (negative) body.negative_prompt = negative;
         if (opts.nsfw) body.nsfw = true;
         if (isNai) {
-            body.input = finalPrompt;
+            // V4 的 base 可能已经去掉外貌（改由 char_captions 承载）；同时保留
+            // 「base + 角色外貌」的 input，兼容只读 input / prompt 的 NAI 中转。
+            var naiInputWithCast = params.input || finalPrompt;
+            body.prompt = naiInputWithCast;
+            body.input = naiInputWithCast;
             body.parameters = params.parameters || params;
             if (params.v4_prompt) body.v4_prompt = params.v4_prompt;
             if (params.v4_negative_prompt) body.v4_negative_prompt = params.v4_negative_prompt;

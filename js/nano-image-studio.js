@@ -1635,6 +1635,13 @@
     if (!src) { toast('这条消息没有图片'); return; }
     var url = String(src);
     var name = 'nano-' + Date.now() + '.png';
+    // 统一走 NanoSaveImage：iOS 用预热的 File 同步弹出系统分享半屏，避免退出 Nano。
+    if (window.NanoSaveImage) {
+      Promise.resolve(window.NanoSaveImage.save(url, { name: name })).then(function (ok) {
+        if (!ok) toast('保存失败');
+      }, function () { toast('保存失败'); });
+      return;
+    }
     function direct(u, revoke) {
       var a = document.createElement('a');
       a.href = u;
@@ -1677,6 +1684,7 @@
     var img = $('niIvImg');
     if (!viewer || !img) return;
     img.src = src;
+    try { if (window.NanoSaveImage) window.NanoSaveImage.warm(src); } catch (e) {}
     var reroll = $('niIvReroll');
     if (reroll) reroll.style.display = (item.role === 'ai' && item.kind !== 'chat') ? 'flex' : 'none';
     viewer.classList.add('on');

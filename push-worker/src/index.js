@@ -846,9 +846,9 @@ function sanitizeAutoConfig(body) {
     enabled: !!(body.enabled || body.msgEnabled || body.momentEnabled),
     msgEnabled: !!body.msgEnabled,
     momentEnabled: !!body.momentEnabled,
-    // 客户端设置里最小是 1 小时；这里再兜底，防止旧缓存把 8 当成分钟导致每 8 分钟发一次
-    intervalMinutes: clampNum(body.intervalMinutes, 30, 1440, 480),
-    momentIntervalHours: clampNum(body.momentIntervalHours, 0.5, 720, 24),
+    // 客户端下拉最短 6 小时；这里再兜底，防止旧缓存里的 1/2/4 小时继续生效。
+    intervalMinutes: clampNum(body.intervalMinutes, 360, 1440, 480),
+    momentIntervalHours: clampNum(body.momentIntervalHours, 6, 720, 24),
     user: {
       id: String((body.user && body.user.id) || 'default').slice(0, 80),
       name: String((body.user && body.user.name) || '我').slice(0, 40)

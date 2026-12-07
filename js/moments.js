@@ -3638,8 +3638,14 @@
         var s = document.getElementById('mmRerollSheet');
         if (s) s.classList.add('show');
     }
-    // 保存：优先系统分享（iOS 分享面板可「存储图像」直接进相册），否则下载；都不行退回半屏长按保存
+    // 保存：iOS 必须用预热好的 File 同步弹出系统分享半屏；否则会跳全屏图片页。
     function saveImageToAlbum(url, fallback) {
+        if (window.NanoSaveImage) {
+            Promise.resolve(window.NanoSaveImage.save(url, { name: 'nano_' + Date.now() + '.png' })).then(function(ok) {
+                if (!ok && typeof fallback === 'function') fallback();
+            }, function() { if (typeof fallback === 'function') fallback(); });
+            return;
+        }
         fetch(url).then(function(r) { return r.blob(); }).then(function(blob) {
             if (blob && navigator.canShare) {
                 try {
@@ -3677,6 +3683,7 @@
         if (url) {
             img.src = url; img.style.display = 'block';
             txt.style.display = 'none'; txt.textContent = '';
+            try { if (window.NanoSaveImage) { (item.images || []).forEach(function (u) { NanoSaveImage.warm(u); }); } } catch (e) {}
         } else {
             img.style.display = 'none'; img.removeAttribute('src');
             txt.style.display = 'flex'; txt.textContent = item.imageText || item.text || '';

@@ -336,6 +336,19 @@
     if (/男|male|boy|man|女|female|girl|woman/i.test(s)) return s;
     return gender + ', ' + s;
   }
+  // 从完整人设里挑出外貌相关的句子，避免把性格 / 剧情也塞进生图提示词。
+  function appearanceSnippet(text) {
+    var s = String(text || '').trim();
+    if (!s) return '';
+    try {
+      var kw = /(发型|头发|发色|长发|短发|卷发|直发|黑发|棕发|金发|银发|白发|红发|栗色|亚麻|刘海|发梢|瞳色|眼睛|眼|肤色|皮肤|耳钉|耳环|耳饰|穿刺|项链|戒指|纹身|身高|体型|身材|脸型|五官|唇|眉|衣服|服装|穿着|外套|裙|衬衫|毛衣|内衣|配饰|眼镜|帽子|hair|eyes?|skin|earrings?|piercing|necklace|tattoo|glasses|outfit|dress|shirt|height|body|build)/i;
+      var parts = s.split(/[\n。；;]+/).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+      var picked = parts.filter(function (x) { return kw.test(x); });
+      if (picked.length) return picked.join('；').slice(0, 1200);
+      // 没有明显外貌关键词时，短设定仍可交给模型提取；长设定不硬塞。
+      return s.length <= 240 ? s : '';
+    } catch (e) { return s.slice(0, 240); }
+  }
   function faceLockNote(labels) {
     labels = (labels || []).filter(Boolean);
     if (!labels.length) return '';
@@ -579,21 +592,37 @@
           if (userScope === 'char') userLook = String(await chatSettingAsync(charId, 'imagePromptUser', '') || '').trim();
           else userLook = userImagePrompt();
         } catch (e) {}
-        userLook = appendGenderTag(userLook, userGender);
+        // 用户只在「人设」里写了外貌（没有单独填生图外貌提示词）时，NAI 也要读到。
+        // 只把这段作为 char_caption 的兜底，非 NAI 的平铺文字仍优先用专门的外貌提示词。
+        var userLookFallback = '';
+        if (!userLook) {
+          try { userLookFallback = appearanceSnippet(mask && (mask.imagePrompt || mask.appearance || mask.setting)); } catch (e) {}
+        }
+        var userCaption = appendGenderTag(userLook || userLookFallback, userGender);
         if (userLook) {
           // 非 NAI 的平铺文字：有参考图时以参考图优先，不再把文字外貌混进正文。
           if (!userHasRef) lookParts.push('用户本人：' + userLook);
+        }
+        if (userCaption) {
           // NAI V4 的 char_captions：即使有参考图也保留分角色外貌，避免两人融合。
-          characters.push({ name: opts.userName || '用户本人', isUser: true, prompt: userLook });
+          characters.push({ name: opts.userName || '用户本人', isUser: true, prompt: userCaption });
         }
       }
       if (sceneCharPresent) {
         var charLook = '';
         try { charLook = String(await chatSettingAsync(charId, 'imagePrompt', '') || '').trim(); } catch (e) {}
-        charLook = appendGenderTag(charLook, charGender);
+        var charLookFallback = '';
+        if (!charLook) {
+          try {
+            charLookFallback = appearanceSnippet(charObj && (charObj.imagePrompt || charObj.appearance || charObj.setting || charObj.desc || charObj.persona));
+          } catch (e) {}
+        }
+        var charCaption = appendGenderTag(charLook || charLookFallback, charGender);
         if (charLook) {
           if (!charHasRef) lookParts.push(charName + '：' + charLook);
-          characters.push({ name: charName, isUser: false, prompt: charLook });
+        }
+        if (charCaption) {
+          characters.push({ name: charName, isUser: false, prompt: charCaption });
         }
       }
     }
@@ -798,6 +827,149 @@
     return p;
   }
   window.NanoImageCache = { toDataUrl: imageToDataUrl, shrinkDataUrl: shrinkDataUrl };
+
+  // ============================================================
+  // 图片保存（线下 / 线上 / 朋友圈 / INS / 生图室共用）
+  // ------------------------------------------------------------
+  // iOS 的 navigator.share 必须在点击手势里「同步」调用，先 fetch 再 share 会丢失手势，
+  // 于是退回到 <a download>，而 Safari 会跳到全屏图片页，用户以为 Nano 退出了。
+  // 这里在打开大图时先预热 blob；点击保存时若是 data: 图片就直接同步转 File，
+  // 若是网络图片则优先用已预热的缓存，保证系统半屏分享面板真的弹出来。
+  // ============================================================
+  var __saveImageCache = {};
+  var __saveImagePending = {};
+  function saveIsIOS() {
+    try {
+      return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    } catch (e) { return false; }
+  }
+  function saveMimeFromUrl(u) {
+    var m = /^data:([^;,]+)/i.exec(String(u || ''));
+    if (m) return m[1] || 'image/png';
+    m = /\.(png|jpe?g|webp|gif|bmp)(?:[?#]|$)/i.exec(String(u || ''));
+    if (m) return 'image/' + (m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase());
+    return 'image/png';
+  }
+  function saveExtFor(type) {
+    var t = String(type || 'image/png').toLowerCase();
+    if (t.indexOf('jpeg') > -1 || t.indexOf('jpg') > -1) return 'jpg';
+    if (t.indexOf('webp') > -1) return 'webp';
+    if (t.indexOf('gif') > -1) return 'gif';
+    if (t.indexOf('bmp') > -1) return 'bmp';
+    return 'png';
+  }
+  function saveDefaultName(type) {
+    return 'nano-' + Date.now() + '.' + saveExtFor(type);
+  }
+  function saveMakeFile(blob, name, url) {
+    var type = (blob && blob.type) || saveMimeFromUrl(url) || 'image/png';
+    var fname = String(name || '').trim() || saveDefaultName(type);
+    try { return new File([blob], fname, { type: type }); } catch (e) { return blob; }
+  }
+  function saveDataUrlToFile(dataUrl, name) {
+    var u = String(dataUrl || '').trim();
+    var m = /^data:([^;,]*)((?:;[^,]*)?),([\s\S]*)$/i.exec(u);
+    if (!m) return null;
+    var type = m[1] || 'image/png';
+    var params = m[2] || '';
+    var body = m[3] || '';
+    try {
+      var bytes;
+      if (/;base64/i.test(params)) {
+        var bin = atob(body);
+        bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } else {
+        var dec = decodeURIComponent(body);
+        bytes = new Uint8Array(dec.length);
+        for (var j = 0; j < dec.length; j++) bytes[j] = dec.charCodeAt(j);
+      }
+      var blob = new Blob([bytes], { type: type });
+      return saveMakeFile(blob, name, u);
+    } catch (e) { return null; }
+  }
+  function saveShareFile(file) {
+    try {
+      if (!navigator.share) return Promise.resolve(false);
+      if (navigator.canShare && !navigator.canShare({ files: [file] })) return Promise.resolve(false);
+      return navigator.share({ files: [file] }).then(function () { return true; }, function (e) {
+        return !!(e && e.name === 'AbortError');
+      });
+    } catch (e) { return Promise.resolve(false); }
+  }
+  function saveDownloadFile(file) {
+    try {
+      var u = URL.createObjectURL(file);
+      var a = document.createElement('a');
+      a.href = u;
+      a.download = (file && file.name) || saveDefaultName(file && file.type);
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { try { URL.revokeObjectURL(u); } catch (e) {} }, 5000);
+      return true;
+    } catch (e) { return false; }
+  }
+  // 打开大图时调用：提前把图片抓成 File，点击保存时才能同步 share。
+  function saveWarmImage(url, name) {
+    var u = String(url || '').trim();
+    if (!u) return Promise.resolve(null);
+    if (__saveImageCache[u]) return Promise.resolve(__saveImageCache[u]);
+    if (__saveImagePending[u]) return __saveImagePending[u];
+    var fromData = saveDataUrlToFile(u, name);
+    if (fromData) { __saveImageCache[u] = fromData; return Promise.resolve(fromData); }
+    if (!/^https?:\/\//i.test(u) && !/^blob:/i.test(u)) return Promise.resolve(null);
+    try {
+      var pending = fetch(u, { mode: 'cors', cache: 'no-store', credentials: 'omit' }).then(function (r) {
+        if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+        return r.blob();
+      }).then(function (blob) {
+        if (!blob || !blob.size) throw new Error('empty');
+        var file = saveMakeFile(blob, name, u);
+        __saveImageCache[u] = file;
+        return file;
+      }).catch(function () { return null; });
+      __saveImagePending[u] = pending;
+      pending.then(function () { try { delete __saveImagePending[u]; } catch (e) {} });
+      return pending;
+    } catch (e) { return Promise.resolve(null); }
+  }
+  function saveImageBlobOrUrl(src, opts) {
+    opts = opts || {};
+    var isBlob = (typeof Blob !== 'undefined') && (src instanceof Blob);
+    var name = String(opts.name || '').trim();
+    function finish(file) {
+      if (!file) return Promise.resolve(false);
+      if (saveIsIOS()) {
+        // 支持系统分享时只走半屏面板；分享失败也不再退回 <a download>，
+        // 否则 Safari 会跳全屏图片页，看起来像退出了 Nano。
+        if (navigator.share) return saveShareFile(file);
+        return Promise.resolve(saveDownloadFile(file));
+      }
+      return Promise.resolve(saveDownloadFile(file));
+    }
+    if (isBlob) {
+      var bfile = saveMakeFile(src, name, '');
+      return finish(bfile);
+    }
+    var u = String(src || '').trim();
+    if (!u) return Promise.resolve(false);
+    // data: 图片可以同步转 File；缓存过的图片直接同步 share（必须发生在点击手势内）。
+    var cached = __saveImageCache[u] || saveDataUrlToFile(u, name);
+    if (cached) {
+      if (name) { try { cached = saveMakeFile(cached, name, u); } catch (e) {} }
+      return finish(cached);
+    }
+    return saveWarmImage(u, name).then(finish);
+  }
+  window.NanoSaveImage = {
+    isIOS: saveIsIOS,
+    warm: saveWarmImage,
+    save: saveImageBlobOrUrl,
+    blob: function (blob, name) { return saveImageBlobOrUrl(blob, { name: name }); }
+  };
 
   // 全局 API 日志：设置页「后台日志」读取。异步加载，不阻塞首屏。
   try {
