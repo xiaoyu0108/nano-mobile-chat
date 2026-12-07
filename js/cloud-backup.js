@@ -1376,7 +1376,7 @@
         document.querySelectorAll('[data-toggle]').forEach(bindToggle);
 
         var back = $('cloudBack');
-        if (back) back.addEventListener('click', function () { location.href = 'backup.html'; });
+        if (back) back.addEventListener('click', function () { location.href = 'backup.html?v=20261207c'; });
 
         var ghSave = $('ghSave'); if (ghSave) ghSave.addEventListener('click', ghConnect);
         var ghUploadBtn = $('ghUpload'); if (ghUploadBtn) ghUploadBtn.addEventListener('click', ghUpload);

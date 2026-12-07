@@ -1772,7 +1772,15 @@
         } catch (e) {}
     });
     try {
-        var _sc = JSON.parse(localStorage.getItem('nano_char_rel_' + chatId) || 'null');
+        var _mid = '';
+        try {
+            var _h = JSON.parse(localStorage.getItem('nano_mask_data') || 'null');
+            if (_h) _mid = String(_h.currentMaskId || ((_h.masks && _h.masks[0] && _h.masks[0].id) || ''));
+        } catch (e0) {}
+        if (!_mid) _mid = 'm_default';
+        var _sc = null;
+        if (_mid) { try { _sc = JSON.parse(localStorage.getItem('nano_char_rel_' + _mid + '_' + chatId) || 'null'); } catch (e1) { _sc = null; } }
+        if (!_sc) { try { _sc = JSON.parse(localStorage.getItem('nano_char_rel_' + chatId) || 'null'); } catch (e2) { _sc = null; } }
         var _pv = document.getElementById('relationsPreview');
         if (_pv) _pv.textContent = (_sc && _sc.privateEnabled) ? '悄悄话已开' : ((_sc && _sc.shareEnabled) ? '共享已开' : '未设置');
     } catch (e) {}

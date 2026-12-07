@@ -860,7 +860,7 @@ function renderFeed() {
           <div class="username">${p.user}</div>
           <div class="location">${p.location}</div>
         </div>
-        <button class="more" onclick="event.stopPropagation();openMenu(${p.id})">•••</button>
+        <button class="more" onclick="event.stopPropagation();openMenu(${p.id})" aria-label="更多"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
       </div>
       ${postInnerHTML(p)}
     </article>
@@ -3458,7 +3458,7 @@ function renderTagResult() {
           <div class="username">${p.user}</div>
           <div class="location">${p.location}</div>
         </div>
-        <button class="more" onclick="event.stopPropagation();openMenu(${p.id})">•••</button>
+        <button class="more" onclick="event.stopPropagation();openMenu(${p.id})" aria-label="更多"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
       </div>
       ${postInnerHTML(p)}
     </article>

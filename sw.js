@@ -186,10 +186,11 @@ self.addEventListener('push', function (event) {
         return;
     }
     event.waitUntil((async function () {
-        // 只有「真正在前台且窗口有焦点」时才交给内置胶囊通知栏。
+        // 只有「真正在前台、窗口有焦点且页面可见」时才交给内置胶囊通知栏。
         // 不能只用 visibilityState：开启保活音频后，PWA 退到后台仍可能被判定为
-        // visible，结果系统通知被吞掉。这里改成「先投递内置通知，等 App 回执」：
-        // App 真的收到并显示后才不再弹系统通知；没回执（后台/被冻结）才走系统通知。
+        // visible，页面又可能因为音频保活而误回执，结果系统通知被吞掉。
+        // 这里先投递给所有窗口，再由页面用 document.hasFocus() + !document.hidden
+        // 决定是否回执；页面没回执（后台/锁屏/被冻结）就一定会走系统通知。
         var pushId = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         var acked = false;
         var onAck = function (e) {
@@ -199,13 +200,10 @@ self.addEventListener('push', function (event) {
         };
         try {
             var list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-            var live = (list || []).filter(function (c) {
-                if (!c) return false;
-                return (typeof c.focused === 'boolean') ? c.focused : (c.visibilityState === 'visible');
-            });
-            if (live.length) {
+            var wins = (list || []).filter(Boolean);
+            if (wins.length) {
                 try { self.addEventListener('message', onAck); } catch (e) {}
-                live.forEach(function (c) {
+                wins.forEach(function (c) {
                     try {
                         c.postMessage({
                             type: 'appNotify',

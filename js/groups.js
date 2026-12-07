@@ -1016,7 +1016,7 @@
                 return;
             }
         } catch (e) {}
-        location.href = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(nm);
+        location.href = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(nm);
     }
     function openMemberProfile(who){
         if (!who) return;
@@ -2403,7 +2403,7 @@
             } catch (e) {}
         }
         try {
-            location.href = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
         } catch (e) {}
     }
 
@@ -2495,7 +2495,7 @@
                 return;
             }
             try {
-                location.href = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
+                location.href = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(name);
             } catch (e) {}
         }).catch(function(){});
     }

@@ -1526,7 +1526,7 @@ const APP_ICONS = {
     });
 
     on('assistantSettings', 'click', function () { openPage('nano-setting.html', '纳米设置'); });
-    on('backupPage', 'click', function () { openPage('backup.html', '备份与恢复'); });
+    on('backupPage', 'click', function () { openPage('backup.html?v=20261207c', '备份与恢复'); });
   }
 
   /* ================= 返回：设置子页回上一页，而不是直接回主页 ================= */

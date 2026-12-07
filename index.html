@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
     <meta charset="UTF-8">
-    <script src="js/nano-runtime.js?v=20261204a"></script>
+    <script src="js/nano-runtime.js?v=20261207a"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <script>
     // 全站构建号：只作为版本标记记录，不再据此清空缓存或强制整页 reload。
@@ -1130,7 +1130,7 @@
   <div class="app-container">
     <div class="app-content" id="appContent">
       <div class="iframe-container" id="iframeChat"><iframe data-src="html/chat.html?v=20261204a"></iframe></div>
-      <div class="iframe-container" id="iframeApi"><iframe data-src="html/api.html"></iframe></div>
+      <div class="iframe-container" id="iframeApi"><iframe data-src="html/api.html?v=20261207c"></iframe></div>
       <div class="iframe-container" id="iframeDiscover"><iframe data-src="html/discover.html"></iframe></div>
     </div>
     <div class="bottom-actions" id="bottomBar" style="display:none">
@@ -2911,7 +2911,7 @@ setTimeout(function () {
                     if (!chatInfo) { try { chatInfo = JSON.parse(sessionStorage.getItem('last_chat_info') || 'null'); } catch(e){} }
                     const chatId = chatInfo && chatInfo.chatId ? chatInfo.chatId : 'default';
                     const chatName = chatInfo && chatInfo.chatName ? chatInfo.chatName : '聊天';
-                    let url = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
+                    let url = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
                     url += '&jump=' + encodeURIComponent(pendingJumpMsgId);
                     url = withBuild(url);
                     pendingJumpMsgId = null;
@@ -3607,7 +3607,7 @@ setTimeout(function () {
         }
         function __tkSay(chatId, name, text) {
             try {
-                var url = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '');
+                var url = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '');
                 openFullscreen(url, '', false, 'main');
                 setTimeout(function () {
                     try { postToChatFrame(String(chatId), { type: 'NANO_CHAR_SAY', chatId: String(chatId), text: String(text || '') }); } catch (e) {}
@@ -3806,7 +3806,7 @@ setTimeout(function () {
                 return;
             }
             if (target === 'moments') { openFullscreen('moments.html', 'Moments', false, 'discover'); return; }
-            if (target === 'ins') { openFullscreen('ins.html?v=14', 'Instagram', false, 'discover'); return; }
+            if (target === 'ins') { openFullscreen('ins.html?v=20261207c', 'Instagram', false, 'discover'); return; }
             if (target === 'halo') { openFullscreen('halo.html', 'Halo', false, 'discover'); return; }
             if (target === 'music') { openMusicFromBall(); return; }
             if (target === 'books') { openFullscreen('books.html?v=20261204a', 'Books', false, 'discover'); return; }
@@ -3844,7 +3844,7 @@ setTimeout(function () {
                         chatAvatar: same ? (info.chatAvatar || '') : ''
                     }));
                 } catch (e) {}
-                openFullscreen('chat_inner.html?v=20261204a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '聊天'), '', false, 'main');
+                openFullscreen('chat_inner.html?v=20261207b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '聊天'), '', false, 'main');
             }
             if (target.indexOf('group:') === 0) {
                 const gid = target.slice(6);
@@ -3884,7 +3884,7 @@ setTimeout(function () {
             } catch (e) {}
             try {
                 if (window.__nanoShell && __nanoShell.open) {
-                    window.__nanoShell.open('chat_inner.html?v=20261204a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent('聊天'), '', 'main');
+                    window.__nanoShell.open('chat_inner.html?v=20261207b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent('聊天'), '', 'main');
                     setTimeout(function () { try { window.__nanoShell.postToChat({ type: 'NANO_USER_SAY', chatId: String(chatId), text: text }); } catch (e) {} }, 1100);
                 }
             } catch (e) {}
@@ -4313,7 +4313,7 @@ setTimeout(function () {
             } catch(e) {}
             const chatId = chatInfo && chatInfo.chatId ? chatInfo.chatId : 'default';
             const chatName = chatInfo && chatInfo.chatName ? chatInfo.chatName : '聊天';
-            const url = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(chatId) +
+            const url = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(chatId) +
                         '&name=' + encodeURIComponent(chatName);
             isChatInnerActive = true;
             currentOverlaySource = 'main';
@@ -4322,10 +4322,10 @@ setTimeout(function () {
 
 
         const APP_ROUTES = {
-            chat: 'chat.html', api: 'api.html', couple: 'couple-spaces.html', halo: 'halo.html',
-            instagram: 'ins.html', together: 'books.html?v=20261204a', music: 'music.html', memory: 'memory palace.html',
+            chat: 'chat.html', api: 'api.html?v=20261207c', couple: 'couple-spaces.html', halo: 'halo.html',
+            instagram: 'ins.html?v=20261207c', together: 'books.html?v=20261204a', music: 'music.html', memory: 'memory palace.html',
             imessage: 'imessage.html', peek: 'ios-setting.html', market: 'market.html?v=20261126i', shop: 'mall.html',
-            schedule: 'schedule.html', travel: 'travel.html?v=20261204a', mcp: 'mcp.html', tide: 'cycle.html', fanfic: 'fanfic.html',
+            schedule: 'schedule.html', travel: 'travel.html?v=20261207b', mcp: 'mcp.html', tide: 'cycle.html', fanfic: 'fanfic.html',
             store: 'appstore.html', book: 'worldbook.html', beauty: 'beautify.html?v=20261204a', phone: 'phone.html',
             settings: 'settings.html', friend: 'character.html', album: 'moments.html',
             editprofile: 'mask.html', send: 'chat.html', qa: 'qa.html', pomodoro: 'pomodoro.html', nano: 'nano.html',
@@ -4651,7 +4651,7 @@ setTimeout(function () {
                             ts: Date.now()
                         }));
                     } catch (e) {}
-                    const url = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname);
+                    const url = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname);
                     openFullscreen(url, cname, false, 'main');
                     setTimeout(function () {
                         try {
@@ -4720,41 +4720,57 @@ setTimeout(function () {
             if (data.type === 'appNotify') {
                 // 所有应用通知统一走内置玻璃通知栏（头像 + 昵称 + 具体信息）
                 try {
-                    let target = data.target || '';
-                    if (!target && data.app) {
-                        const a = String(data.app);
-                        if (a === 'imessage' || a === 'chat') target = data.chatId ? ('chat:' + data.chatId) : 'imessage';
-                        else if (a === 'moments' || a === 'moment' || a === 'ins' || a === 'halo' || a === 'music' || a === 'books') target = a === 'moment' ? 'moments' : a;
-                        else if (a === 'phone') target = data.chatId ? ('phone:' + data.chatId) : 'phone';
-                    }
-                    showAppNotify(data.title || 'Nano', data.body || '', data.app || '', {
-                        icon: data.icon || '',
-                        avatar: data.avatar || '',
-                        name: data.name || data.title || '',
-                        target: target,
-                        action: data.action || '',
-                        url: data.url || '',
-                        sound: data.sound || '',
-                        channel: data.channel || '',
-                        fromPush: !!data.fromPush
-                    });
-                    // 前台收到服务端推送：立刻拉 pending，让通知内容同步进聊天/朋友圈
-                    if (data.fromPush) {
-                        // 回执给 Service Worker：内置通知已经显示，别再弹系统通知。
+                    // 服务端推送是否真的落在前台：只有「可见 + 有焦点」才算。
+                    // 只判断 document.hidden 不够：保活音频会让后台页面仍被当成 visible，
+                    // 页面一旦误回执，Service Worker 就不再弹系统通知——表现就是
+                    // 「必须打开 App 才能看到推送」。后台时这里什么都不做，完全交给 SW 弹系统通知。
+                    const __isPush = !!data.fromPush;
+                    let __pushForeground = true;
+                    if (__isPush) {
                         try {
-                            // 只有页面确实可见才回执；后台保活时不能把系统通知吞掉。
-                            if (data.pushId && navigator.serviceWorker && !document.hidden) {
-                                var ackMsg = { type: 'nanoPushAck', id: data.pushId };
-                                navigator.serviceWorker.ready.then(function (reg) {
-                                    try { (reg.active || navigator.serviceWorker.controller).postMessage(ackMsg); } catch (e) {}
-                                }).catch(function () {
-                                    try { if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage(ackMsg); } catch (e) {}
-                                });
-                            }
-                        } catch (e) {}
-                        setTimeout(function () {
-                            try { if (window.AutoPushBridge) AutoPushBridge.pull(true); } catch (e) {}
-                        }, 400);
+                            __pushForeground = !document.hidden &&
+                                !(typeof document.hasFocus === 'function' && !document.hasFocus());
+                        } catch (e) { __pushForeground = false; }
+                    }
+                    if (!__isPush || __pushForeground) {
+                        let target = data.target || '';
+                        if (!target && data.app) {
+                            const a = String(data.app);
+                            if (a === 'imessage' || a === 'chat') target = data.chatId ? ('chat:' + data.chatId) : 'imessage';
+                            else if (a === 'moments' || a === 'moment' || a === 'ins' || a === 'halo' || a === 'music' || a === 'books') target = a === 'moment' ? 'moments' : a;
+                            else if (a === 'phone') target = data.chatId ? ('phone:' + data.chatId) : 'phone';
+                        }
+                        showAppNotify(data.title || 'Nano', data.body || '', data.app || '', {
+                            icon: data.icon || '',
+                            avatar: data.avatar || '',
+                            name: data.name || data.title || '',
+                            target: target,
+                            action: data.action || '',
+                            url: data.url || '',
+                            sound: data.sound || '',
+                            channel: data.channel || '',
+                            fromPush: __isPush
+                        });
+                    }
+                    if (__isPush) {
+                        // 回执给 Service Worker：内置通知已经显示，别再弹系统通知。
+                        if (__pushForeground) {
+                            try {
+                                if (data.pushId && navigator.serviceWorker) {
+                                    var ackMsg = { type: 'nanoPushAck', id: data.pushId };
+                                    navigator.serviceWorker.ready.then(function (reg) {
+                                        try { (reg.active || navigator.serviceWorker.controller).postMessage(ackMsg); } catch (e) {}
+                                    }).catch(function () {
+                                        try { if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage(ackMsg); } catch (e) {}
+                                    });
+                                }
+                            } catch (e) {}
+                            // 前台收到服务端推送：立刻拉 pending，让通知内容同步进聊天/朋友圈。
+                            // 后台不拉，避免 SW 的系统通知之外再弹一次原生通知。
+                            setTimeout(function () {
+                                try { if (window.AutoPushBridge) AutoPushBridge.pull(true); } catch (e) {}
+                            }, 400);
+                        }
                     }
                 } catch (e) {}
                 return;
@@ -4961,7 +4977,7 @@ setTimeout(function () {
                     let chatInfo = null;
                     try { chatInfo = JSON.parse(sessionStorage.getItem('last_chat_info') || 'null'); } catch (e) {}
                     const name = (chatInfo && chatInfo.chatId === chatId && chatInfo.chatName) || data.name || '聊天';
-                    const url = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(chatId || 'default') + '&name=' + encodeURIComponent(name);
+                    const url = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(chatId || 'default') + '&name=' + encodeURIComponent(name);
                     // 新聊天帧由 chat_inner 启动时消费 nano_pending_offline_return_<chatId>，
                     // 不再用 readyState 猜时机（会投递到 about:blank 丢掉）。
                     openFullscreen(url, '', false, 'main');
@@ -5116,7 +5132,7 @@ setTimeout(function () {
                     params.set('time', av.time || '');
                     params.set('days', av.days || '1');
                     params.set('note', av.note || '');
-                    params.set('v', '20261119a');
+                    params.set('v', '20261207b');
                     try { if (window.__nanoTravelExitHint) delete window.__nanoTravelExitHint[String(chatId)]; } catch(e) {}
                     isChatInnerActive = false;
                     currentOverlaySource = 'main';
@@ -5132,7 +5148,7 @@ setTimeout(function () {
                     openFullscreen('offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName) + '&v=20261204a', '线下聊天', false, 'main');
                     return;
                 }
-                const url = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
+                const url = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
                 isChatInnerActive = true;
                 currentOverlaySource = 'main';
                 openFullscreen(url, '', false, 'main');
@@ -5269,7 +5285,7 @@ setTimeout(function () {
                 const name = data.name || '对方';
                 const isVideo = !!data.video;
                 console.log('[Index] 群聊转私聊来电:', chatId, name);
-                openFullscreen('chat_inner.html?v=20261204a&chat=' + encodeURIComponent(chatId) +
+                openFullscreen('chat_inner.html?v=20261207b&chat=' + encodeURIComponent(chatId) +
                                '&name=' + encodeURIComponent(name), '', false, 'main');
                 const callPage = isVideo ? 'video-call.html' : 'voice-call.html';
                 const callUrl = callPage + '?chat=' + encodeURIComponent(chatId) +
@@ -5322,7 +5338,7 @@ setTimeout(function () {
                 if (_callFrame && frameBase(_callFrame) === 'chat_inner.html') {
                     activateChatFrame(_callFrame);
                 } else {
-                    openChatFrame(withBuild('chat_inner.html?v=20261204a&chat=' + encodeURIComponent(_callCid) + '&name=' + encodeURIComponent(_callName)));
+                    openChatFrame(withBuild('chat_inner.html?v=20261207b&chat=' + encodeURIComponent(_callCid) + '&name=' + encodeURIComponent(_callName)));
                 }
                 showChatInnerFrame();
                 overlay.classList.add('no-header');
@@ -5685,9 +5701,9 @@ setTimeout(function () {
     } catch (e) {}
 </script>
     <script src="js/api-float.js?v=20261206a"></script>
-<script src="js/mem-link.js?v=20261125a"></script>
+<script src="js/mem-link.js?v=20261207b"></script>
 <script src="js/aux-memory.js?v=20261029d"></script>
-<script src="js/user-scope.js?v=20261020j"></script>
+<script src="js/user-scope.js?v=20261102a"></script>
 <script src="js/nano-notify.js?v=20261112a"></script>
 <script src="js/nano-push.js?v=20261117a"></script>
 <script src="js/nano-prompts.js?v=20261204a"></script>
@@ -5699,7 +5715,7 @@ setTimeout(function () {
 (function () {
     var files = [
         'js/keep-alive.js?v=20261204a',
-        'js/char-takeover.js?v=20261204a',
+        'js/char-takeover.js?v=20261207b',
         'js/screen-share.js?v=20261204a',
         'js/float-chat.js?v=20261118a',
         'js/online-catchup.js?v=20261204a',

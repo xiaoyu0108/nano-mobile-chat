@@ -350,14 +350,14 @@ textarea.ta:focus,.inp:focus{border-color:var(--ink)}
 <div class="ov" id="ov"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
 
-<script src="../js/nano-runtime.js?v=20261204a"></script>
+<script src="../js/nano-runtime.js?v=20261207a"></script>
 <script>window.__NANO_FONT_ONLY = true;</script>
 <script src="../js/appearance.js?v=20261205b"></script>
-<script src="../js/nano-idb.js?v=20261106a"></script>
-<script src="../js/nano-gallery.js?v=20261204a"></script>
+<script src="../js/nano-idb.js?v=20261112a"></script>
+<script src="../js/nano-gallery.js?v=20261207a"></script>
 <script src="../js/localforage.min.js?v=20261106a"></script>
 <script src="../js/mem-link.js?v=20261207b"></script>
-<script src="../js/travel-store.js?v=20261112b"></script>
+<script src="../js/travel-store.js?v=20261207b"></script>
 <script src="../js/travel-api.js?v=20261204a"></script>
 <script>
 /* ================= 配置 / 对接口子 ================= */
@@ -687,7 +687,7 @@ function openReplayPage(id, cid){
   params.set('userId', String((MASK&&MASK.id) || ''));
   params.set('dest', String(p.place || p.dest || ''));
   params.set('date', String(p.date || ''));
-  params.set('v', '20261119a');
+  params.set('v', '20261207b');
   const url = 'travel-chat.html?' + params.toString();
   if(window.parent && window.parent !== window){
     try { window.parent.postMessage({ type:'openFullscreen', url, title:'旅途回顾', source:'chat_inner' }, '*'); } catch(e) {}

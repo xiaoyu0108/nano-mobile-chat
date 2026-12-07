@@ -758,9 +758,38 @@
     // ===== 角色关系共享（用户手动开启并勾选角色后才生效） =====
     // 只读取已勾选角色最近 N 轮的聊天摘要，以及双方私下聊天的记录。
     // 默认关闭、默认不选任何人，绝不做随机匹配。
+    function __currentMaskId() {
+        try {
+            const keys = ['nano_mask_data', 'nano_home_data', 'peach_home_data'];
+            for (let i = 0; i < keys.length; i++) {
+                const raw = localStorage.getItem(keys[i]);
+                if (!raw) continue;
+                const d = JSON.parse(raw);
+                if (d && Array.isArray(d.masks) && d.masks.length) {
+                    if (d.currentMaskId) {
+                        const cur = d.masks.find(function (m) { return m && String(m.id) === String(d.currentMaskId); });
+                        if (cur && cur.id) return String(cur.id);
+                    }
+                    if (d.masks[0] && d.masks[0].id) return String(d.masks[0].id);
+                }
+            }
+        } catch (e) {}
+        try { if (currentUser && currentUser.id) return String(currentUser.id); } catch (e) {}
+        return 'm_default';
+    }
     function __charSharingCfg() {
         try {
-            let cfg = JSON.parse(localStorage.getItem('nano_char_rel_' + chatId) || 'null');
+            // 角色关系页写入的是带当前面具前缀的 key：
+            // nano_char_rel_<maskId>_<charId>。之前这里只读旧的
+            // nano_char_rel_<charId>，有面具时永远读不到「近况共享」设置。
+            const mid = __currentMaskId();
+            let cfg = null;
+            if (mid) {
+                try { cfg = JSON.parse(localStorage.getItem('nano_char_rel_' + mid + '_' + chatId) || 'null'); } catch (e) { cfg = null; }
+            }
+            if (!cfg) {
+                try { cfg = JSON.parse(localStorage.getItem('nano_char_rel_' + chatId) || 'null'); } catch (e) { cfg = null; }
+            }
             if (!cfg) {
                 // 兼容上一版全局共享设置
                 const old = JSON.parse(localStorage.getItem('nano_char_sharing') || 'null');
@@ -779,29 +808,76 @@
         } catch (e) { return null; }
     }
 
-    function __charSharingBlock() {
+    // 读取某个角色的真实聊天记录：主消息在 IndexedDB / 热缓存里，
+    // localStorage 的 chat_messages_* 副本经常不存在或过期。这里按
+    // 「最近镜像 → localforage 完整/热缓存 → 记忆库消息副本 → 旧 localStorage」
+    // 依次回退，供角色共享、朋友圈读取其他角色近况等复用。
+    async function __loadRecentMessagesFor(id) {
+        try {
+            const raw = localStorage.getItem('nano_recent_text_' + id);
+            if (raw) {
+                const arr = JSON.parse(raw);
+                if (Array.isArray(arr) && arr.length) {
+                    return arr.filter(function (x) { return x && String(x.text || '').trim(); }).map(function (x) {
+                        return { type: x.who === 'user' ? 'right' : 'left', text: String(x.text || '') };
+                    });
+                }
+            }
+        } catch (e) {}
+        if (typeof localforage !== 'undefined' && localforage.getItem) {
+            try {
+                const full = await localforage.getItem('chat_messages_' + id).catch(function () { return null; });
+                const hot = await localforage.getItem('chat_hot_' + id).catch(function () { return null; });
+                const fullArr = Array.isArray(full) ? full : null;
+                const hotArr = (hot && Array.isArray(hot.items)) ? hot.items : null;
+                if (fullArr && hotArr) {
+                    const fullLast = Number((fullArr[fullArr.length - 1] || {}).ts) || 0;
+                    const hotLast = Number((hotArr[hotArr.length - 1] || {}).ts) || Number(hot.updatedAt) || 0;
+                    return hotLast > fullLast ? hotArr : fullArr;
+                }
+                if (fullArr && fullArr.length) return fullArr;
+                if (hotArr && hotArr.length) return hotArr;
+            } catch (e) {}
+        }
+        try {
+            const memMsgs = (window.NanoMemLink && NanoMemLink.readMessages)
+                ? await NanoMemLink.readMessages(id)
+                : [];
+            if (Array.isArray(memMsgs) && memMsgs.length) return memMsgs;
+        } catch (e) {}
+        try {
+            const raw = localStorage.getItem('chat_messages_' + id);
+            const arr = raw ? JSON.parse(raw) : [];
+            return Array.isArray(arr) ? arr : [];
+        } catch (e) { return []; }
+    }
+
+    async function __sharingRecentLines(id, rounds, user, otherName) {
+        const limit = Math.max(4, (Number(rounds) || 3) * 2 + 2);
+        const arr = await __loadRecentMessagesFor(id);
+        return (Array.isArray(arr) ? arr : []).filter(function (m) {
+            return m && !m.recalled && !m.isCard && !m.isImage && !m.isVoice &&
+                (m.type === 'left' || m.type === 'right') && String(m.text || '').trim();
+        }).slice(-limit).map(function (m) {
+            const who = m.type === 'right' ? user : otherName;
+            return who + '：' + String(m.text || '').replace(/\s+/g, ' ').slice(0, 280);
+        });
+    }
+
+    async function __charSharingBlock() {
         const cfg = __charSharingCfg();
         const user = currentUserName || '用户';
         const blocks = [];
 
         if (cfg) {
             const otherIds = cfg.ids.filter(function (id) { return String(id) !== String(chatId); });
-            otherIds.forEach(function (id) {
+            for (const id of otherIds) {
                 const other = (allCharacters || []).find(function (c) { return c && String(c.id) === String(id); });
                 const otherName = (other && other.name) || ('角色' + String(id).slice(-4));
-                let arr = [];
-                try { arr = JSON.parse(localStorage.getItem('chat_messages_' + id) || '[]') || []; } catch (e) { arr = []; }
-                const msgs = arr.filter(function (m) {
-                    return m && !m.recalled && !m.isCard && !m.isImage && !m.isVoice &&
-                        (m.type === 'left' || m.type === 'right') && String(m.text || '').trim();
-                }).slice(-(cfg.rounds * 2 + 2));
-                if (!msgs.length) return;
-                const lines = msgs.map(function (m) {
-                    const who = m.type === 'right' ? user : otherName;
-                    return who + '：' + String(m.text || '').replace(/\s+/g, ' ').slice(0, 280);
-                });
+                const lines = await __sharingRecentLines(id, cfg.rounds, user, otherName);
+                if (!lines.length) continue;
                 blocks.push('【' + otherName + ' 与' + user + '最近的聊天（约 ' + cfg.rounds + ' 轮）】\n' + lines.join('\n'));
-            });
+            }
         }
 
         // 你和这些角色私下聊过的内容：只要生成过，双方都记得。
@@ -2943,17 +3019,8 @@
         const isCurrent = String(a.id || '') === String(chatId);
         const readP = isCurrent
             ? Promise.resolve(messages)
-            : ((window.NanoMemLink && window.NanoMemLink.readMessages)
-                ? window.NanoMemLink.readMessages(a.id).catch(function () { return []; })
-                : Promise.resolve([]));
+            : __loadRecentMessagesFor(a.id);
         return readP.then(function (msgs) {
-            if (!Array.isArray(msgs) || !msgs.length) {
-                try {
-                    const raw = localStorage.getItem('chat_messages_' + a.id);
-                    const local = raw ? JSON.parse(raw) : [];
-                    if (Array.isArray(local) && local.length) msgs = local;
-                } catch (e) {}
-            }
             return __formatMsgs(__lastRounds(msgs, rounds || 2), a.name || displayName || '角色');
         }).catch(function () { return ''; });
     }
@@ -11964,7 +12031,7 @@
                 offlineRoundHint = null;
             }
             // 角色共享：只在用户开启并勾选了相关角色后注入
-            try { __sys += __charSharingBlock(); } catch (e) {}
+            try { __sys += await __charSharingBlock(); } catch (e) {}
             // 朋友圈记忆：让角色记得用户/自己发的动态和互动
             try { __sys += __momentsMemoryBlock(); } catch (e) {}
             // Ins 记忆：同样让角色能自然提起用户/自己刚发的帖子
@@ -14448,7 +14515,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: nm, chatAvatar: avatarSrc || '' }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
+            location.href = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(nm);
         }
     }
 
@@ -14595,7 +14662,7 @@
         if (window.parent && window.parent !== window) {
             window.parent.postMessage({ type: 'openChat', chatId: id, chatName: name, chatAvatar: avatar }, '*');
         } else {
-            location.href = 'chat_inner.html?v=20261204a&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
+            location.href = 'chat_inner.html?v=20261207b&chat=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name);
         }
     }
 
@@ -15485,7 +15552,10 @@
                         new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 4000); })
                     ]);
                     if (ps) {
-                        hasWebPush = !!(ps.subscribed);
+                        // APK 的「已订阅」只是原生通知开关，WebView 没有 PushManager，
+                        // 服务端 Web Push 根本送不进来。这种环境必须继续用本机定时器，
+                        // 否则会出现「服务端以为能推、本机定时器又被停掉」的假推送。
+                        hasWebPush = !!(ps.subscribed && !ps.native);
                         pushStatusKnown = true;
                     }
                 }

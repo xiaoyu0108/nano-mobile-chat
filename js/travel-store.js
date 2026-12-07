@@ -338,10 +338,30 @@
     });
   }
   function listTogether(uid, cid) {
+    var wantUid = String(uid || getMask().id || '');
     var u = userData(uid || getMask().id);
-    return u.together.filter(function (p) {
+    var list = u.together.filter(function (p) {
       return !cid || String(p.charId || '') === String(cid);
-    }).sort(function (a, b) {
+    });
+    // 兼容旧数据 / 从旧页面带错 userId 的「一起去」记录：
+    // 补上同角色的旧记录（只接受没有 userId 或 userId 相同的），避免
+    // 已经有一条记录时，另一条写在旧 user 下的旅程在「我们」页面消失。
+    if (cid) {
+      var d = normalize(cache || loadCachedSync());
+      var seen = {};
+      list.forEach(function (p) { if (p && p.id) seen[String(p.id)] = 1; });
+      Object.keys(d.users).forEach(function (k) {
+        ((d.users[k] && d.users[k].together) || []).forEach(function (p) {
+          if (!p || String(p.charId || '') !== String(cid)) return;
+          if (p.userId && String(p.userId) !== wantUid) return;
+          var id = String(p.id || '');
+          if (id && seen[id]) return;
+          if (id) seen[id] = 1;
+          list.push(p);
+        });
+      });
+    }
+    return list.sort(function (a, b) {
       return String(b.date || '').localeCompare(String(a.date || ''));
     });
   }
@@ -366,14 +386,15 @@
     return save().then(function () { return trip; });
   }
   function addTogether(userId, cid, trip) {
-    var u = userData(userId || getMask().id);
+    var key = String(userId || getMask().id || 'default');
+    var u = userData(key);
     trip = Object.assign({}, trip || {});
     // 注意：参数不能叫 uid，否则会遮住上面的 uid() 工具函数，
     // 未自带 id 的旅程会直接抛 "uid is not a function"，记录写不进旅途。
     trip.id = trip.id || uid('us');
     trip.owner = 'us';
     trip.charId = String(cid || '');
-    trip.userId = String(userId || getMask().id || '');
+    trip.userId = key;
     trip.createdAt = trip.createdAt || now();
     u.together.push(trip);
     return save().then(function () { return trip; });

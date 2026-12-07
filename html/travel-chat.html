@@ -274,14 +274,14 @@ body.is-replay .rc-line{width:26px;height:1px;background:#d9c9bd;margin-top:18px
 <div id="ov"></div>
 <div id="toast"></div>
 
-<script src="../js/nano-runtime.js?v=20261204a"></script>
+<script src="../js/nano-runtime.js?v=20261207a"></script>
 <script>window.__NANO_FONT_ONLY = true;</script>
 <script src="../js/appearance.js?v=20261205b"></script>
-<script src="../js/nano-gallery.js?v=20261204a"></script>
+<script src="../js/nano-gallery.js?v=20261207a"></script>
 <script src="../js/localforage.min.js?v=20261106a"></script>
 <script src="../js/mem-link.js?v=20261207b"></script>
 <script src="../js/builtin-worldbook.js?v=20261025b"></script>
-<script src="../js/travel-store.js?v=20261112b"></script>
+<script src="../js/travel-store.js?v=20261207b"></script>
 <script src="../js/travel-api.js?v=20261204a"></script>
 <script>
 /* ===== API 接入点 =====
@@ -1203,7 +1203,7 @@ function exitReplay(){
   }
   // 保持 REPLAY_MODE=true 直到页面卸载：否则 pagehide 会把「回顾内容」误存成续玩存档，
   // 把用户正在进行的旅行覆盖掉。
-  const backToTravel='travel.html?char='+encodeURIComponent(CHAR_ID)+'&name='+encodeURIComponent(CHAR);
+  const backToTravel='travel.html?char='+encodeURIComponent(CHAR_ID)+'&name='+encodeURIComponent(CHAR)+'&v=20261207b';
   if(REPLAY_FROM==='travel'){
     location.href=backToTravel;
     return;
@@ -1448,6 +1448,10 @@ async function summarizeTrip(hist){
   return String(txt||'').trim();
 }
 async function generateTripMeta(hist,visited){
+  // 总结/卡片 API 必须有时限：以前外层 10 秒就离开页面，慢 API 会把还没写完的
+  // 旅途记录和总结卡片一起打断，表现就是「结束后旅途 App 里没有这趟旅行」。
+  const ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+  const timer=ctrl?setTimeout(function(){try{ctrl.abort()}catch(e){}},8000):null;
   try{
     const foreign=charIsForeign();
     const lines=(hist||[]).filter(x=>x&&x.role!=='sys'&&(x.text||x.role==='photo')).map(x=>{
@@ -1464,9 +1468,10 @@ async function generateTripMeta(hist,visited){
     const usr='目的地：'+DEST+'；日期：'+(INVITE.date||'')+'；天数：'+(INVITE.days||'1')+'；到过：'+(visited.join('、')||'未记录')
       +'；同行：'+CHAR+' 和 '+USER+'；行程：'+JSON.stringify(S.plan)+'\n对话与场景：\n'+lines
       +'\n\n请生成这次旅行的记忆和旅程卡片。';
-    const j=await TravelAPI.callJson({messages:[{role:'system',content:sys},{role:'user',content:usr}],temperature:0.78,maxTokens:1400});
+    const j=await TravelAPI.callJson({messages:[{role:'system',content:sys},{role:'user',content:usr}],temperature:0.78,maxTokens:1400,signal:ctrl?ctrl.signal:undefined});
     return j&&typeof j==='object'?j:null;
   }catch(e){return null}
+  finally{ if(timer)clearTimeout(timer); }
 }
 async function travelExit(i){
   i=i||{};
@@ -1490,7 +1495,9 @@ async function travelExit(i){
   const lastPhotoMsg=[...S.msgs].reverse().find(m=>m.role==='photo'&&m.url);
   const lastPhoto=lastPhotoMsg?{url:lastPhotoMsg.url,caption:lastPhotoMsg.caption||''}:ACTIVE_LAST_PHOTO;
   const mask=readMask();
-  const uid=USER_ID||mask.id||'default';
+  // 以当前面具为准：从聊天卡片带进来的 userId 可能来自旧面具/旧页面，
+  // 写错会让「一起去」记录跑到另一个 user 下，旅途 App 的「我们」页面看不到。
+  const uid=(mask&&mask.id)||USER_ID||'default';
   const dm=String(INVITE.date||'').match(/\d{4}[-/]\d{1,2}[-/]\d{1,2}/);
   const date=dm?dm[0].replace(/\//g,'-'):new Date().toISOString().slice(0,10);
   // final 时使用上面同一次生成的卡片内容；直接退出时卡片内容不写，但记忆总结仍然复用这次调用。
@@ -1538,7 +1545,7 @@ async function travelExit(i){
       const patch={
         tripId:TRIP_ID,journeyId:TRIP_ID,place:DEST,date,cost:null,legs:[],noteMe:'',noteChar:cardThought,thoughtZh:cardThoughtZh,summary:brief||cardThought,
         polaroid:lastPhoto?lastPhoto.url:'',caption:cardCaption,
-        shared:false,source:'travel-chat',places:visited,days:INVITE.days||'1',ticketNo:ticketNo,
+        shared:true,source:'travel-chat',places:visited,days:INVITE.days||'1',ticketNo:ticketNo,
         charId:CHAR_ID,userId:uid,title:cardTitle,thought:cardThought,journey:journey,
         plan:S.plan||[],settings:{person:$('#person').value,userMode:$('#umode').value,style:$('#styleTxt').value},
         userName:USER,charName:CHAR
@@ -1551,6 +1558,8 @@ async function travelExit(i){
       }catch(e){try{console.warn('[travel] 旅途记录写入失败',e)}catch(e2){}}
       const tid=(saved&&saved.id)||TRIP_ID;
       savedTripId=tid;
+      // 立刻通知已打开的「旅途」App 刷新「我们」页面，不用等重新进入页面。
+      try{ if(window.parent&&window.parent!==window)window.parent.postMessage({type:'nanoTravelUpdated',charId:CHAR_ID,tripId:String(tid),patch:{shared:true}},'*'); }catch(e){}
       const card={
         cardType:'travelReport',travelKind:'together',direction:'char',
         tripId:tid,title:cardTitle,place:DEST,date,days:INVITE.days||'1',
@@ -1604,12 +1613,14 @@ async function exit(mode){
     history:S.msgs.map(x=>({role:x.role,text:x.text||'',translation:x.translation||'',caption:x.caption||'',url:x.url||'',choices:(x.choices||[]).map(c=>({type:c.type,name:c.name,desc:c.desc,s:c.s}))})),
     plan:S.plan,records:recSum()
   };
-  // 离开不能被总结 / 写卡片卡死：给总结一个上限时间，超时就先离开，
-  // 本地续玩存档已经保存好，下次回来仍能继续。
+  // 离开不能被总结 / 写卡片卡死：给本地写入留出足够时间。
+  // generateTripMeta 内部 8 秒会主动中止 API 并退回本地总结，这里再给写
+  // IndexedDB / 卡片的时间，避免超时先离开、把正在写的旅途记录卸载掉。
   try{
+    const budget = final ? 15000 : (data.summarize ? 12000 : 2200);
     await Promise.race([
       Promise.resolve(window.TravelAPI.onExit(data)).catch(()=>{}),
-      new Promise(r=>setTimeout(r,final?10000:2200))
+      new Promise(r=>setTimeout(r,budget))
     ]);
   }catch(e){}
   let left=false;
@@ -1632,7 +1643,7 @@ async function exit(mode){
       }
       if(final){
         clearTravelResume();
-        location.href='chat_inner.html?v=20261204a&chat='+encodeURIComponent(CHAT_ID||CHAR_ID)+'&name='+encodeURIComponent(CHAR);
+        location.href='chat_inner.html?v=20261207b&chat='+encodeURIComponent(CHAT_ID||CHAR_ID)+'&name='+encodeURIComponent(CHAR);
       }else{
         location.href='chat.html';
       }
@@ -1682,7 +1693,7 @@ document.addEventListener('visibilitychange', function(){
       if(window.parent&&window.parent!==window){
         setTimeout(()=>{try{window.parent.postMessage({type:'closeFullscreen'},'*')}catch(e){}},900);
       }else{
-        setTimeout(()=>{location.href='travel.html?char='+encodeURIComponent(CHAR_ID)+'&name='+encodeURIComponent(CHAR)},900);
+        setTimeout(()=>{location.href='travel.html?char='+encodeURIComponent(CHAR_ID)+'&name='+encodeURIComponent(CHAR)+'&v=20261207b'},900);
       }
       return;
     }

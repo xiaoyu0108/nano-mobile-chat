@@ -2384,8 +2384,17 @@ async function collectCharBackup(charId) {
     });
     if (imRows.length) indexedDBData['nano_imessage_db'] = { chats: imRows };
 
-    const coupleRows = (await idbReadAll('NanoCoupleSpaceV10', 'state')).filter((r) =>
-        String(r && r.key) === charId || String((r && r.value && r.value.char && r.value.char.id) || '') === charId);
+    // 情侣空间的记录 key 是 state::<maskId>::<charId>，旧版本只比较了整个 key，
+    // 一旦 value.char.id 缺失就会漏备份。这里同时匹配 key 后缀，确保绑定该角色的
+    // 情侣空间一定进单角色备份。
+    const coupleRows = (await idbReadAll('NanoCoupleSpaceV10', 'state')).filter((r) => {
+        const key = String((r && r.key) || '');
+        const value = (r && r.value) || {};
+        return key === charId ||
+            key.endsWith('::' + charId) ||
+            String((value.char && value.char.id) || '') === charId ||
+            String(value.annivCharId || '') === charId;
+    });
     if (coupleRows.length) indexedDBData['NanoCoupleSpaceV10'] = { state: coupleRows };
 
     const appStorageRows = (await idbReadAll('nano_app_storage', 'kv')).filter((r) =>

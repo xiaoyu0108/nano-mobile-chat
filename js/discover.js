@@ -180,7 +180,7 @@
   /* ---------------- 3. 入口跳转 ---------------- */
   var APPS = {
     moments: { url: 'moments.html', title: 'Moments' },
-    ins:     { url: 'ins.html?v=14', title: 'Instagram' },
+    ins:     { url: 'ins.html?v=20261207c', title: 'Instagram' },
     couple:  { url: 'couple-spaces.html', title: 'Couple Spaces' },
     halo:    { url: 'halo.html', title: 'Halo' },
     books:   { url: 'books.html?v=20261204a', title: 'Books' },
