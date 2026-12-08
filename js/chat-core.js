@@ -1943,8 +1943,8 @@
             prompt += 'thinking 只写分析、判断、计划和下一步，绝对不要写成心声、情绪独白、身体感受或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想… / 看着他…」这类句子。\n';
             prompt += 'thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
         prompt += '</think> 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
-        prompt += '顺序只能是「先 <think>…</think>，后正文」：绝对禁止把 <think> 或思考内容放到正文后面 / 结尾，也绝对禁止重复输出 <think>；缺少 <think> 视为本轮不合格。\n';
-        prompt += '写完 </think> 后还必须继续输出 [heart:…] 和真正的正文；绝不能停在思维链或心声就结束，也不能只输出标签。\n';
+        prompt += '顺序固定为「<think>…</think> → 正文 → [heart:…]」：思维链在最前，正文在中间，心声在最后；绝对禁止把 <think> 或思考内容放到正文后面，也绝对禁止重复输出 <think>；缺少 <think> 视为本轮不合格。\n';
+        prompt += '写完 </think> 后必须先输出真正的正文（含卡片、心愫、特殊格式），最后再输出 [heart:…]；绝不能停在思维链或只输出标签，也不允许空回。\n';
         } else {
             // 思维链关闭：明确禁止任何思考标记，避免模型把 [think] 当作口头禅漏进正文
             prompt += '\n【禁止思考链】本轮不要输出任何思维链 / 思考标签：严禁出现 [think]、[/think]、<think>、<thinking>、[thinking]、[思考]、[思维链]、[thought]、[reasoning]、[analysis]、[cot] 等任何形式的思考标记或思考内容，请直接输出正文。\n';
@@ -1964,7 +1964,7 @@
 
         const gPronoun = getGenderPronoun(gender);
         prompt += '\n【心声 · 手记（每次回复必须附带，强制项，不可省略，两段都不可为空）】\n';
-        prompt += '在本轮回复里单独输出一行，格式严格为 [heart:此刻印象||心声独白]（若下面还有「附加板块」要求，则在这一行之后继续输出板块）：\n';
+        prompt += '放在整条回复的最后（正文、卡片、心愫、特殊格式全部写完之后），单独输出一行，格式严格为 [heart:此刻印象||心声独白]（若下面还有「附加板块」要求，则在这一行之后继续输出板块）：\n';
         prompt += '- 此刻印象：0-30字，第三人称电影感画面，写你此刻在哪、穿什么、在做什么动作。' +
             (gender && gender !== '未知' ? ('（你性别' + gender + '，但文字里不要写出性别字）') : '') +
             '。【严禁】以“男/女/他/她/男人/女人/男的/女的”等性别或人称词开头或作前缀（例如绝不能写“男靠在窗边”“女穿着衬衫”），必须直接以画面开头，例如“坐在窗边，白衬衫微敞，指尖轻叩桌面”。不要用关联词。【严禁】霸总/AI 网文腔的生理特写：低吼、揉碎、掐腰、红着眼、哑声、眸色一沉、危险地眯眼、喉结滚动等，也不要写身体部位特写或性暗示。\n';
@@ -2087,7 +2087,7 @@
         }
         prompt += '\n【回复前自检】1) 这段话像不像【角色人设】里的人会说的？2) 有没有违背或漏掉【世界书】里相关设定？3) 有没有用到最近的【长期记忆】？4) 有没有在不合适的场合主动开黄腔或油腻？有就收住；但对方主动推进的成年人亲密话题不要回避、不要说教、不要过度敏感。答不上来就重新组织，再输出。\n';
         prompt += '\n现在开始和' + user + '对话。做你自己，自然一点。';
-        prompt += ' 再次强调：每一轮回复都必须输出 [heart:此刻印象||心声独白]，两段都要写内容，不可省略；若有「附加板块」，也要在每个板块的 [section:名]...[/section] 里写全。';
+        prompt += ' 再次强调：每一轮回复都必须先写完整正文（含卡片/心愫/特殊格式），最后再输出 [heart:此刻印象||心声独白]，两段都要写内容，不可省略；若有「附加板块」，也要在每个板块的 [section:名]...[/section] 里写全。';
 
         // 月潮：只有用户给这个角色开放权限时，才把经期记录交给 TA
         try {
@@ -2108,7 +2108,7 @@
 
         prompt += '\n\n【输出前最终自检 · 最高优先级】把下面几项过一遍再输出：①语气像普通人，没有命令、油腻称呼（女人/姑娘/女孩/丫头/低吼/揉碎/下巴抵在头顶/乖/听话）；②没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；③没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；④没有“这就够了/我接住你/你不一样”这类套话；⑤没有替用户做决定。' + (__vFreq !== 'off' ? ' 语音必须用 [voice:秒数|内容] 标签，严禁写成“对方发了一条语音（时长x秒），内容是：…”这种描述句。' : ' 本轮语音气泡已关闭，不要输出 [voice:…]。') + ' 发现任何一条就删掉重写。';
         if (cotOn) {
-            prompt += '\n【思维链格式铁律 · 最优先】本轮输出的第一个字符必须是 <think>，按 1~7 编号逐条写检查结论，全部写完后再输出 </think>，然后输出 [heart:…]，最后必须写正文。思维链、心声、正文必须在同一条回复里完整输出；绝不能写完思维链就停，也不能省略正文。thinking 只写检查、判断、决定和计划，绝不能写成心声、情绪独白、身体感受或剧情；缺 <think>、缺正文或写成心声都算本轮不合格。';
+            prompt += '\n【输出顺序与完整性 · 最优先】本轮必须在同一条回复里一次性完整输出，顺序固定为：<think>…</think>（思维链）→ 正文（对话气泡，含卡片、[xinsu:…] 心愫、语音/表情等特殊格式）→ [heart:…]（心声手记，放在最后）。① 第一个字符必须是 <think>，按 1~7 编号写检查结论；② 写完 </think> 后必须先写正文，正文必须非空；③ 最后才写 [heart:…]；④ 禁止中途停止、禁止只输出思维链/心声/标签而没有正文、禁止空回复；⑤ 不要因为长就截断或省略，长度不够时优先保证正文气泡完整，再写心声。thinking 只写检查、判断、决定和计划，绝不能写成心声、情绪独白、身体感受或剧情；缺 <think>、缺正文或写成心声都算本轮不合格。';
         }
         return prompt;
     }
@@ -11769,7 +11769,9 @@
             text: text,
             reasoning: typeof reasoning === 'string' ? reasoning : '',
             refusal: refusal,
-            finish: (choice && choice.finish_reason) || ''
+            finish: (choice && choice.finish_reason) || '',
+            completionTokens: Number((data && data.usage && data.usage.completion_tokens) ||
+                (choice && choice.usage && choice.usage.completion_tokens) || 0) || 0
         };
     }
     let lastEmptyReplyInfo = '';
@@ -11783,7 +11785,7 @@
         if (!raw) return {};
         const sse = /(^|\n)\s*data:\s*/i.test(raw);
         if (sse) {
-            let content = '', reasoning = '', finish = '';
+            let content = '', reasoning = '', finish = '', usage = null;
             raw.split(/\r?\n/).forEach(function (line) {
                 const m = line.match(/^\s*data:\s?(.*)$/);
                 if (!m) return;
@@ -11810,10 +11812,11 @@
                 else if (Array.isArray(d.content)) content += d.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
                 if (typeof d.reasoning_content === 'string') reasoning += d.reasoning_content;
                 if (ch.finish_reason) finish = ch.finish_reason;
+                if (o && o.usage) usage = o.usage;
             });
-            if (content || reasoning) {
-                return { choices: [{ message: { content: content, reasoning_content: reasoning }, finish_reason: finish || 'stop' }] };
-            }
+            // 只要响应是 SSE，就必须在这里返回聚合结果；即使正文为空也不能回落到「整段纯文本」兜底，
+            // 否则会把 data: {...} 原始流当成正文显示。
+            return { choices: [{ message: { content: content, reasoning_content: reasoning }, finish_reason: finish || 'stop' }], usage: usage || undefined };
         }
         try {
             const safeRaw = raw.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
@@ -12249,6 +12252,9 @@
             }
             const __temp = (typeof config.mainTemp === 'number' ? config.mainTemp : parseFloat(config.mainTemp)) || 0.7;
             const __isAnthropic = String(config.mainApiType || '').toLowerCase() === 'anthropic';
+            // 流式输出（实验）：请求带 stream:true，由 parseChatPayload 把 SSE 增量拼回正文。
+            // 某些中转站的「非流式」聚合会把正文弄丢（空 content + 计费），流式可绕过这类问题。
+            const __streamOut = (function () { try { return getChatSetting('streamOutput', false) === true; } catch (e) { return false; } })();
             // 不限制主聊天输出的 max_tokens：OpenAI 兼容接口直接省略该字段，让模型用它自己的上限。
             // Anthropic 的接口强制要求 max_tokens，按模型给到该模型支持的较高值。
             const __maxTokens = __isAnthropic ? anthropicMaxOutput(model) : 0;
@@ -12265,7 +12271,7 @@
                     'anthropic-dangerous-direct-browser-access': 'true',
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify(buildAnthropicBody(model, history, __maxTokens, __temp))
+                body: JSON.stringify(Object.assign(buildAnthropicBody(model, history, __maxTokens, __temp), { stream: __streamOut === true }))
             } : {
                 token: __token,
                 __chatId: chatId,
@@ -12277,7 +12283,7 @@
                     model: model,
                     messages: history,
                     temperature: __temp
-                }, __maxTokens > 0 ? { max_tokens: __maxTokens } : {}))
+                }, { stream: __streamOut === true }, __maxTokens > 0 ? { max_tokens: __maxTokens } : {}))
             };
             storeChatRequest(payload);
             // 强制一次请求：不再因为 max_tokens 400 自动降档重试，避免一次回复偷偷扣多次 API。
@@ -12314,9 +12320,17 @@
             // 正文为空但模型把内容写进了思维链：至少别让用户只看到“没返回内容”。
             if (!content && picked.reasoning.trim()) content = picked.reasoning.trim();
             if (!content) {
-                lastEmptyReplyInfo = picked.finish === 'length'
-                    ? '模型把这一轮的输出额度全部用完了，正文没有输出（常见于推理模型，或服务端/模型自身有输出上限）。可以换一个非推理模型，或检查中转站的模型默认输出上限。'
-                    : (picked.refusal || '模型返回成功，但正文为空。可能被内容过滤、模型参数不兼容，或该中转站没有正确返回 choices[0].message.content。');
+                const billed = Number(picked.completionTokens) || 0;
+                if (picked.finish === 'length') {
+                    lastEmptyReplyInfo = '模型把这一轮的输出额度全部用完了，正文没有输出（常见于推理模型，或服务端/模型自身有输出上限）。可以换一个非推理模型，或检查中转站的模型默认输出上限。';
+                } else if (billed > 0) {
+                    lastEmptyReplyInfo = '服务器已经生成了 ' + billed + ' 个输出 token（会按 token 计费），但中转站回给客户端的正文是空的。常见原因：\n' +
+                        '· 上游（如 Gemini）把内容判为敏感并直接过滤，只留下 finish_reason=stop；\n' +
+                        '· 中转站把正文 / 思维链吞掉了，只返回空 content。\n' +
+                        '这是中转站 / 上游的问题，不是本机发送出错。可以换一个模型或换一个站重试。';
+                } else {
+                    lastEmptyReplyInfo = picked.refusal || '模型返回成功，但正文为空。可能被内容过滤、模型参数不兼容，或该中转站没有正确返回 choices[0].message.content。';
+                }
                 if (picked.finish && picked.finish !== 'length') lastEmptyReplyInfo += '\nfinish_reason: ' + picked.finish;
                 const rawHint = String(result.text || '').replace(/\s+/g, ' ').slice(0, 300);
                 if (rawHint) lastEmptyReplyInfo += '\n\n服务器原始返回：' + rawHint;
@@ -14875,9 +14889,17 @@
                 content = String(picked.text || '').trim();
                 if (!content && picked.reasoning.trim()) content = picked.reasoning.trim();
                 if (!content) {
-                    lastEmptyReplyInfo = picked.finish === 'length'
-                        ? '模型把这一轮的输出额度全部用完了，正文没有输出（常见于推理模型，或服务端/模型自身有输出上限）。可以换一个非推理模型，或检查中转站的模型默认输出上限。'
-                        : (picked.refusal || '模型返回成功，但正文为空。可能被内容过滤、模型参数不兼容，或该中转站没有正确返回 choices[0].message.content。');
+                    const billed = Number(picked.completionTokens) || 0;
+                    if (picked.finish === 'length') {
+                        lastEmptyReplyInfo = '模型把这一轮的输出额度全部用完了，正文没有输出（常见于推理模型，或服务端/模型自身有输出上限）。可以换一个非推理模型，或检查中转站的模型默认输出上限。';
+                    } else if (billed > 0) {
+                        lastEmptyReplyInfo = '服务器已经生成了 ' + billed + ' 个输出 token（会按 token 计费），但中转站回给客户端的正文是空的。常见原因：\n' +
+                            '· 上游（如 Gemini）把内容判为敏感并直接过滤，只留下 finish_reason=stop；\n' +
+                            '· 中转站把正文 / 思维链吞掉了，只返回空 content。\n' +
+                            '这是中转站 / 上游的问题，不是本机发送出错。可以换一个模型或换一个站重试。';
+                    } else {
+                        lastEmptyReplyInfo = picked.refusal || '模型返回成功，但正文为空。可能被内容过滤、模型参数不兼容，或该中转站没有正确返回 choices[0].message.content。';
+                    }
                 }
             } catch (e) {}
             if (!content) {

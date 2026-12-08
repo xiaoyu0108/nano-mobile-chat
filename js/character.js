@@ -1400,7 +1400,7 @@
         }
         if (lowerName.endsWith('.json') || file.type === 'application/json') {
             fileInput.value = '';
-            importJsonFromFile(file);
+            showInfo('请用角色卡入口', '导入酒馆卡请点右上角「导入角色卡 PNG」；「导入文件」只用于导入设定文本（TXT / DOC / DOCX）。');
             return;
         }
         // ===== 处理 DOC / DOCX 文件（按需加载解析库，不影响页面加载速度） =====

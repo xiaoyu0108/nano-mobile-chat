@@ -57,7 +57,7 @@ button, a {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: calc(10px + var(--safe-top)) 16px 9px;
+  padding: calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 16px 9px;
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   z-index: 5;
@@ -115,7 +115,7 @@ button, a {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 16px 20px calc(36px + var(--safe-bottom));
+  padding: 16px 20px calc(36px + max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px)));
 }
 
 /* 主页面装饰卡片：不可点击 */

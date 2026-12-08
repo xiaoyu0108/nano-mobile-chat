@@ -352,6 +352,8 @@
     var cotToggle = document.getElementById('cotToggle');
     var cotToggleStatus = document.getElementById('cotToggleStatus');
     var cotItemEl = document.getElementById('cotItem');
+    var streamOutputToggle = document.getElementById('streamOutputToggle');
+    var streamOutputStatus = document.getElementById('streamOutputStatus');
     var forceTranslateToggle = document.getElementById('forceTranslateToggle');
     var forceTranslateStatus = document.getElementById('forceTranslateStatus');
     var forceTranslateLangItem = document.getElementById('forceTranslateLangItem');
@@ -521,6 +523,11 @@
             if (cotToggleStatus) cotToggleStatus.textContent = cotEnabled ? '开启' : '关闭';
         }
         applyCotItemState(cotEnabled);
+        var streamOutput = getSetting('streamOutput', false);
+        if (streamOutputToggle) {
+            streamOutputToggle.checked = !!streamOutput;
+            if (streamOutputStatus) streamOutputStatus.textContent = streamOutput ? '开启' : '关闭';
+        }
         var altProbe = getSetting('altProbe', false);
         if (altProbeToggle) {
             altProbeToggle.checked = altProbe;
@@ -2047,6 +2054,10 @@
         if (cotToggleStatus) cotToggleStatus.textContent = this.checked ? '开启' : '关闭';
         applyCotItemState(this.checked);
         try { if (window.parent) window.parent.postMessage({ type: 'cotChanged', chatId: chatId, cotEnabled: this.checked }, '*'); } catch (e) {}
+    });
+    if (streamOutputToggle) streamOutputToggle.addEventListener('change', function() {
+        setSetting('streamOutput', this.checked);
+        if (streamOutputStatus) streamOutputStatus.textContent = this.checked ? '开启' : '关闭';
     });
     if (altProbeToggle) altProbeToggle.addEventListener('change', function() {
         setSetting('altProbe', this.checked);

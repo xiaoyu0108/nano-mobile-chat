@@ -403,7 +403,7 @@
   function adminDevices() {
     var auth = currentAuth();
     if (!auth) return Promise.reject(new Error('未登录'));
-    return request('/account/admin/devices', { token: auth.token });
+    return request('/account/admin/devices', { token: auth.token }, { timeout: 60000 });
   }
   function adminDeviceKey(deviceCode, force) {
     var auth = currentAuth();
@@ -418,7 +418,7 @@
   function adminUsers() {
     var auth = currentAuth();
     if (!auth) return Promise.reject(new Error('未登录'));
-    return request('/account/admin/users', { token: auth.token });
+    return request('/account/admin/users', { token: auth.token }, { timeout: 60000 });
   }
   function adminKick(username) {
     var auth = currentAuth();

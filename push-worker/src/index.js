@@ -2966,18 +2966,29 @@ async function accHandle(request, env, pathname) {
     const admin = await accAdminAccess(request, env, body, auth);
     if (!admin.ok) return json({ ok: false, error: admin.error }, 403);
     const listed = await kv(env).list({ prefix: 'acct:devcode:', limit: 300 });
+    const keys = listed.keys || [];
     const out = [];
-    for (const k of (listed.keys || [])) {
-      try {
-        const idx = JSON.parse(await kv(env).get(k.name) || 'null');
-        if (!idx || !idx.u || !idx.deviceId) continue;
-        const user = await accReadUser(env, idx.u);
-        if (!user) continue;
-        const dev = await accReadDevice(env, user, idx.deviceId);
-        if (!dev) continue;
-        out.push(accAdminDevice(dev, user));
-      } catch (e) {}
+    // 设备一多时逐个串行查询同样会把客户端拖超时，这里用有限并发并行读取。
+    let cursor = 0;
+    const workerCount = Math.min(20, keys.length || 1);
+    const workers = [];
+    for (let w = 0; w < workerCount; w++) {
+      workers.push((async function () {
+        while (cursor < keys.length) {
+          const k = keys[cursor++];
+          try {
+            const idx = JSON.parse(await kv(env).get(k.name) || 'null');
+            if (!idx || !idx.u || !idx.deviceId) continue;
+            const user = await accReadUser(env, idx.u);
+            if (!user) continue;
+            const dev = await accReadDevice(env, user, idx.deviceId);
+            if (!dev) continue;
+            out.push(accAdminDevice(dev, user));
+          } catch (e) {}
+        }
+      })());
     }
+    await Promise.all(workers);
     out.sort(function (a, b) { return (b.lastSeen || b.at || 0) - (a.lastSeen || a.at || 0); });
     return json({ ok: true, devices: out.slice(0, 200) });
   }
@@ -3028,23 +3039,69 @@ async function accHandle(request, env, pathname) {
     const auth = await accAuth(env, body.token);
     const admin = await accAdminAccess(request, env, body, auth);
     if (!admin.ok) return json({ ok: false, error: admin.error }, 403);
-    const listed = await kv(env).list({ prefix: 'acct:user:', limit: 1000 });
+    // 用户一多（150+）逐个 get 会串行几十上百次查询，客户端 12s 直接超时。
+    // 绑定 D1 时用两次范围查询一次取回全部用户/会话，再在内存里拼装；
+    // 未绑定 D1 的旧部署退回 KV，用有限并发并行读取。
+    const db = env && (env.DB || env.nano_db);
     const out = [];
-    for (const k of (listed.keys || [])) {
-      try {
-        const user = JSON.parse(await kv(env).get(k.name) || 'null');
-        if (!user || !user.u) continue;
-        const sessions = await accReadSessions(env, user.u);
-        out.push({
-          username: user.u,
-          role: accRole(user),
-          banned: user.banned === true,
-          at: user.at || 0,
-          lastLoginAt: user.lastLoginAt || 0,
-          lastDeviceName: user.lastDeviceName || '',
-          sessions: sessions.length
-        });
-      } catch (e) {}
+    if (db) {
+      await d1Ready(db);
+      const now = Date.now();
+      const userRows = await db.prepare(
+        'SELECT key, value FROM kv WHERE key >= ? AND key < ? AND (expires_at = 0 OR expires_at > ?) ORDER BY key LIMIT ?'
+      ).bind('acct:user:', 'acct:user:\uffff', now, 1000).all();
+      const sessRows = await db.prepare(
+        'SELECT key, value FROM kv WHERE key >= ? AND key < ? AND (expires_at = 0 OR expires_at > ?) ORDER BY key LIMIT ?'
+      ).bind('acct:sess:', 'acct:sess:\uffff', now, 1000).all();
+      const sessCount = {};
+      (sessRows.results || []).forEach(function (r) {
+        try {
+          sessCount[String(r.key).slice('acct:sess:'.length)] = accCleanSessions(JSON.parse(r.value)).length;
+        } catch (e) {}
+      });
+      (userRows.results || []).forEach(function (r) {
+        try {
+          const user = JSON.parse(r.value);
+          if (!user || !user.u) return;
+          out.push({
+            username: user.u,
+            role: accRole(user),
+            banned: user.banned === true,
+            at: user.at || 0,
+            lastLoginAt: user.lastLoginAt || 0,
+            lastDeviceName: user.lastDeviceName || '',
+            sessions: sessCount[accLowerName(user.u)] || 0
+          });
+        } catch (e) {}
+      });
+    } else {
+      const listed = await kv(env).list({ prefix: 'acct:user:', limit: 1000 });
+      const keys = listed.keys || [];
+      let cursor = 0;
+      const workerCount = Math.min(20, keys.length || 1);
+      const workers = [];
+      for (let w = 0; w < workerCount; w++) {
+        workers.push((async function () {
+          while (cursor < keys.length) {
+            const k = keys[cursor++];
+            try {
+              const user = JSON.parse(await kv(env).get(k.name) || 'null');
+              if (!user || !user.u) continue;
+              const sessions = await accReadSessions(env, user.u);
+              out.push({
+                username: user.u,
+                role: accRole(user),
+                banned: user.banned === true,
+                at: user.at || 0,
+                lastLoginAt: user.lastLoginAt || 0,
+                lastDeviceName: user.lastDeviceName || '',
+                sessions: sessions.length
+              });
+            } catch (e) {}
+          }
+        })());
+      }
+      await Promise.all(workers);
     }
     out.sort(function (a, b) { return (b.lastLoginAt || b.at || 0) - (a.lastLoginAt || a.at || 0); });
     return json({ ok: true, users: out.slice(0, 200) });

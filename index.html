@@ -2520,7 +2520,7 @@ setTimeout(function () {
                 var _nativeTop = window.__NANO_NATIVE_TOP_INSET__;
                 var _nativeBottom = window.__NANO_NATIVE_BOTTOM_INSET__;
                 if (isFinite(_nativeTop) && _nativeTop >= 0) { top = _nativeTop; }   // APK 原生刘海安全区
-                else if (isFinite(_customTop) && _customTop >= 0) { top = _customTop; }
+                else if (topInsetEnabled() && isFinite(_customTop) && _customTop >= 0) { top = _customTop; }
                 else if (top > 0) { top = Math.min(top, 54); }                 // 真实安全区（全屏 PWA）→ 直接用，封顶 54
                 else if (topInsetEnabled() && isStandalonePWA() && isIOSDevice()) { top = 48; }  // 全屏 PWA(iOS) 却报 0 → 兜底 48
                 else if (topInsetEnabled() && isStandalonePWA() && isAndroidDevice()) { top = 40; } // 安卓全屏 PWA 的 env 常报 0 → 兜底 40
@@ -5870,7 +5870,7 @@ setTimeout(function () {
     })();
     </script>
 <script src="js/adult-gate.js?v=20261025g"></script>
-<script src="js/account.js?v=20261126g"></script>
+<script src="js/account.js?v=20261208a"></script>
 <script>
 // 自动备份调度：只有开启后才加载一个隐藏的备份页，在 App 打开期间按间隔上传。
 // 完全退出 App 后网页无法后台运行，下次打开会补一次。
@@ -5930,5 +5930,6 @@ setTimeout(function () {
     });
 })();
 </script>
+<script src="js/nano-update.js?v=20261208g"></script>
 </body>
 </html>
