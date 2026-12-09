@@ -273,6 +273,12 @@
 
     var settings = loadSettings();
     if (!settings.enabled) {
+        // 关掉时也要监听，否则之后再打开开关必须重载页面才能出现。
+        var reloadIfEnabled = function () {
+            if (loadSettings().enabled !== false) { try { location.reload(); } catch (e) {} }
+        };
+        try { window.addEventListener('storage', function (e) { if (e && e.key === LS_KEY) reloadIfEnabled(); }); } catch (e) {}
+        try { window.addEventListener('message', function (e) { if (e && e.data && e.data.type === 'apiBallSettings') reloadIfEnabled(); }); } catch (e) {}
         window.ApiBall = { getSettings: loadSettings, isTopLevel: true };
         return;
     }
@@ -396,7 +402,10 @@
 
     function applySettings(s) {
         document.documentElement.style.setProperty('--ab-size', (s.size || 52) + 'px');
-        ball.classList.toggle('ab-hidden', s.enabled === false);
+        var hidden = s.enabled === false;
+        ball.classList.toggle('ab-hidden', hidden);
+        // 双保险：某些主题/内联样式可能覆盖类名，这里直接控制 display。
+        ball.style.display = hidden ? 'none' : '';
         ball.classList.toggle('ab-image-mode', !!s.image);
         photoEl = photoEl || ball.querySelector('.ab-photo');
         if (photoEl) {
@@ -630,6 +639,20 @@
                 if (settings.enabled === false) { closePanel(panel); closePanel(beautyPanel); closeRing(); }
             }
         });
+
+        // 回到前台 / 从其他页面回来时再核对一次，避免某次消息丢失后球又露出来。
+        function enforceEnabled() {
+            var s = loadSettings();
+            if (s.enabled === false) {
+                ball.classList.add('ab-hidden');
+                ball.style.display = 'none';
+                closePanel(panel); closePanel(beautyPanel); closeRing();
+            } else if (ball.classList.contains('ab-hidden')) {
+                applySettings(s);
+            }
+        }
+        window.addEventListener('pageshow', enforceEnabled);
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) enforceEnabled(); });
     }
 
     var panelOpen = false;

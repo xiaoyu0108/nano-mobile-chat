@@ -292,6 +292,7 @@
         var s = Object.assign(readBallSettings(), patch || {});
         try { localStorage.setItem(BALL_KEY, JSON.stringify(s)); } catch (e) {}
         try { if (window.parent !== window) window.parent.postMessage({ type: 'apiBallSettings', settings: s }, '*'); } catch (e) {}
+        try { if (window.top && window.top !== window) window.top.postMessage({ type: 'apiBallSettings', settings: s }, '*'); } catch (e) {}
         try { if (window.ApiBall && window.ApiBall.apply) window.ApiBall.apply(s); } catch (e) {}
         return s;
     }

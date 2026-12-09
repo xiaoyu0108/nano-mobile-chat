@@ -1205,6 +1205,7 @@ function anniv() {
     <div class="ai-date"><b>${bDay}</b><small>${bMon}月</small></div>
     <div class="ai-main"><b>相识纪念日</b><span>${esc(base)} · 已 ${total} 天</span></div>
     <div class="ai-actions">
+      <button class="ai-share" onclick="toggleAnnivBaseForm()">编辑</button>
       <button class="ai-share" onclick="shareAnnivToChar('builtin')">分享</button>
     </div>
   </div>`;
@@ -1215,6 +1216,13 @@ function anniv() {
     </div>
     <div class="head" style="margin-top:22px"><b>我们的纪念日</b><span>DATES</span></div>
     ${builtin}
+    <div class="anniv-form" id="annivBaseForm" style="display:none">
+      <input type="date" id="annivBaseDate">
+      <div class="row">
+        <button class="btn soft" onclick="toggleAnnivBaseForm()">取消</button>
+        <button class="btn dark" onclick="saveAnnivBase()">保存</button>
+      </div>
+    </div>
     ${list.length ? list.map(annivItemHTML).join('') : '<div class="hint" style="text-align:center;color:#a69b96;padding:14px 0 4px">还可以把别的重要日子记下来。</div>'}
     <div class="row"><button class="btn dark" onclick="toggleAnnivForm()">添加纪念日</button></div>
     <div class="anniv-form" id="annivForm" style="display:none">
@@ -1236,6 +1244,25 @@ function toggleAnnivForm() {
     const dt = document.getElementById('annivDate');
     if (dt && !dt.value) dt.value = toDateStr(new Date());
   }
+}
+function toggleAnnivBaseForm() {
+  const f = document.getElementById('annivBaseForm');
+  if (!f) return;
+  const show = f.style.display === 'none' || !f.style.display;
+  f.style.display = show ? 'flex' : 'none';
+  if (show) {
+    const dt = document.getElementById('annivBaseDate');
+    if (dt) dt.value = state.annivSince || toDateStr(new Date());
+  }
+}
+function saveAnnivBase() {
+  const el = document.getElementById('annivBaseDate');
+  const date = String(el ? el.value : '').trim();
+  if (!date) { toast('请选择日期'); return; }
+  state.annivSince = date;
+  // 记住当前 char，ensureAnnivBase 才不会把用户改过的日期按创建时间重算。
+  state.annivCharId = String((state.char && (state.char.id || state.char.name)) || '');
+  save().then(() => { openPage('anniv'); toast('相识纪念日已更新'); });
 }
 function addAnniversary() {
   const tEl = document.getElementById('annivTitle');

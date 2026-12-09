@@ -453,6 +453,8 @@ const APP_ICONS = {
   function writeBall(settings) {
     try { localStorage.setItem('nanoApiBall', JSON.stringify(settings)); } catch (e) {}
     post({ type: 'apiBallSettings', settings: settings });
+    // 再往顶层发一次：设置页可能嵌在多层 iframe 里，只有顶层挂载了悬浮球。
+    try { if (window.top && window.top !== window) window.top.postMessage({ type: 'apiBallSettings', settings: settings }, '*'); } catch (e) {}
     var sizeVal = $('ballSizeValue');
     if (sizeVal) sizeVal.textContent = String(settings.size || 52);
   }
