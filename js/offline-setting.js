@@ -2088,6 +2088,275 @@ function fillSettings() {
 function openSheet(id) { document.getElementById(id).classList.add('open'); }
 function closeSheet(id) { document.getElementById(id).classList.remove('open'); }
 
+// ============================================================
+//  14.5 线下文生图：NovelAI 副 API + 角色表
+// ============================================================
+var OFF_IMG_ROSTER_KEY = 'nano_nai_roster_v1';
+var offImgRoster = null;
+var offImgTimer = 0;
+var offImgBound = false;
+var OFF_IMG_CHAR_NAME = (function () {
+  try { return new URLSearchParams(location.search).get('name') || ''; } catch (e) { return ''; }
+})();
+
+function offImgReadJson(key, fallback) {
+  try {
+    var raw = localStorage.getItem(key);
+    if (raw == null) return fallback;
+    try { return JSON.parse(raw); } catch (e) { return raw; }
+  } catch (e) { return fallback; }
+}
+function offImgWriteJson(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+}
+function offImgCurrentMask() {
+  var d = offImgReadJson('nano_mask_data', null);
+  if (!d || !Array.isArray(d.masks) || !d.masks.length) return null;
+  var id = d.currentMaskId != null ? String(d.currentMaskId) : '';
+  return d.masks.filter(function (m) { return m && String(m.id) === id; })[0] || d.masks[0] || null;
+}
+function offImgUserGlobalPrompt(mask) {
+  var mid = mask && mask.id != null ? String(mask.id) : '';
+  try {
+    if (mid) {
+      var v = localStorage.getItem('nano_user_image_prompt_' + mid);
+      if (v != null) return String(v);
+    }
+    return String(localStorage.getItem('nano_user_image_prompt') || '');
+  } catch (e) { return ''; }
+}
+function offImgDefaultRoster() {
+  return {
+    tagApi: { enabled: false, url: '', key: '', model: '' },
+    characters: [
+      { id: 'char', role: 'char', name: 'char', aliases: [], tags: '', include: true },
+      { id: 'user', role: 'user', name: 'user', aliases: [], tags: '', include: true }
+    ]
+  };
+}
+function offImgSplitAliases(v) {
+  return String(v || '').split(/[,，;；、\n]+/).map(function (x) { return x.trim(); }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; });
+}
+function offImgNormalizeRoster(r) {
+  var d = offImgDefaultRoster();
+  if (!r || typeof r !== 'object') r = {};
+  var a = (r.tagApi && typeof r.tagApi === 'object') ? r.tagApi : {};
+  d.tagApi = { enabled: !!a.enabled, url: String(a.url || ''), key: String(a.key || ''), model: String(a.model || '') };
+  var charE = null, userE = null, npcs = [];
+  (Array.isArray(r.characters) ? r.characters : []).forEach(function (c) {
+    if (!c || typeof c !== 'object') return;
+    var role = c.role === 'user' ? 'user' : (c.role === 'npc' ? 'npc' : 'char');
+    var rec = {
+      id: String(c.id || (role === 'npc' ? ('npc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)) : role)),
+      role: role,
+      name: String(c.name || ''),
+      aliases: offImgSplitAliases(Array.isArray(c.aliases) ? c.aliases.join(',') : c.aliases),
+      tags: String(c.tags || ''),
+      include: c.include !== false
+    };
+    if (role === 'char') { if (!charE) { rec.id = 'char'; charE = rec; } }
+    else if (role === 'user') { if (!userE) { rec.id = 'user'; userE = rec; } }
+    else npcs.push(rec);
+  });
+  d.characters = [charE || d.characters[0], userE || d.characters[1]].concat(npcs);
+  return d;
+}
+function offImgSyncFromChat(r) {
+  var charE = r.characters[0], userE = r.characters[1];
+  var mask = offImgCurrentMask();
+  charE.name = OFF_IMG_CHAR_NAME || charE.name || 'char';
+  charE.tags = CURRENT_CHAT ? String(offImgReadJson('chat_setting_imagePrompt_' + CURRENT_CHAT, '') || '') : '';
+  userE.name = (mask && mask.name) || userE.name || 'user';
+  if (CURRENT_CHAT) {
+    var scope = String(offImgReadJson('chat_setting_imagePromptUserScope_' + CURRENT_CHAT, 'global') || 'global');
+    userE.tags = scope === 'char'
+      ? String(offImgReadJson('chat_setting_imagePromptUser_' + CURRENT_CHAT, '') || '')
+      : offImgUserGlobalPrompt(mask);
+  } else {
+    userE.tags = offImgUserGlobalPrompt(mask);
+  }
+  return r;
+}
+function offImgLoadRoster() {
+  var r = offImgNormalizeRoster(offImgReadJson(OFF_IMG_ROSTER_KEY, null));
+  if (!r.tagApi.url && !r.tagApi.key) {
+    var cfg = offImgReadJson('nano_api_config', null);
+    if (cfg && cfg.imgTagEnabled && (cfg.imgTagUrl || cfg.imgTagKey)) {
+      r.tagApi = { enabled: true, url: String(cfg.imgTagUrl || ''), key: String(cfg.imgTagKey || ''), model: String(cfg.imgTagModel || '') };
+    }
+  }
+  return offImgSyncFromChat(r);
+}
+function offImgUpdateRowValue() {
+  var el = document.getElementById('imageGenValue');
+  if (!el || !offImgRoster) return;
+  var a = offImgRoster.tagApi || {};
+  var npc = (offImgRoster.characters || []).filter(function (c) { return c && c.role === 'npc' && c.name; }).length;
+  el.textContent = (a.enabled && a.url && a.key ? '副 API' : '主 API') + (npc ? (' · ' + npc + ' NPC') : '');
+}
+function offImgSaveNow() {
+  if (!offImgRoster) return;
+  try { localStorage.setItem(OFF_IMG_ROSTER_KEY, JSON.stringify(offImgRoster)); } catch (e) {}
+  offImgUpdateRowValue();
+}
+function offImgScheduleSave() {
+  if (offImgTimer) clearTimeout(offImgTimer);
+  offImgTimer = setTimeout(function () { offImgTimer = 0; offImgSaveNow(); }, 350);
+}
+function offImgWriteCharPrompt(tags) {
+  if (CURRENT_CHAT) offImgWriteJson('chat_setting_imagePrompt_' + CURRENT_CHAT, String(tags || ''));
+}
+function offImgWriteUserPrompt(tags) {
+  var v = String(tags || '');
+  if (CURRENT_CHAT) {
+    var scope = String(offImgReadJson('chat_setting_imagePromptUserScope_' + CURRENT_CHAT, 'global') || 'global');
+    if (scope === 'char') {
+      offImgWriteJson('chat_setting_imagePromptUser_' + CURRENT_CHAT, v);
+      return;
+    }
+  }
+  var mask = offImgCurrentMask();
+  var mid = mask && mask.id != null ? String(mask.id) : '';
+  try {
+    if (mid) localStorage.setItem('nano_user_image_prompt_' + mid, v);
+    localStorage.setItem('nano_user_image_prompt', v);
+  } catch (e) {}
+}
+function offImgApplyTagUI() {
+  var sw = document.getElementById('offImgTagSwitch');
+  var fields = document.getElementById('offImgTagFields');
+  var hint = document.getElementById('offImgTagHint');
+  var a = (offImgRoster && offImgRoster.tagApi) || {};
+  if (sw) sw.classList.toggle('on', !!a.enabled);
+  if (fields) fields.style.display = a.enabled ? 'block' : 'none';
+  if (hint) {
+    if (!a.enabled) hint.textContent = '未启用时会使用聊天主 API。';
+    else if (!a.url || !a.key) hint.textContent = '地址和 Key 都填了才会生效，当前会回退主 API。';
+    else hint.textContent = '已启用副 API：' + (a.model || '主模型');
+  }
+}
+function offImgRender() {
+  var box = document.getElementById('offImgRoster');
+  if (!box || !offImgRoster) return;
+  box.innerHTML = offImgRoster.characters.map(function (c) {
+    var isNpc = c.role === 'npc';
+    var roleLabel = isNpc ? 'NPC' : c.role;
+    var nameVal = c.name || (c.role === 'user' ? 'user' : 'char');
+    var head = '<div class="off-img-head">'
+      + '<span class="off-img-role">' + escapeHTML(roleLabel) + '</span>'
+      + '<input class="search-input off-img-name" data-k="name" value="' + escapeHTML(nameVal) + '" placeholder="名字"' + (isNpc ? '' : ' readonly') + '>'
+      + (isNpc ? '<button type="button" class="off-img-del" data-del="' + escapeHTML(c.id) + '" aria-label="删除">×</button>' : '')
+      + '</div>';
+    var alias = isNpc
+      ? '<div class="off-img-alias">别名（逗号分隔，文本里出现也会触发）</div><input class="search-input" data-k="aliases" value="' + escapeHTML((c.aliases || []).join(', ')) + '" placeholder="例如：薇薇, 小薇" style="margin-top:5px">'
+      : '';
+    var note = isNpc ? '' : '<div class="off-img-note">' + (CURRENT_CHAT
+      ? (c.role === 'char' ? '与当前线下聊天的角色外貌提示词同步。' : '与当前线下聊天的用户外貌提示词同步。')
+      : '当前没有聊天 ID，暂时只能读取全局用户外貌。') + '</div>';
+    var include = isNpc
+      ? '<label class="off-img-check"><input type="checkbox" data-k="include"' + (c.include !== false ? ' checked' : '') + '> 文本出现时加入生图</label>'
+      : '';
+    return '<div class="off-img-row" data-id="' + escapeHTML(c.id) + '">'
+      + head + alias
+      + '<textarea class="textarea off-img-tags" data-k="tags" placeholder="英文 Danbooru tag，例如：1girl, long black hair, dark brown eyes, silver earrings">' + escapeHTML(c.tags || '') + '</textarea>'
+      + include + note + '</div>';
+  }).join('');
+}
+function offImgFind(id) {
+  if (!offImgRoster) return null;
+  return offImgRoster.characters.filter(function (c) { return c && String(c.id) === String(id); })[0] || null;
+}
+function offImgOnEdit(e) {
+  var t = e.target;
+  if (!t || !t.getAttribute) return;
+  var row = t.closest ? t.closest('.off-img-row') : null;
+  if (!row) return;
+  var entry = offImgFind(row.getAttribute('data-id'));
+  if (!entry) return;
+  var k = t.getAttribute('data-k');
+  if (!k) return;
+  if (k === 'include') entry.include = !!t.checked;
+  else if (k === 'aliases') entry.aliases = offImgSplitAliases(t.value);
+  else if (k === 'name') entry.name = String(t.value || '').trim();
+  else if (k === 'tags') {
+    entry.tags = String(t.value || '');
+    if (entry.role === 'char') offImgWriteCharPrompt(entry.tags);
+    else if (entry.role === 'user') offImgWriteUserPrompt(entry.tags);
+  }
+  offImgUpdateRowValue();
+  offImgScheduleSave();
+}
+function offImgOnClick(e) {
+  var t = e.target;
+  if (!t || !t.getAttribute) return;
+  var del = t.getAttribute('data-del');
+  if (!del) return;
+  var entry = offImgFind(del);
+  if (!entry || entry.role !== 'npc') return;
+  if (!confirm('删除 NPC「' + (entry.name || '未命名') + '」？')) return;
+  offImgRoster.characters = offImgRoster.characters.filter(function (c) { return c !== entry; });
+  offImgRender();
+  offImgSaveNow();
+}
+function offImgAddNpc() {
+  if (!offImgRoster) return;
+  var rec = { id: 'npc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), role: 'npc', name: '', aliases: [], tags: '', include: true };
+  offImgRoster.characters.push(rec);
+  offImgRender();
+  offImgSaveNow();
+  var rows = document.querySelectorAll('#offImgRoster .off-img-row');
+  var last = rows[rows.length - 1];
+  var input = last && last.querySelector('input[data-k="name"]');
+  if (input) input.focus();
+}
+function offImgInit() {
+  if (offImgTimer) { clearTimeout(offImgTimer); offImgTimer = 0; offImgSaveNow(); }
+  offImgRoster = offImgLoadRoster();
+  var a = offImgRoster.tagApi || {};
+  var url = document.getElementById('offImgTagUrl');
+  var key = document.getElementById('offImgTagKey');
+  var model = document.getElementById('offImgTagModel');
+  if (url) url.value = a.url || '';
+  if (key) key.value = a.key || '';
+  if (model) model.value = a.model || '';
+  offImgApplyTagUI();
+  offImgRender();
+  offImgUpdateRowValue();
+  if (offImgBound) return;
+  offImgBound = true;
+  var sw = document.getElementById('offImgTagSwitch');
+  if (sw) sw.onclick = function () {
+    offImgRoster.tagApi.enabled = !offImgRoster.tagApi.enabled;
+    offImgApplyTagUI();
+    offImgSaveNow();
+  };
+  [['offImgTagUrl', 'url'], ['offImgTagKey', 'key'], ['offImgTagModel', 'model']].forEach(function (pair) {
+    var el = document.getElementById(pair[0]);
+    if (!el) return;
+    el.addEventListener('input', function () {
+      offImgRoster.tagApi[pair[1]] = String(this.value || '').trim();
+      offImgApplyTagUI();
+      offImgScheduleSave();
+    });
+  });
+  var box = document.getElementById('offImgRoster');
+  if (box) {
+    box.addEventListener('input', offImgOnEdit);
+    box.addEventListener('change', offImgOnEdit);
+    box.addEventListener('click', offImgOnClick);
+  }
+  var add = document.getElementById('offImgAddNpc');
+  if (add) add.onclick = offImgAddNpc;
+  window.addEventListener('pagehide', offImgSaveNow);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) offImgSaveNow(); });
+}
+var imageGenOpenEl = document.getElementById('imageGenOpen');
+if (imageGenOpenEl) imageGenOpenEl.onclick = function () {
+  offImgInit();
+  openSheet('imageSheet');
+};
+try { offImgRoster = offImgLoadRoster(); offImgUpdateRowValue(); } catch (e) {}
+
 document.getElementById('rulesOpen').onclick = function() {
   renderRules();
   openSheet('rulesSheet');

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script defer src="../js/nano-runtime.js?v=20261207a"></script>
+<script defer src="../js/nano-runtime.js?v=20261209a"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>聊天设置</title>
@@ -683,7 +683,8 @@
                 <div class="modal-title">外形描述提示词</div>
             </div>
             <div class="modal-body">
-                <textarea class="ios-textarea" id="promptInput" placeholder="输入生图提示词..."></textarea>
+                <textarea class="ios-textarea" id="promptInput" placeholder="建议直接填英文 Danbooru tag，例如：1girl, long black hair, dark brown eyes, silver earrings, pale skin"></textarea>
+                <div style="font-size:11px;color:#8e8e93;line-height:1.55;margin-top:8px;">这里的内容会原样作为角色 tag（NAI 的 char_caption）。建议只写固定特征（发色/发型/瞳色/肤色/耳钉/体型），服装交给场景描述，避免和每一幕的穿着打架。</div>
                 <label id="userPromptGlobalRow" style="display:none;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:var(--text-secondary);">
                     <input type="checkbox" id="userPromptGlobalChk">
                     所有角色通用（取消勾选则只用于当前角色）

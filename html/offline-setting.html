@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script defer src="../js/nano-runtime.js?v=20261207a"></script>
+<script defer src="../js/nano-runtime.js?v=20261209a"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f5f0f0">
   <title>设置</title>
-  <link rel="stylesheet" href="../css/offline-setting.css?v=20261006a">
+  <link rel="stylesheet" href="../css/offline-setting.css?v=20261209b">
     <link rel="stylesheet" href="../css/account.css?v=20261204a">
     <script defer src="../js/appearance.js?v=20261205b"></script>
 </head>
@@ -81,6 +81,15 @@
 <button class="row" id="statusBarsOpen">
 <div class="row-label">状态栏<span class="row-desc">自定义可折叠状态栏（着装 / 位置…），每轮跟随正文更新</span></div>
 <div class="row-value" id="statusBarsValue">未设置</div><span class="chevron">›</span>
+</button>
+</div>
+</section>
+<!-- 文生图 -->
+<section class="section">
+<div class="group">
+<button class="row" id="imageGenOpen">
+<div class="row-label">文生图<span class="row-desc">NovelAI 副 API、char / user / NPC 外貌 tag</span></div>
+<div class="row-value" id="imageGenValue">未配置</div><span class="chevron">›</span>
 </button>
 </div>
 </section>
@@ -314,6 +323,34 @@
 </div>
 </div>
 
+<!-- ===== 文生图 Sheet ===== -->
+<div class="sheet-backdrop" id="imageSheet">
+<div class="sheet">
+<div class="sheet-head"><div class="sheet-title">文生图</div><button class="sheet-close" data-close="imageSheet">完成</button></div>
+<div class="sheet-body">
+<div class="sheet-section">
+<div class="sheet-label">NovelAI 提示词副 API（可选）</div>
+<div class="row">
+<div class="row-label">启用副 API<span class="row-desc">地址和 Key 都填了才生效，否则回退主 API；GPT 生图不需要</span></div>
+<div class="switch" id="offImgTagSwitch"><i></i></div>
+</div>
+<div id="offImgTagFields" style="display:none;padding:8px 4px 0">
+<input class="search-input" id="offImgTagUrl" placeholder="副 API 地址，例如 https://api.example.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-bottom:8px">
+<input class="search-input" id="offImgTagKey" placeholder="副 API Key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-bottom:8px">
+<input class="search-input" id="offImgTagModel" placeholder="副模型名，如 gpt-4o-mini（留空用主模型）" autocomplete="off" autocapitalize="off" spellcheck="false">
+</div>
+<div style="font-size:10.5px;color:var(--sub);margin-top:6px;line-height:1.5" id="offImgTagHint">未启用时会使用聊天主 API。</div>
+</div>
+<div class="sheet-section">
+<div class="sheet-label">NovelAI 角色表</div>
+<div style="font-size:10.5px;color:var(--sub);line-height:1.55;margin-bottom:8px">char / user 直接同步当前线下聊天的聊天设置；NPC 只有名字或别名出现在画面描述里、且打开「出现时加入」时才会加入 char_caption。GPT 生图不读这张表。</div>
+<div id="offImgRoster"></div>
+<button class="sheet-btn" id="offImgAddNpc" type="button" style="width:100%;justify-content:center;margin-top:8px">+ 添加 NPC</button>
+</div>
+</div>
+</div>
+</div>
+
 <div class="toast" id="toast"></div>
 
     <script defer src="../js/offline-themes.js?v=20261204a"></script>
@@ -323,7 +360,7 @@
 <script defer src="../js/nano-prompts.js?v=20261204a"></script>
 <script defer src="../js/offline-styles.js?v=20261118a"></script>
 <script defer src="../js/chat-clear.js?v=20261204a"></script>
-<script defer src="../js/offline-setting.js?v=20261201b"></script>
+<script defer src="../js/offline-setting.js?v=20261209d"></script>
 <script defer src="../js/avatar-frame.js?v=20261111b"></script>
 <script defer src="../js/api-float.js"></script>
 <script defer src="../js/account.js?v=20261208a"></script>

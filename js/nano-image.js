@@ -254,7 +254,6 @@
         var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻|靠在一起/.test(s) || intimateHint || (female && male);
         // 只有明确出现性别/人物时才补人数 tag。纯场景（窗边茶几、咖啡杯、海湾夜景）
         // 不再强行塞 1girl/solo，否则男角色或空景都会被本地兜底画成女生。
-        var hasPerson = couple || female || male || /人物|角色|身影|背影|侧脸|五官|表情|眼神|站在|坐在|躺着|趴在|靠在|穿着|戴着/.test(s);
         if (couple) add(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
         else if (female) { add('1girl'); add('solo'); }
         else if (male) { add('1boy'); add('solo'); }
@@ -429,7 +428,8 @@
         hit(/过肩/, ['over-the-shoulder']);
         hit(/广角|全景/, ['wide shot']);
         hit(/景深|虚化|散景/, ['depth of field', 'bokeh']);
-        if (hasPerson && !seen['close-up'] && !seen['full body'] && !seen['upper body']) add('upper body');
+        // 不强行补 upper body / cinematic lighting：日常随手拍和空景被统一裁成半身像、棚拍光会很不自然，
+        // 景别和光线交给场景描述或提示词预设决定。
         // 保留提示词里已经写好的英文 tag（画师串 / 质量 / 外貌 / 服装等），
         // 只把中文部分翻译成 tag，避免本地转换把用户原来的英文风格整体丢掉。
         s.split(/[\n,，。；;]+/).forEach(function (seg) {
@@ -439,14 +439,86 @@
             if (!/^[\x20-\x7E]+$/.test(seg)) return;
             add(seg);
         });
-        add('cinematic lighting');
-        add('detailed');
         return out.join(', ');
     }
 
     // 中文画面 → 英文 Danbooru tag。NAI 只认英文 tag，本地词表会丢掉「木质茶几/
     // 星巴克杯/日语备注/海湾夜景」这类具体细节，所以优先让主文本模型改写一次；
     // 主 API 不可用时再退回 localTags。这样重 roll 改提示词才会真正生效。
+    var NAI_ROSTER_KEY = 'nano_nai_roster_v1';
+    function readNaiRoster() {
+        try {
+            var raw = localStorage.getItem(NAI_ROSTER_KEY);
+            var d = raw ? JSON.parse(raw) : null;
+            if (!d || typeof d !== 'object') d = {};
+            var a = (d.tagApi && typeof d.tagApi === 'object') ? d.tagApi : {};
+            var chars = Array.isArray(d.characters) ? d.characters : [];
+            return {
+                tagApi: {
+                    enabled: !!a.enabled,
+                    url: String(a.url || ''),
+                    key: String(a.key || ''),
+                    model: String(a.model || '')
+                },
+                characters: chars.filter(function (c) { return c && typeof c === 'object'; }).map(function (c) {
+                    return {
+                        id: String(c.id || ''),
+                        role: c.role === 'user' ? 'user' : (c.role === 'npc' ? 'npc' : 'char'),
+                        name: String(c.name || ''),
+                        aliases: Array.isArray(c.aliases) ? c.aliases.map(function (x) { return String(x || '').trim(); }).filter(Boolean) : [],
+                        tags: String(c.tags || ''),
+                        include: c.include !== false
+                    };
+                })
+            };
+        } catch (e) {
+            return { tagApi: { enabled: false, url: '', key: '', model: '' }, characters: [] };
+        }
+    }
+    function textHasName(text, name) {
+        name = String(name || '').trim();
+        if (!name) return false;
+        if (/^[\x00-\x7F]+$/.test(name)) {
+            var re = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return new RegExp('(^|[^A-Za-z0-9_])' + re + '([^A-Za-z0-9_]|$)', 'i').test(text);
+        }
+        return text.indexOf(name) >= 0;
+    }
+    // 把 NAI 角色表合并进 NanoFaceLock 已经解析出的 char/user：
+    //  · char/user 的外貌始终以聊天设置为准（生图设置页只是直接编辑最近聊天的聊天设置）。
+    //  · NPC 只有名字/别名出现在画面描述里、且「出现时加入」打开时，才追加 char_caption。
+    function applyNaiRoster(characters, prompt) {
+        var roster = readNaiRoster();
+        var list = Array.isArray(characters) ? characters.slice() : [];
+        var text = String(prompt || '');
+        // 只按「画面描述」匹配 NPC，不要被后面的【最近的对话上下文】误触发：
+        // 上下文里提到的人不等于这张图里要出现的人。
+        var sceneText = text;
+        var ctxIdx = sceneText.indexOf('【最近的对话上下文');
+        if (ctxIdx >= 0) sceneText = sceneText.slice(0, ctxIdx);
+        // 明确「无人，只拍场景」时不要塞 NPC 进去。
+        if (/无人[，,]?\s*只拍场景|不要画人/.test(sceneText)) return list;
+        var seen = {};
+        list.forEach(function (c) {
+            var n = String((c && c.name) || '').trim().toLowerCase();
+            if (n) seen[n] = 1;
+        });
+        (roster.characters || []).forEach(function (e) {
+            if (!e || e.role !== 'npc' || e.include === false) return;
+            var tags = String(e.tags || '').trim();
+            if (!tags) return;
+            var names = [e.name].concat(e.aliases || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+            if (!names.length) return;
+            var hit = names.some(function (n) { return textHasName(sceneText, n); });
+            if (!hit) return;
+            var nm = String(e.name || names[0]).trim();
+            var key = nm.toLowerCase();
+            if (seen[key]) return;
+            list.push({ name: nm, isUser: false, prompt: tags });
+            seen[key] = 1;
+        });
+        return list;
+    }
     async function rewriteForNai(input, opts) {
         var src = String(input == null ? '' : input).trim();
         if (!src) return '';
@@ -455,9 +527,15 @@
         opts = opts || {};
         try {
             var cfg = await getConfig();
-            var base = String((cfg && cfg.mainUrl) || '').trim();
-            var key = String((cfg && cfg.mainKey) || '').trim();
-            var model = String((cfg && cfg.mainModel) || '').trim();
+            // 提示词改写可以单独配一个副 API（通常比 RP 主模型更会写 Danbooru tag）。
+            // 配置在「生图设置 → NovelAI 提示词副 API」；只有地址和 Key 都填了才启用，
+            // 否则整体回退主 API，避免把主 Key 发到别的地址。
+            var rosterApi = readNaiRoster().tagApi;
+            var rosterOn = !!(rosterApi.enabled && rosterApi.url && rosterApi.key);
+            var legacyOn = !!(cfg && cfg.imgTagEnabled && cfg.imgTagUrl && cfg.imgTagKey);
+            var base = String((rosterOn ? rosterApi.url : (legacyOn ? cfg.imgTagUrl : cfg.mainUrl)) || '').trim();
+            var key = String((rosterOn ? rosterApi.key : (legacyOn ? cfg.imgTagKey : cfg.mainKey)) || '').trim();
+            var model = String(((rosterOn && rosterApi.model) || (legacyOn && cfg.imgTagModel) || cfg.mainModel) || '').trim();
             if (base && key) {
                 base = base.replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
                 if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
@@ -468,17 +546,21 @@
                     ? ('你是 Danbooru / NovelAI 人物外貌 tag 工程师。把下面的中文人物外貌设定改写成一行英文 tag，用英文逗号分隔。\n'
                         + '必须逐项保留所有外貌细节：性别、发色、发型、发长、瞳色、肤色、脸型、耳钉/耳环/穿刺/项链/戒指/纹身/眼镜、体型、服装与配饰。\n'
                         + '不能漏掉耳钉、首饰、发色等任何一项；不能把「棕色头发」改成红色，颜色必须准确。\n'
-                        + '不要写场景、地点、动作、镜头、表情、光线；不要输出中文、解释、引号、换行、字幕、水印、logo。')
+                        + '不要写场景、地点、动作、镜头、表情、光线；不要输出画师串、质量词、模型名或参数；不要输出中文、解释、引号、换行、字幕、水印、logo。')
                     : (opts.hasCastCaptions
                         ? ('你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 base tag，用英文逗号分隔。\n'
                             + '角色外貌已经由单独的 char_caption 提供：这里只写画面本身——人数、动作、表情、互动、场景、地点、关键道具、镜头、构图、光线、时间、氛围。\n'
                             + '不要在 base tag 里重复或改写发色、发型、瞳色、肤色、耳钉、首饰、服装等外貌细节；画面里没有的人不要写。\n'
-                            + '保留原文里已有的英文画师串 / 质量词（masterpiece、best quality 等），不要删掉。\n'
+                            + '必须是可拍摄的具体画面：保留原描述里的地点、物件、动作和互动；不要只写心情、氛围或抽象形容。\n'
+                            + '方括号【】里是拍摄约束，只用来决定取舍，不要把它们本身复述成 tag。\n'
+                            + '不要输出画师串、质量词、模型名或参数（这些由代码单独拼接）。\n'
                             + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。')
                         : ('你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 tag，用英文逗号分隔。\n'
                             + '必须保留画面中实际出现的内容：人数与性别、发型/发色/瞳色、服装、动作/表情、地点、关键道具、镜头、构图、光线、时间、氛围。\n'
                             + '纯场景（例如窗边茶几、咖啡杯、海湾夜景）不要硬加人物；画面里没有的人不要写。人物性别、发色、服装禁止互换。\n'
-                            + '保留原文里已有的英文画师串 / 质量词（masterpiece、best quality 等），不要删掉。\n'
+                            + '必须是可拍摄的具体画面：原描述里写了地点、物件、动作时必须在 tag 里出现；不要只写心情、氛围或抽象形容。\n'
+                            + '方括号【】里是拍摄约束，只用来决定取舍，不要把它们本身复述成 tag。\n'
+                            + '不要输出画师串、质量词、模型名或参数（这些由代码单独拼接）。\n'
                             + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。'));
                 var usr = opts.characterOnly
                     ? ('人物外貌设定：\n' + src)
@@ -493,8 +575,8 @@
                         body: JSON.stringify({
                             model: model || 'gpt-4o-mini',
                             messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
-                            max_tokens: 260,
-                            temperature: 0.35,
+                            max_tokens: 340,
+                            temperature: 0.3,
                             stream: false
                         }),
                         signal: ctrl ? ctrl.signal : undefined
@@ -518,7 +600,11 @@
         return localTags(src);
     }
 
-    var CAST_TRAIT_TAG = /\b(?:hair(?:ed)?|eyes?|skin|freckles|heterochromia|beard|mustache|eyebrows|eyelashes)\b/i;
+    // 角色 char_caption 已经承载外貌时，base 里要把外貌/服装/配饰全部剔掉，避免双人串衣服、串发色。
+    // 注意不能误删动作/景别：closed eyes、full body 这类是画面状态，不是外貌。
+    var CAST_TRAIT_BASIC = /\b(?:hair(?:ed)?|eyes?|skin|freckles|heterochromia|beard|mustache|eyebrows?|eyelashes?)\b/i;
+    var CAST_TRAIT_FULL = /\b(?:hair(?:ed)?|eyes?|skin|freckles|heterochromia|beard|mustache|eyebrows?|eyelashes?|earrings?|necklace|piercings?|choker|tattoo|glasses|hat|scarf|gloves?|sweaters?|dress|shirts?|skirts?|uniform|suit|hoodie|coat|jacket|jeans|shorts|stockings?|pantyhose|boots?|heels|swimsuit|bikini|kimono|qipao|hanfu|outfit|clothes|clothing|slim|curvy|muscular|tall|petite|body|build|height)\b/i;
+    var CAST_STATE_KEEP = /^(?:closed eyes|half[- ]closed eyes|wide eyes|rolling eyes|eye contact|looking (?:at|away|down|up|back)|open mouth|parted lips|biting lip|full body|upper body|lower body|cowboy shot|medium shot|from above|from below|from behind)$/i;
     var CAST_DROP_TAG = /^(?:solo|upper body|full body|close-up|cinematic lighting|detailed|depth of field|looking at viewer|looking away|standing|sitting|lying|walking|running|kneeling|smile|crying|angry|blush|surprised|sleepy|expressionless|smug|head tilt|head down|closed eyes|profile)$/i;
     function cleanCharacterTags(raw) {
         var parts = String(raw || '').split(',');
@@ -594,7 +680,9 @@
     function syncCastComposition(text, chars) {
         var g = castGenderCount(chars);
         if (!g.male || !g.female) return text;
-        var comp = (g.male === 1 && g.female === 1) ? '1girl, 1boy' : (g.female + 'girls, ' + g.male + 'boys');
+        var comp = (g.male === 1 && g.female === 1)
+            ? '1girl, 1boy'
+            : (g.female + (g.female === 1 ? 'girl' : 'girls') + ', ' + g.male + (g.male === 1 ? 'boy' : 'boys'));
         var parts = String(text || '').split(',').map(function (t) { return String(t || '').trim(); }).filter(function (t) {
             return t && !/^(?:1girl|1boy|2girls|2boys|multiple girls|multiple boys|solo)$/i.test(t);
         });
@@ -608,14 +696,16 @@
             return t && !/^(?:comic|manga|4koma|multiple views|split screen|panel layout|storyboard|collage|montage|filmstrip|sequence|multiple scenes|分镜|多格|连环画|拼图)$/i.test(t);
         }).join(', ');
     }
-    function stripCastAppearance(text, castCount) {
+    function stripCastAppearance(text, castCount, full) {
         var s = String(text || '');
         if (!s) return s;
+        var traitRe = full ? CAST_TRAIT_FULL : CAST_TRAIT_BASIC;
         return s.split(',').map(function (part) {
             return String(part || '').trim();
         }).filter(function (t) {
             if (!t) return false;
-            if (CAST_TRAIT_TAG.test(t)) return false;
+            if (CAST_STATE_KEEP.test(t)) return true;
+            if (traitRe.test(t)) return false;
             if (castCount > 1 && /^solo$/i.test(t)) return false;
             return true;
         }).join(', ');
@@ -654,17 +744,33 @@
         // 绝不能像以前那样拼进正面提示词（否则 lowres / blurry / ugly 反而变成正向词）。
         var negative = mergePrompt(opts.negative, joinPrompt(prompts && prompts.negative));
         var finalPrompt = String(prompt || '').trim();
-        // 已由生图室等调用方自己拼过的不要重复加；否则把 API 里的画师串/风格词放在最前面。
-        if (positive && finalPrompt.indexOf(positive) < 0) finalPrompt = positive + ', ' + finalPrompt;
+        // 画师串 / 质量词是「风格层」，不参与下面的 tag 改写：改写模型会动权重和顺序，
+        // 还可能把 0.9::artist xxx:: 拆坏。调用方如果已经拼进来，先抽出来，等 tag 改完再放回最前面。
+        if (positive && finalPrompt.indexOf(positive) >= 0) {
+            finalPrompt = finalPrompt.replace(positive, '')
+                .replace(/^\s*,\s*/, '').replace(/\s*,\s*(?=,)/g, '').replace(/,\s*$/, '').trim();
+        }
 
         var cast = normalizeCharacters(opts.characters, isNai);
+        // NAI 角色表：聊天 / 生图室 / 线下的 prompt 里出现 NPC 名字时补 char_caption。
+        // 对重名做过去重，重复调用不会加两次；GPT 不读角色表。
+        if (isNai) {
+            var castBefore = cast.length;
+            try { cast = applyNaiRoster(cast, finalPrompt); } catch (e) {}
+            // 角色表补了人，就把「不要加入名单之外的人」这条约束放宽，避免 base 和 char_caption 互相打架。
+            if (cast.length > castBefore) {
+                finalPrompt = finalPrompt.replace(/[，,]?\s*不要加入名单之外的人[。.]?/g, '。');
+            }
+        }
+        // V4 才有 char_captions 能承载外貌；V3/未知中转仍要把外貌留在 base 里。
+        var v4Cast = !!(window.NanoNai && NanoNai.isV4 && NanoNai.isV4(model));
         if (cast.length) {
             if (isNai) {
                 // 关键：中文外貌先在生成前用主文本模型逐角色改写，不能只用本地词表。
                 // 否则 user 的「棕色头发」会被译成红发、char 的「满耳耳钉」会整条丢失。
                 try { cast = await rewriteCastForNai(cast); } catch (e) {}
                 opts.characters = cast;
-                finalPrompt = syncCastComposition(stripCastAppearance(finalPrompt, cast.length), cast);
+                finalPrompt = syncCastComposition(stripCastAppearance(finalPrompt, cast.length, v4Cast), cast);
             } else if (finalPrompt.indexOf('【人物设定 · 严格对应') < 0) {
                 finalPrompt = castBlock(cast) + '\n' + finalPrompt;
             }
@@ -683,8 +789,6 @@
         // 性别和动作；主 API 不可用时才退回本地词表。这样修改提示词后重 roll 才会变。
         if (isNai && /[\u3400-\u9fff]/.test(finalPrompt) && opts.rewritePrompt !== false) {
             try {
-                // 只有 V4 的 char_captions 能可靠承载外貌；V3 / 未知中转仍把外貌写进 base。
-                var v4Cast = !!(window.NanoNai && NanoNai.isV4 && NanoNai.isV4(model));
                 finalPrompt = await rewriteForNai(finalPrompt, { characters: cast, hasCastCaptions: v4Cast && cast.length > 0 });
             } catch (e) {
                 finalPrompt = localTags(finalPrompt) || finalPrompt;
@@ -701,6 +805,11 @@
             if (!/(锁脸|参考图是|保持.{0,8}脸)/.test(finalPrompt)) {
                 finalPrompt += '\n【锁脸】必须严格按照参考图保持人物五官、脸型、发型和肤色一致，不要换脸或生成另一个人。';
             }
+        }
+
+        // tag 改写完成后再把画师串 / 质量词放到最前面，保证风格层顺序和权重不被模型改动。
+        if (positive && finalPrompt.indexOf(positive) < 0) {
+            finalPrompt = positive + (finalPrompt ? (', ' + finalPrompt) : '');
         }
 
         var width = 1024, height = 1024;
@@ -853,6 +962,8 @@
         isNaiConfig: isNaiConfig,
         rewriteForNai: rewriteForNai,
         localTags: localTags,
-        characterTags: characterTags
+        characterTags: characterTags,
+        readNaiRoster: readNaiRoster,
+        applyNaiRoster: applyNaiRoster
     };
 })();

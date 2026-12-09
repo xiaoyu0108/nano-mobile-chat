@@ -243,6 +243,8 @@
     }
 
     async function saveAllToStorage() {
+        var __prevCfg = null;
+        try { __prevCfg = await getData(CONFIG_KEY, null); } catch (e) {}
         var data = {
             mainUrl: normUrl((document.getElementById('mainUrl') || {}).value),
             mainKey: (document.getElementById('mainKey') || {}).value || '',
@@ -280,7 +282,9 @@
             ttsModel: getTtsModelValue(),
             activeTab: (document.querySelector('.tab-item.active') || {}).dataset ? document.querySelector('.tab-item.active').dataset.tab : 'chat'
         };
-        await setData(CONFIG_KEY, data);
+        // 保留本次表单没有覆盖的旧字段（例如生图设置里的副 API 迁移数据），
+        // 避免在 API 页保存一次就把它们丢掉。
+        await setData(CONFIG_KEY, Object.assign({}, __prevCfg || {}, data));
         await savePresetListToStorage();
         await saveModelList('mainModelSelect');
         await saveModelList('imgModelSelect');

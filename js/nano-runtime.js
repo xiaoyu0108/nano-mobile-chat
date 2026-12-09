@@ -1018,12 +1018,15 @@
 
     var nativeTop = window.__NANO_NATIVE_TOP_INSET__;
     var nativeBottom = window.__NANO_NATIVE_BOTTOM_INSET__;
+    // 只有 APK / 已安装的全屏 PWA 才需要顶部安全区；普通浏览器和内嵌 WebView
+    // 的页面本来就在浏览器顶栏下面，再读 env 会在进入功能页时把顶栏压下去一大截。
+    var isStandalone = standalone();
     if (isFinite(nativeTop) && nativeTop >= 0) top = nativeTop;
+    else if (!isStandalone) top = 0;
     else if (enabled() && isFinite(custom) && custom >= 0) top = custom;
     else if (top > 0) top = Math.min(top, 54);
-    else if (enabled() && standalone() && /iPhone|iPad|iPod/i.test(navigator.userAgent || '')) top = 48;
-    else if (enabled() && standalone() && /Android/i.test(navigator.userAgent || '')) top = 40;
-    else top = 0;
+    else if (enabled() && /iPhone|iPad|iPod/i.test(navigator.userAgent || '')) top = 48;
+    else top = 0;   // 安卓全屏 PWA 状态栏隐藏，不再兜底 40
     if (isFinite(nativeBottom) && nativeBottom >= 0) bottom = nativeBottom;
 
     return { top: Math.round(top), bottom: Math.round(bottom) };

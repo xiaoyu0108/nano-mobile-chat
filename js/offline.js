@@ -2801,7 +2801,7 @@ document.getElementById('deleteSelected').onclick = () => {
 // ============================================================
 document.getElementById('settingsBtn').onclick = (e) => {
   try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
-  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261204a') : '?v=20261204a';
+  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261209b') : '?v=20261209b';
   location.href = 'offline-setting.html' + q;
 };
 // 灰樱：卡片 @ 展开/收起玻璃胶囊；char 卡点韩文展开剧情推荐
@@ -6242,14 +6242,38 @@ async function readMainApiConfigForImage() {
   return candidates.find(c => c && typeof c.mainUrl === 'string' && c.mainUrl.trim() !== '') || null;
 }
 
+// 线下生图的提示词改写副 API（在「线下设置 → 文生图」里配置）。
+// 地址和 Key 都填了才启用；否则回退主 API。
+function offlineNaiTagApi() {
+  try {
+    var r = JSON.parse(localStorage.getItem('nano_nai_roster_v1') || 'null');
+    var a = r && r.tagApi;
+    if (a && a.enabled && a.url && a.key) {
+      return { url: String(a.url || ''), key: String(a.key || ''), model: String(a.model || '') };
+    }
+  } catch (e) {}
+  // 兼容上一轮短暂放在 API 页里的副 API 配置
+  try {
+    var cfg = JSON.parse(localStorage.getItem('nano_api_config') || 'null');
+    if (cfg && cfg.imgTagEnabled && cfg.imgTagUrl && cfg.imgTagKey) {
+      return { url: String(cfg.imgTagUrl || ''), key: String(cfg.imgTagKey || ''), model: String(cfg.imgTagModel || '') };
+    }
+  } catch (e) {}
+  return null;
+}
+
 // 把「本轮画面」交给主 API 改写成一条真正的生图提示词，而不是靠本地关键词拼 tag。
 // 这样 NAI 不会把整段剧情乱翻译成“两个女孩 / 智能手机 / 风”这种和当前画面无关的词。
 async function buildOfflineImageTags(focusText, charName, opts) {
   opts = opts || {};
   try {
+    var tagApi = offlineNaiTagApi();
     const cfg = await readMainApiConfigForImage();
-    if (!cfg) return '';
-    let base = String(cfg.mainUrl || '').trim().replace(/\/+$/, '').replace(/([^:])\/{2,}/g, '$1/');
+    if (!cfg && !tagApi) return '';
+    const apiUrl = String((tagApi && tagApi.url) || (cfg && cfg.mainUrl) || '').trim();
+    const apiKey = String((tagApi && tagApi.key) || (cfg && cfg.mainKey) || '');
+    const apiModel = String((tagApi && tagApi.model) || (cfg && cfg.mainModel) || 'gpt-4o-mini');
+    let base = apiUrl.replace(/\/+$/, '').replace(/([^:])\/{2,}/g, '$1/');
     base = base.replace(/\/chat\/completions$/i, '');
     if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
     const nsfw = settings.nsfw === true;
@@ -6279,12 +6303,12 @@ async function buildOfflineImageTags(focusText, charName, opts) {
     try {
       resp = await fetch(base + '/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + String(cfg.mainKey || '') },
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
         body: JSON.stringify({
-          model: cfg.mainModel || 'gpt-4o-mini',
+          model: apiModel,
           messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
-          max_tokens: opts.nai ? 220 : 260,
-          temperature: 0.45,
+          max_tokens: opts.nai ? 300 : 300,
+          temperature: 0.4,
           stream: false
         }),
         signal: ctrl ? ctrl.signal : undefined
@@ -6521,13 +6545,18 @@ async function generateSceneImage(opts) {
       if (fr) { try { faceRef = JSON.parse(fr); } catch (e) { faceRef = fr; } }
     }
   } catch (e) {}
-  const lockChars = (lock && Array.isArray(lock.characters) ? lock.characters : []).map(function (c) {
+  let lockChars = (lock && Array.isArray(lock.characters) ? lock.characters : []).map(function (c) {
     return {
       name: c && c.name || '',
       isUser: !!(c && c.isUser),
       prompt: String(c && (c.prompt || '') || '').trim()
     };
   }).filter(function (c) { return !!c.prompt; });
+  // NAI 角色表：NPC 名字/别名出现在本轮画面里时，补进 char_caption。
+  // 聊天主设置里的 char / user 外貌仍由 NanoFaceLock 提供，角色表不会覆盖。
+  if (naiImage && window.NanoImage && NanoImage.applyNaiRoster) {
+    try { lockChars = NanoImage.applyNaiRoster(lockChars, scenePrompt + '\n' + roundDesc); } catch (e) {}
+  }
   let aiPrompt = '';
   if (!hasOverride && naiImage) {
     try { aiPrompt = await buildOfflineImageTags(roundDesc, charName, { nai: true, characters: lockChars, sceneOnly: wantSceneOnly }); } catch (e) { aiPrompt = ''; }

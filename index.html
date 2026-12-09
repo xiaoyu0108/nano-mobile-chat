@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
     <meta charset="UTF-8">
-    <script src="js/nano-runtime.js?v=20261207a"></script>
+    <script src="js/nano-runtime.js?v=20261209a"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <script>
     // 全站构建号：只作为版本标记记录，不再据此清空缓存或强制整页 reload。
@@ -2510,21 +2510,24 @@ setTimeout(function () {
                 let top = parseFloat(cs.paddingTop) || 0;
                 let bottom = parseFloat(cs.paddingBottom) || 0;
                 probe.parentNode.removeChild(probe);
-                // 把顶部安全区夹在 48~54px：
-                //  · 报成 0 的 WebView → 48（刚好越过灵动岛）
-                //  · 报得很大的 WebView（某些内嵌浏览器 env 会到 100+）→ 54，避免顶栏离灵动岛很远
-                // 想要更精确可用「其他 → 界面 → 灵动岛安全区」或 localStorage.nano_top_inset 覆盖。
-                // 注意：关闭开关时不写死 0，而是保留浏览器真实安全区 —— 否则全屏 PWA 下按钮会跑到灵动岛里
+                // 顶部安全区只给「真正画到系统 UI 底下」的场景：
+                //  · APK：原生直接给刘海像素值；
+                //  · 已安装的全屏 PWA：用真实 env，iOS 报 0 时兜底 48。
+                // 普通浏览器 / 内嵌 WebView（微信、QQ、夸克等）里，页面本来就在浏览器顶栏下面，
+                // 再读一次 env 会把顶栏整体压下去一大截（而且内页 iframe 里 env 往往是 0，
+                // 外壳注入后就会在「进入功能页」时看到顶栏突然下跳、上方空出一条）。
+                // 所以非 PWA / 非 APK 一律按 0 处理。
                 var _customTop = NaN;
                 try { _customTop = parseFloat(localStorage.getItem('nano_top_inset')); } catch (e) {}
                 var _nativeTop = window.__NANO_NATIVE_TOP_INSET__;
                 var _nativeBottom = window.__NANO_NATIVE_BOTTOM_INSET__;
+                var _standalone = isStandalonePWA();
                 if (isFinite(_nativeTop) && _nativeTop >= 0) { top = _nativeTop; }   // APK 原生刘海安全区
+                else if (!_standalone) { top = 0; }                            // 普通浏览器 / 内嵌 WebView：不凭空留白
                 else if (topInsetEnabled() && isFinite(_customTop) && _customTop >= 0) { top = _customTop; }
-                else if (top > 0) { top = Math.min(top, 54); }                 // 真实安全区（全屏 PWA）→ 直接用，封顶 54
-                else if (topInsetEnabled() && isStandalonePWA() && isIOSDevice()) { top = 48; }  // 全屏 PWA(iOS) 却报 0 → 兜底 48
-                else if (topInsetEnabled() && isStandalonePWA() && isAndroidDevice()) { top = 40; } // 安卓全屏 PWA 的 env 常报 0 → 兜底 40
-                else { top = 0; }                                              // 非全屏 / 非 iOS / 无安全区 → 0，不凭空留白
+                else if (top > 0) { top = Math.min(top, 54); }                 // 全屏 PWA 的真实安全区，封顶 54
+                else if (topInsetEnabled() && isIOSDevice()) { top = 48; }      // iOS 全屏 PWA 却报 0 → 兜底 48
+                else { top = 0; }                                              // 安卓全屏状态栏是隐藏的，不再兜底 40
                 if (isFinite(_nativeBottom) && _nativeBottom >= 0) bottom = _nativeBottom;
                 return { top: top, bottom: bottom };
             } catch (e) { return { top: 0, bottom: 0 }; }
