@@ -2141,7 +2141,13 @@ function offImgNormalizeRoster(r) {
   var d = offImgDefaultRoster();
   if (!r || typeof r !== 'object') r = {};
   var a = (r.tagApi && typeof r.tagApi === 'object') ? r.tagApi : {};
-  d.tagApi = { enabled: !!a.enabled, url: String(a.url || ''), key: String(a.key || ''), model: String(a.model || '') };
+  d.tagApi = {
+    enabled: !!a.enabled,
+    url: String(a.url || ''),
+    key: String(a.key || ''),
+    model: String(a.model || ''),
+    models: Array.isArray(a.models) ? a.models.map(function (x) { return String(x || ''); }).filter(Boolean) : []
+  };
   var charE = null, userE = null, npcs = [];
   (Array.isArray(r.characters) ? r.characters : []).forEach(function (c) {
     if (!c || typeof c !== 'object') return;
@@ -2235,6 +2241,56 @@ function offImgApplyTagUI() {
     else hint.textContent = '已启用副 API：' + (a.model || '主模型');
   }
 }
+function offImgBaseUrl(raw) {
+  var base = String(raw || '').trim().replace(/\/+$/, '').replace(/([^:])\/{2,}/g, '$1/');
+  base = base.replace(/\/chat\/completions$/i, '');
+  if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
+  return base;
+}
+function offImgFillModelSelect() {
+  var sel = document.getElementById('offImgTagModel');
+  if (!sel || !offImgRoster) return;
+  var a = offImgRoster.tagApi || {};
+  var list = Array.isArray(a.models) ? a.models.slice() : [];
+  if (a.model && list.indexOf(a.model) < 0) list.unshift(a.model);
+  sel.innerHTML = '<option value="">使用主模型</option>' + list.map(function (m) {
+    return '<option value="' + escapeHTML(m) + '">' + escapeHTML(m) + '</option>';
+  }).join('');
+  sel.value = a.model || '';
+}
+async function offImgFetchModels() {
+  if (!offImgRoster) return;
+  var a = offImgRoster.tagApi;
+  var cfg = offImgReadJson('nano_api_config', null) || {};
+  var useTag = !!(a.url && a.key);
+  var url = String(useTag ? a.url : (cfg.mainUrl || '')).trim();
+  var key = String(useTag ? a.key : (cfg.mainKey || ''));
+  if (!url || !key) { showToast('先填副 API 的地址和 Key'); return; }
+  var btn = document.getElementById('offImgTagFetch');
+  if (btn) { btn.disabled = true; btn.textContent = '拉取中…'; }
+  try {
+    var resp = await fetch(offImgBaseUrl(url) + '/models', {
+      headers: { 'Authorization': 'Bearer ' + key }
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    var data = await resp.json();
+    var raw = Array.isArray(data) ? data : (Array.isArray(data.data) ? data.data : (Array.isArray(data.models) ? data.models : []));
+    var list = raw.map(function (m) {
+      return typeof m === 'string' ? m : ((m && (m.id || m.name || m.model)) || '');
+    }).filter(Boolean);
+    if (!list.length) throw new Error('没有返回模型');
+    list = list.sort(function (x, y) { return String(x).localeCompare(String(y)); });
+    if (a.model && list.indexOf(a.model) < 0) list.unshift(a.model);
+    a.models = list;
+    offImgFillModelSelect();
+    offImgSaveNow();
+    showToast('已拉取 ' + list.length + ' 个模型');
+  } catch (e) {
+    showToast('拉取失败：' + (e && e.message ? e.message : e));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '拉取'; }
+  }
+}
 function offImgRender() {
   var box = document.getElementById('offImgRoster');
   if (!box || !offImgRoster) return;
@@ -2315,10 +2371,9 @@ function offImgInit() {
   var a = offImgRoster.tagApi || {};
   var url = document.getElementById('offImgTagUrl');
   var key = document.getElementById('offImgTagKey');
-  var model = document.getElementById('offImgTagModel');
   if (url) url.value = a.url || '';
   if (key) key.value = a.key || '';
-  if (model) model.value = a.model || '';
+  offImgFillModelSelect();
   offImgApplyTagUI();
   offImgRender();
   offImgUpdateRowValue();
@@ -2330,7 +2385,7 @@ function offImgInit() {
     offImgApplyTagUI();
     offImgSaveNow();
   };
-  [['offImgTagUrl', 'url'], ['offImgTagKey', 'key'], ['offImgTagModel', 'model']].forEach(function (pair) {
+  [['offImgTagUrl', 'url'], ['offImgTagKey', 'key']].forEach(function (pair) {
     var el = document.getElementById(pair[0]);
     if (!el) return;
     el.addEventListener('input', function () {
@@ -2339,6 +2394,14 @@ function offImgInit() {
       offImgScheduleSave();
     });
   });
+  var modelSel = document.getElementById('offImgTagModel');
+  if (modelSel) modelSel.addEventListener('change', function () {
+    offImgRoster.tagApi.model = String(this.value || '');
+    offImgApplyTagUI();
+    offImgSaveNow();
+  });
+  var fetchBtn = document.getElementById('offImgTagFetch');
+  if (fetchBtn) fetchBtn.onclick = offImgFetchModels;
   var box = document.getElementById('offImgRoster');
   if (box) {
     box.addEventListener('input', offImgOnEdit);

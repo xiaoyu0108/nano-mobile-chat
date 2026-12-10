@@ -406,7 +406,12 @@ input[data-masked-key="1"] {
     background-position: center;
     box-shadow: 0 1px 3px rgba(16, 24, 40, 0.18);
 }
-.ball-thumb.has-image { background-color: #fff; }
+.ball-thumb.has-image {
+    border-radius: 10px;
+    background-color: transparent;
+    background-size: contain;
+    background-repeat: no-repeat;
+}
 
 /* ===== 位置微调 ===== */
 .nudge-controls {

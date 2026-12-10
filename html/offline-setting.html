@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f5f0f0">
   <title>设置</title>
-  <link rel="stylesheet" href="../css/offline-setting.css?v=20261209b">
+  <link rel="stylesheet" href="../css/offline-setting.css?v=20261209c">
     <link rel="stylesheet" href="../css/account.css?v=20261204a">
     <script defer src="../js/appearance.js?v=20261205b"></script>
 </head>
@@ -337,7 +337,10 @@
 <div id="offImgTagFields" style="display:none;padding:8px 4px 0">
 <input class="search-input" id="offImgTagUrl" placeholder="副 API 地址，例如 https://api.example.com/v1" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-bottom:8px">
 <input class="search-input" id="offImgTagKey" placeholder="副 API Key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-bottom:8px">
-<input class="search-input" id="offImgTagModel" placeholder="副模型名，如 gpt-4o-mini（留空用主模型）" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div style="display:flex;gap:8px;align-items:center">
+      <select class="search-input" id="offImgTagModel" style="flex:1;min-width:0;margin-bottom:0"></select>
+      <button class="sheet-btn off-img-fetch" type="button" id="offImgTagFetch">拉取</button>
+    </div>
 </div>
 <div style="font-size:10.5px;color:var(--sub);margin-top:6px;line-height:1.5" id="offImgTagHint">未启用时会使用聊天主 API。</div>
 </div>
@@ -360,7 +363,7 @@
 <script defer src="../js/nano-prompts.js?v=20261204a"></script>
 <script defer src="../js/offline-styles.js?v=20261118a"></script>
 <script defer src="../js/chat-clear.js?v=20261204a"></script>
-<script defer src="../js/offline-setting.js?v=20261209d"></script>
+<script defer src="../js/offline-setting.js?v=20261209h"></script>
 <script defer src="../js/avatar-frame.js?v=20261111b"></script>
 <script defer src="../js/api-float.js"></script>
 <script defer src="../js/account.js?v=20261208a"></script>

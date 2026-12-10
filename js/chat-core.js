@@ -1550,6 +1550,7 @@
         prompt += '\n【严格输出纪律】\n';
         prompt += '只输出角色本人的对话内容。严禁把思考过程、分析、推理、计划、内部标签写进正文；如果开启了思维链，思考只能写在 <think>…</think> 里。正文里严禁出现 [Info、[Thought、[思考、[推理 等字样（思维链标签 <think> 除外），也不要输出其它 HTML/XML 标签。每段话直接以第一人称说出，不要带解释性前缀。\n';
         prompt += '严禁把“心里所想”写进气泡：不要出现括号内心独白或旁白，如（心想：…）、（内心：…）、（其实…）、（他觉得…）、（分析：…）等；气泡里只写角色真正说出口的话和必要的动作/神态描写。\n';
+        prompt += '气泡里严禁出现（xx月xx日 hh：mm）这类时间前缀；时间由界面单独显示，正文只写对话内容和必要的动作/神态。\n';
 
         prompt += '\n【特殊消息格式 - 独占一行】\n';
         prompt += '- [reply:引用内容] 例如 [reply:今天天气不错]（对方说了具体的话时优先用，引用其中 6~24 字最关键的原话；可引用任意一条历史消息；用户要求引用时必用，[reply:] 为空时才兜底最后一条）\n';
@@ -3648,6 +3649,7 @@
                         const fullArr = (data && Array.isArray(data) && data.length) ? data : [];
                         // 完整历史最多比热缓存旧 4 秒，期间发出的新消息按 id 补在后面。
                         const merged = mergeById(fullArr, messages);
+                        sanitizeBubbleTexts(merged);
                         if (merged.length > 0) {
                             messages.length = 0;
                             messages.push(...merged);
@@ -3682,6 +3684,7 @@
                         if (!fullDone && !messages.length) {
                             const items = rec && Array.isArray(rec.items) ? rec.items : null;
                             if (items && items.length) {
+                                sanitizeBubbleTexts(items);
                                 messages.length = 0;
                                 messages.push(...items);
                                 restoreMessageState();
@@ -3724,6 +3727,7 @@
             if (data) {
                 const parsed = JSON.parse(data);
                 if (Array.isArray(parsed) && parsed.length > 0) {
+                    sanitizeBubbleTexts(parsed);
                     messages.length = 0;
                     messages.push(...parsed);
                     restoreMessageState();
@@ -5970,7 +5974,26 @@
         // 这样思维链顶部就和第一个头像顶部对齐、左边缘和气泡对齐（图二）。
         pendingTurnThink = pendingTurnThink ? (pendingTurnThink + '\n' + t) : t;
     }
+    // 气泡里不允许出现（12月10日 10:25）这类时间前缀；时间由界面单独显示。
+    function stripBubbleTimePrefix(text) {
+        var s = String(text || '');
+        s = s.replace(/^[\s\u3000]*[（(【\[]\s*(?:(?:\d{2,4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*日\s*(?:星期[一二三四五六日天]\s*)?(?:\d{1,2}\s*[:：]\s*\d{1,2}\s*)?|\d{1,2}\s*[:：]\s*\d{1,2}\s*)[)）】\]]\s*/, '');
+        return s.replace(/^[\s\u3000]+/, '');
+    }
+    function sanitizeBubbleTexts(arr) {
+        if (!Array.isArray(arr)) return arr;
+        arr.forEach(function (m) {
+            if (m && m.type === 'left' && typeof m.text === 'string') m.text = stripBubbleTimePrefix(m.text);
+        });
+        return arr;
+    }
     function addMessage(type, text, time, status, recalled, isCard, cardData, transcript, translation, quote, isVoice, voiceData, isImage, imageData, linkPreview) {
+        // 模型偶尔会把「（12月10日 10:25）」写进气泡，这里统一去掉；只剩时间的空气泡直接丢弃。
+        if (type === 'left' && !isCard && !isImage && !isVoice && typeof text === 'string') {
+            var __originalText = String(text);
+            text = stripBubbleTimePrefix(text);
+            if (!String(text).trim() && __originalText.trim()) return null;
+        }
         // 记录用户最近发来的图片，供纳米助手 set_avatar 使用（iOS 上模型拿不到图片字节，只能靠这里）
         try {
             if (isImage && type === 'right' && imageData && imageData.url && !imageData.video) window.__nanoLastImage = imageData.url;

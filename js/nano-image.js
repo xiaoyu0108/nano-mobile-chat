@@ -334,28 +334,31 @@
         hit(/床上|床单|被子|枕边/, ['on bed', 'bedroom', 'intimate']);
         hit(/事后|余韵/, ['afterglow', 'intimate', 'couple']);
 
-        // 表情 / 动作
-        hit(/笑|微笑|轻笑|大笑/, ['smile']);
-        hit(/哭|泪|流泪/, ['crying', 'tears']);
-        hit(/生气|愤怒|恼/, ['angry']);
-        hit(/脸红|害羞|羞/, ['blush', 'shy']);
-        hit(/惊讶|吃惊|愣/, ['surprised']);
-        hit(/困|睡眼|打哈欠/, ['sleepy']);
-        hit(/冷漠|面无表情|冷淡/, ['expressionless']);
-        hit(/得意|坏笑|勾唇/, ['smug']);
-        hit(/看镜头|看向镜头|盯着你|望着你|直视/, ['looking at viewer']);
-        hit(/看向别处|移开视线|侧目/, ['looking away']);
-        hit(/侧脸|侧颜/, ['profile']);
-        hit(/仰头|抬头/, ['head tilt']);
-        hit(/低头|垂眸/, ['head down']);
-        hit(/闭眼/, ['closed eyes']);
-        hit(/站着|站立|站起身|站在/, ['standing']);
-        hit(/坐着|坐下|坐在/, ['sitting']);
-        hit(/躺|躺下|躺着|卧倒|卧在|卧床|趴|趴着/, ['lying', 'on bed']);
-        hit(/倚|斜靠|靠在|靠着|靠墙|靠窗|靠门/, ['leaning']);
-        hit(/跪/, ['kneeling']);
-        hit(/走|行走/, ['walking']);
-        hit(/跑|奔跑/, ['running']);
+        // 表情 / 动作：只取一个主表情和一个主姿势，避免「angry, expressionless, smug,
+        // standing, sitting, walking…」这种互相打架的 tag 把画面拆成多格。
+        var exprAdded = false;
+        if (!exprAdded && /哭|泪|流泪/.test(s)) { add('crying'); add('tears'); exprAdded = true; }
+        if (!exprAdded && /生气|愤怒|恼/.test(s)) { add('angry'); exprAdded = true; }
+        if (!exprAdded && /惊讶|吃惊|愣/.test(s)) { add('surprised'); exprAdded = true; }
+        if (!exprAdded && /困|睡眼|打哈欠/.test(s)) { add('sleepy'); exprAdded = true; }
+        if (!exprAdded && /冷漠|面无表情|冷淡/.test(s)) { add('expressionless'); exprAdded = true; }
+        if (!exprAdded && /得意|坏笑|勾唇/.test(s)) { add('smug'); exprAdded = true; }
+        if (!exprAdded && /笑|微笑|轻笑|大笑/.test(s)) { add('smile'); exprAdded = true; }
+        if (/脸红|害羞|羞/.test(s)) add('blush');
+        if (/看镜头|看向镜头|盯着你|望着你|直视/.test(s)) add('looking at viewer');
+        else if (/看向别处|移开视线|侧目/.test(s)) add('looking away');
+        if (/侧脸|侧颜/.test(s)) add('profile');
+        if (/仰头|抬头/.test(s)) add('head tilt');
+        if (/低头|垂眸/.test(s)) add('head down');
+        if (/闭眼/.test(s)) add('closed eyes');
+        var poseAdded = false;
+        if (!poseAdded && /站着|站立|站起身|站在/.test(s)) { add('standing'); poseAdded = true; }
+        if (!poseAdded && /坐着|坐下|坐在/.test(s)) { add('sitting'); poseAdded = true; }
+        if (!poseAdded && /躺|躺下|躺着|卧倒|卧在|卧床|趴|趴着/.test(s)) { add('lying'); poseAdded = true; }
+        if (!poseAdded && /倚|斜靠|靠在|靠着|靠墙|靠窗|靠门/.test(s)) { add('leaning'); poseAdded = true; }
+        if (!poseAdded && /跪/.test(s)) { add('kneeling'); poseAdded = true; }
+        if (!poseAdded && /走|行走/.test(s)) { add('walking'); poseAdded = true; }
+        if (!poseAdded && /跑|奔跑/.test(s)) { add('running'); poseAdded = true; }
         hit(/回头|转身/, ['looking back']);
         hit(/拥抱|抱住|抱着/, ['hug']);
         hit(/牵手|十指相扣/, ['holding hands']);
@@ -527,12 +530,12 @@
         opts = opts || {};
         try {
             var cfg = await getConfig();
-            // 提示词改写可以单独配一个副 API（通常比 RP 主模型更会写 Danbooru tag）。
-            // 配置在「生图设置 → NovelAI 提示词副 API」；只有地址和 Key 都填了才启用，
-            // 否则整体回退主 API，避免把主 Key 发到别的地址。
-            var rosterApi = readNaiRoster().tagApi;
-            var rosterOn = !!(rosterApi.enabled && rosterApi.url && rosterApi.key);
-            var legacyOn = !!(cfg && cfg.imgTagEnabled && cfg.imgTagUrl && cfg.imgTagKey);
+            // 副 API 只给「线下 NAI 文生图」使用（opts.useNaiTagApi=true）。
+            // 线上聊天 / 生图室 / GPT 都走主 API 或原逻辑，不偷偷调用线下的副 API。
+            var useTagApi = !!(opts && opts.useNaiTagApi);
+            var rosterApi = useTagApi ? readNaiRoster().tagApi : { enabled: false, url: '', key: '', model: '' };
+            var rosterOn = !!(useTagApi && rosterApi.enabled && rosterApi.url && rosterApi.key);
+            var legacyOn = !!(useTagApi && cfg && cfg.imgTagEnabled && cfg.imgTagUrl && cfg.imgTagKey);
             var base = String((rosterOn ? rosterApi.url : (legacyOn ? cfg.imgTagUrl : cfg.mainUrl)) || '').trim();
             var key = String((rosterOn ? rosterApi.key : (legacyOn ? cfg.imgTagKey : cfg.mainKey)) || '').trim();
             var model = String(((rosterOn && rosterApi.model) || (legacyOn && cfg.imgTagModel) || cfg.mainModel) || '').trim();
@@ -639,9 +642,10 @@
 
     // 逐个角色把中文外貌改写成英文 tag。必须保留发色 / 发型 / 瞳色 / 耳钉 /
     // 首饰 / 纹身 / 服装等细节，且不能把一个人的特征混到另一个人身上。
-    async function rewriteCastForNai(cast) {
+    async function rewriteCastForNai(cast, opts) {
         var arr = Array.isArray(cast) ? cast : [];
         if (!arr.length) return arr;
+        var useTagApi = !!(opts && opts.useNaiTagApi);
         var out = await Promise.all(arr.map(async function (c) {
             var raw = String(c && c.prompt || '').trim();
             if (!raw) return c;
@@ -649,7 +653,7 @@
                 : (/女|女生|女孩|女性|女人|少女|\bfemale\b|\bgirl\b|\bwoman\b/i.test(raw) ? 'female' : '');
             var tags = '';
             try {
-                tags = /[\u3400-\u9fff]/.test(raw) ? await rewriteForNai(raw, { characterOnly: true }) : raw;
+                tags = /[\u3400-\u9fff]/.test(raw) ? await rewriteForNai(raw, { characterOnly: true, useNaiTagApi: useTagApi }) : raw;
             } catch (e) { tags = ''; }
             tags = cleanCharacterTags(String(tags || '').trim());
             if (!tags || /[\u3400-\u9fff]/.test(tags)) tags = characterTags(raw) || raw;
@@ -752,6 +756,7 @@
         }
 
         var cast = normalizeCharacters(opts.characters, isNai);
+        var useNaiTagApi = opts.useNaiTagApi === true;
         // NAI 角色表：聊天 / 生图室 / 线下的 prompt 里出现 NPC 名字时补 char_caption。
         // 对重名做过去重，重复调用不会加两次；GPT 不读角色表。
         if (isNai) {
@@ -768,7 +773,7 @@
             if (isNai) {
                 // 关键：中文外貌先在生成前用主文本模型逐角色改写，不能只用本地词表。
                 // 否则 user 的「棕色头发」会被译成红发、char 的「满耳耳钉」会整条丢失。
-                try { cast = await rewriteCastForNai(cast); } catch (e) {}
+                try { cast = await rewriteCastForNai(cast, { useNaiTagApi: useNaiTagApi }); } catch (e) {}
                 opts.characters = cast;
                 finalPrompt = syncCastComposition(stripCastAppearance(finalPrompt, cast.length, v4Cast), cast);
             } else if (finalPrompt.indexOf('【人物设定 · 严格对应') < 0) {
@@ -789,7 +794,7 @@
         // 性别和动作；主 API 不可用时才退回本地词表。这样修改提示词后重 roll 才会变。
         if (isNai && /[\u3400-\u9fff]/.test(finalPrompt) && opts.rewritePrompt !== false) {
             try {
-                finalPrompt = await rewriteForNai(finalPrompt, { characters: cast, hasCastCaptions: v4Cast && cast.length > 0 });
+                finalPrompt = await rewriteForNai(finalPrompt, { characters: cast, hasCastCaptions: v4Cast && cast.length > 0, useNaiTagApi: useNaiTagApi });
             } catch (e) {
                 finalPrompt = localTags(finalPrompt) || finalPrompt;
             }
@@ -807,9 +812,10 @@
             }
         }
 
-        // tag 改写完成后再把画师串 / 质量词放到最前面，保证风格层顺序和权重不被模型改动。
+        // tag 改写完成后再把画师串 / 质量词放到最后，保持和插件一致：
+        // 先场景内容，再角色 char_caption，最后才是画师串/质量词。
         if (positive && finalPrompt.indexOf(positive) < 0) {
-            finalPrompt = positive + (finalPrompt ? (', ' + finalPrompt) : '');
+            finalPrompt = finalPrompt ? (finalPrompt + ', ' + positive) : positive;
         }
 
         var width = 1024, height = 1024;

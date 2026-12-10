@@ -324,14 +324,19 @@
                     var img = new Image();
                     img.onload = function () {
                         try {
-                            var size = 256;
+                            // 桌宠/抠图：保留透明通道，等比放进正方形画布，四周保持透明，不要裁成圆形或补底色。
+                            var max = 384;
                             var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-                            var side = Math.min(w, h);
-                            var sx = (w - side) / 2, sy = (h - side) / 2;
+                            if (!w || !h) throw new Error('bad image');
+                            var scale = Math.min(1, max / Math.max(w, h));
+                            var dw = Math.max(1, Math.round(w * scale));
+                            var dh = Math.max(1, Math.round(h * scale));
                             var c = document.createElement('canvas');
-                            c.width = size; c.height = size;
-                            c.getContext('2d').drawImage(img, sx, sy, side, side, 0, 0, size, size);
-                            resolve(c.toDataURL('image/jpeg', 0.9));
+                            c.width = max; c.height = max;
+                            var ctx = c.getContext('2d');
+                            ctx.clearRect(0, 0, max, max);   // 透明底
+                            ctx.drawImage(img, 0, 0, w, h, Math.round((max - dw) / 2), Math.round((max - dh) / 2), dw, dh);
+                            resolve(c.toDataURL('image/png'));
                         } catch (e) { resolve(reader.result); }
                     };
                     img.onerror = function () { resolve(reader.result); };

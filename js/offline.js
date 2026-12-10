@@ -582,10 +582,16 @@ const OFFLINE_SECTION_ONLY_PROMPT = '你是线下剧情的隐藏字段补全器�
   + '[plot:走向1\n走向2\n走向3\n走向4\n走向5]\n'
   + '[身体:心跳=88 次/分|好感度=63|手=指尖发凉]\n'
   + '[bar:状态栏名]本回合该状态栏的新内容[/bar]';
-const OFFLINE_PLOT_ONLY_PROMPT = '你是剧情推荐生成器。根据最近剧情，续写 5 条接下来很有可能发生的剧情走向。\n'
-  + '要求：每条 20~30 字；五条方向各不相同，既有日常向也有非日常向；直接写角色名和用户名字，不用“对方/他/她”；不要编号、不要引号、不要解释。\n'
+const OFFLINE_PLOT_ONLY_PROMPT = '你是剧情推荐生成器。根据最近剧情，给出 5 条接下来可能发生、但方向完全不同的剧情分支。\n'
+  + '硬性要求：\n'
+  + '1. 5 条必须是 5 个不同的走向，不是同一件事的 5 个步骤、5 个细节或 5 种说法，也不是把一段剧情拆成起承转合。\n'
+  + '   反例（禁止）：同一场景里「她坐下→她倒水→她开口→她看窗外→她沉默」这种把一件事拆成 5 个动作的写法。\n'
+  + '2. 按下面 5 个方向各写 1 条，同一类不能重复：①日常相处/生活流 ②关系推进/暧昧/亲密 ③外部事件/工作/家人/朋友/突发 ④冲突/误会/秘密/吃醋 ⑤距离/离开/第三方/意外发现。\n'
+  + '3. 每条 20~30 字，直接写角色名和用户名字，不用“对方/他/她”；每条都能单独作为下一轮的分支，彼此互斥。\n'
+  + '4. 不要五条都发生在同一个地点、围绕同一句话或同一个动作；不要编号、不要引号、不要解释。\n'
   + '只按下面格式输出，不要输出正文或其他内容，也不要照抄示例文字：\n'
   + '[plot:走向1\n走向2\n走向3\n走向4\n走向5]';
+const OFFLINE_PLOT_DIRECTIONS = '请从这 5 个方向各写一条，不能重复：\n①日常相处/生活流\n②关系推进/暧昧/亲密\n③外部事件/工作/家人/朋友/突发\n④冲突/误会/秘密/吃醋\n⑤距离/离开/第三方/意外发现\n';
 let lastOfflineFinishReason = '';
 // 从设置 / 额外规则 / 文风里解析出来的目标字数（例如用户写了「超过 12000 字」）。
 // 字数兜底用它，而不是只看设置页的 default 1500，否则长番外会在第一次 stop 就收尾。
@@ -1753,7 +1759,10 @@ function buildGroupOfflinePrompt() {
   p += '[heart:此刻的一句心理状态，第一人称、简短自然、像心里闪过的一个念头；严禁"小姑娘/小东西/丫头/女人/低吼/揉碎/你是我的/逃不掉/我接住你/乖"等霸道油腻词汇，也严禁"过来让我抱一下/让我抱抱/抱一下/亲一下/摸摸头"这类撒娇求抱话术]\n';
   p += '正文写在这里，按上面的格式要求完整写完，不要出现 thinking / heart / plot 标记。\n';
   p += '[plot:剧情走向1\n剧情走向2\n剧情走向3\n剧情走向4\n剧情走向5]\n';
-  p += '\n【剧情推荐选项要求】[plot:] 里给出 5 条接下来的剧情走向：必须与当前剧情高度相关、是很有可能接着发生的；五个方向各不相同，既有日常向也有非日常向，可以侧重不同的角色或人物关系；选项里直接写角色和用户的名字，不用“对方”“他/她”代替。每条20~30字，完整可读像一句能接着演的剧情；其中一条可以带暧昧/擦边(NSFW)推进，但不露骨、不低俗。每条一行，不要编号、不要序号、不要引号。\n';
+  p += '\n【剧情推荐选项要求】[plot:] 里给出 5 条接下来的剧情走向，必须是 5 个完全不同的分支，不是同一件事的 5 个步骤、细节或不同说法，也不是把一段剧情拆成起承转合。\n'
+    + '反例（禁止）：同一场景里「她坐下→她倒水→她开口→她看窗外→她沉默」这种把一件事拆成 5 个动作的写法。\n'
+    + '按这 5 个方向各写 1 条，同一类不能重复：①日常相处/生活流 ②关系推进/暧昧/亲密 ③外部事件/工作/家人/朋友/突发 ④冲突/误会/秘密/吃醋 ⑤距离/离开/第三方/意外发现。\n'
+    + '每条 20~30 字，直接写角色和用户的名字，不用“对方”“他/她”；每条都能单独作为下一轮的分支，彼此互斥；不要五条都在同一个地点或围绕同一句话。其中一条可以带暧昧/擦边(NSFW)推进，但不露骨、不低俗。每条一行，不要编号、不要序号、不要引号。\n';
   const statusBlock = statusBarsPromptBlock();
   if (statusBlock) p += '\n' + statusBlock + '\n';
   const bodyBlock = bodyStatusPromptBlock();
@@ -2236,7 +2245,6 @@ function graySakuraCardHTML(m, i, avatarHTML, displayName, isChar, showPlot, par
 
       ${renderCustomBars(m, 'before')}
       <div class="content" data-role="content">${parsedContent}</div>
-      ${offlineImageHTML(m, i)}
       ${renderHeartThinkBars(m, 'heart')}
 
       ${renderCustomBars(m, 'after')}
@@ -2314,6 +2322,49 @@ function offlineImageHTML(m, i) {
     '</button>';
 }
 
+// 找到「这一幕」在原文里的实际片段，用来把拍立得插在该段文字后面。
+function offlineFindAnchor(full, moment) {
+  var s = String(full || '');
+  var m = String(moment || '').trim();
+  if (!s || !m) return '';
+  var i = s.indexOf(m);
+  if (i >= 0) return m;
+  var probes = [];
+  [80, 60, 40, 28, 20, 14, 10].forEach(function (len) {
+    if (m.length > len) probes.push(m.slice(0, len));
+  });
+  for (var k = 0; k < probes.length; k++) {
+    i = s.indexOf(probes[k]);
+    if (i >= 0) return probes[k];
+  }
+  return '';
+}
+
+// 拍立得优先插在对应片段之后；找不到锚点就退回到文末。
+function offlineContentWithImage(m, i, parsedContent) {
+  var img = offlineImageHTML(m, i);
+  if (!img) return parsedContent;
+  var anchor = String(m && m.imageAnchor || '').trim();
+  if (!anchor) return parsedContent + img;
+  var raw = String(m && m.content || '');
+  var idx = raw.indexOf(anchor);
+  if (idx < 0) return parsedContent + img;
+  var from = idx + anchor.length;
+  var cut = raw.length;
+  var paraEnd = raw.indexOf('\n', from);
+  if (paraEnd >= 0) cut = paraEnd;
+  // 尽量插在这一句结束之后，而不是整段末尾；找不到句号再退回行尾。
+  var punct = /[。！？!?…]/g;
+  punct.lastIndex = from;
+  var pm = punct.exec(raw);
+  if (pm && pm.index < cut && pm.index - from < 180) cut = pm.index + 1;
+  var beforeRaw = raw.slice(0, cut);
+  var afterRaw = raw.slice(cut);
+  var before = renderOfflineContent(beforeRaw, m.role);
+  var after = afterRaw.trim() ? renderOfflineContent(afterRaw, m.role) : '';
+  return before + img + after;
+}
+
 function render() {
   updateTopTitle();
   chat.innerHTML = '';
@@ -2379,9 +2430,10 @@ function render() {
     const floorNo = messages.indexOf(m) + 1;
 
     const parsedContent = renderOfflineContent(m.content || '', m.role);
+    const contentWithImage = offlineContentWithImage(m, gi, parsedContent);
 
     card.innerHTML = graySakura
-      ? graySakuraCardHTML(m, gi, avatarHTML, displayName, isChar, showPlot, parsedContent, floorNo)
+      ? graySakuraCardHTML(m, gi, avatarHTML, displayName, isChar, showPlot, contentWithImage, floorNo)
       : `
       <div class="message-head">
         <div class="diary-title">Diary</div>
@@ -2398,8 +2450,7 @@ function render() {
       ${renderHeartThinkBars(m, 'think')}
 
       ${renderCustomBars(m, 'before')}
-      <div class="content" data-role="content">${parsedContent}</div>
-      ${offlineImageHTML(m, gi)}
+      <div class="content" data-role="content">${contentWithImage}</div>
       <div class="time-row">
         <svg class="clock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
           <circle cx="12" cy="12" r="8.5"></circle>
@@ -2572,7 +2623,7 @@ async function regeneratePlots(i, btn) {
       return who + '：' + String(m.content || '').replace(/\s+/g, ' ').slice(0, 500);
     }).filter(function (s) { return s.length > 2; }).join('\n');
     const raw = await callMainAPI([
-      { role: 'user', content: '【最近剧情】\n' + (recent || '（无）') + '\n\n请生成 5 条接下来的剧情走向。' }
+      { role: 'user', content: '【最近剧情】\n' + (recent || '（无）') + '\n\n请生成 5 条接下来的剧情走向。\n' + OFFLINE_PLOT_DIRECTIONS }
     ], { plotOnly: true, maxTokens: 1200 });
     let plots = (extractMeta(raw).plots || []).slice(0, 5);
     if (!plots.length) {
@@ -2801,7 +2852,7 @@ document.getElementById('deleteSelected').onclick = () => {
 // ============================================================
 document.getElementById('settingsBtn').onclick = (e) => {
   try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
-  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261209b') : '?v=20261209b';
+  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261209l') : '?v=20261209l';
   location.href = 'offline-setting.html' + q;
 };
 // 灰樱：卡片 @ 展开/收起玻璃胶囊；char 卡点韩文展开剧情推荐
@@ -4348,7 +4399,7 @@ async function ensureOfflinePlots(reply, history) {
     const context = [recent, replyBody ? ((settings.charName || '角色') + '：' + replyBody) : ''].filter(Boolean).join('\n');
     if (!context) return reply;
     const raw = await callMainAPI([
-      { role: 'user', content: '【最近剧情】\n' + context + '\n\n请生成 5 条接下来的剧情走向。' }
+      { role: 'user', content: '【最近剧情】\n' + context + '\n\n请生成 5 条接下来的剧情走向。\n' + OFFLINE_PLOT_DIRECTIONS }
     ], { plotOnly: true, maxTokens: 1200 });
     let plots = (extractMeta(raw).plots || []).slice(0, 5);
     if (!plots.length) {
@@ -4772,8 +4823,16 @@ async function readOfflineApiStream(response) {
   return { content: rawText, reasoning: '', finish: '' };
 }
 
-async function callMainAPI(history, opts) {
-  const bodyOnly = !!(opts && opts.bodyOnly);
+// 线下和线上共用聊天设置里的「流式输出」开关：开了就流式，关了就走普通 JSON。
+function offlineStreamEnabled() {
+  try {
+    var raw = localStorage.getItem('chat_setting_streamOutput_' + (offlineChatId || ''));
+    if (raw == null) return false;
+    return JSON.parse(raw) === true;
+  } catch (e) { return false; }
+}
+
+async function callMainAPI(history, opts) {  const bodyOnly = !!(opts && opts.bodyOnly);
   const plotOnly = !!(opts && opts.plotOnly);
   const sectionsOnly = !!(opts && opts.sectionsOnly);
   const __tavernMode = isTavernMode();
@@ -5362,7 +5421,7 @@ ${offlineStyleLibrary()}
       messages: history.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
       max_tokens: offlineMaxTokens,
       temperature: 0.8,
-      stream: true
+      stream: offlineStreamEnabled()
     } : (function () {
       var b = {
         model: mainModel,
@@ -5371,7 +5430,7 @@ ${offlineStyleLibrary()}
           ...history.map(m => ({ role: m.role, content: m.content }))
         ],
         temperature: 0.8,
-        stream: true
+        stream: offlineStreamEnabled()
       };
       if (offlineMaxTokens > 0) b[__openaiTokenField] = offlineMaxTokens;
       return b;
@@ -6282,16 +6341,18 @@ async function buildOfflineImageTags(focusText, charName, opts) {
       return (c && c.isUser ? 'user' : 'char') + (c && c.name ? ('「' + c.name + '」') : '') + '：' + String(c && c.prompt || '');
     }).filter(function (line) { return line.indexOf('：') !== line.length - 1; }).join('\n');
     const sys = '你是电影分镜师和生图提示词工程师。根据「本轮画面」写出生图提示词。\n'
+      + '只画一个瞬间：从这段画面里只选一个最有张力的动作/互动，不要同时写多个动作、姿势、地点或时间。\n'
       + '优先画着墨最多、最有张力的部分，但不要漏掉当前场景的关键人物、地点和动作。\n'
       + '只写画面里实际出现的人、动作、表情、地点、光线、镜头和氛围；不要复述剧情，不要写心理总结。\n'
       + '人物必须严格对应：char 用 char 的外貌设定，user 用 user 的外貌设定；性别、发色、发型、瞳色和服装禁止互换；不在画面里的人不要写。\n'
+      + '除非用户明确要求漫画 / 多格 / 分镜，否则绝对不要输出 comic、manga、2koma、4koma、multiple views、split screen、storyboard、collage、filmstrip、panels 或多格构图。\n'
       + (opts.sceneOnly
         ? '本条明确要求纯场景 / 空镜：画面以场景为主，不要强行加入人物正脸。\n'
         : '画面主体必须是人物：优先单人特写，或 char 与 user 的双人互动（对视、拥抱、牵手、靠在一起、喂食、并肩等）；把人物放进当前场景里。'
           + '绝不能只画环境、物品、风景或空镜；如果无法确定两人都在场，就画单人（char 本人），不要画没有人物的纯场景。\n')
       + (opts.nai
-        ? '输出一行英文 Danbooru tag 串，用逗号分隔；不要中文、不要解释、不要换行。\n'
-        : '输出一段简洁的英文自然语言画面描述，不超过 90 词；不要中文、不要解释、不要换行。\n')
+        ? '输出一行英文 Danbooru tag 串，用逗号分隔；顺序：人数与性别 → 一个具体动作/互动 → 地点/时间/光线 → 景别 → 氛围。不要罗列所有可能的动作。不要中文、不要解释、不要换行。\n'
+        : '输出一段简洁的英文自然语言画面描述，只描述一个瞬间，不超过 90 词；不要中文、不要解释、不要换行。\n')
       + '不要出现文字、字幕、水印、logo、边框。\n'
       + (nsfw
         ? '如果剧情适合成人向，可以加入贴合当下的 NSFW 描述，但不要低俗堆砌。'
@@ -6308,7 +6369,7 @@ async function buildOfflineImageTags(focusText, charName, opts) {
           model: apiModel,
           messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
           max_tokens: opts.nai ? 300 : 300,
-          temperature: 0.4,
+          temperature: 0.3,
           stream: false
         }),
         signal: ctrl ? ctrl.signal : undefined
@@ -6390,7 +6451,7 @@ async function offlineImageIsNai() {
   } catch (e) { return false; }
 }
 
-function attachOfflineSceneImage(url, prompt, charName, targetMsgId) {
+function attachOfflineSceneImage(url, prompt, charName, targetMsgId, anchor) {
   if (!url) return '';
   var idx = -1;
   if (targetMsgId) {
@@ -6437,6 +6498,7 @@ function attachOfflineSceneImage(url, prompt, charName, targetMsgId) {
   var target = messages[idx];
   target.image = url;
   target.imagePrompt = String(prompt || '');
+  target.imageAnchor = String(anchor || '');
   target.imageCaption = (target.name || charName || settings.charName || '') + ' · 拍立得';
   saveMessages(messages);
   render();
@@ -6520,23 +6582,27 @@ async function generateSceneImage(opts) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 2000) || focusText;
+  const momentText = focusText || roundDesc;
+  const imageAnchor = offlineFindAnchor(__lastChar, focusText) || offlineFindAnchor(__lastUser, focusText);
   const hasOverride = !!String(opts.promptOverride || '').trim();
-  // 除非用户明确要求纯场景 / 空镜，否则文生图默认聚焦单人或双人互动，不单独画一个场景。
-  const wantSceneOnly = /(纯场景|空镜|只拍\s*(?:场景|风景|景)|风景照|不要人物|无人物|没有人物|只画\s*(?:场景|风景|景)|拍一张\s*(?:场景|风景))/i
+  // 除非用户明确要求纯场景 / 空镜，否则文生图默认聚焦单人或双人互动；
+  // 但如果选中的这一幕本身只有景物（没有人物/动作），就按纯场景画，不硬塞人。
+  const momentHasPerson = /(我|你|他|她|自己|人物|男人|女人|男生|女生|男孩|女孩|少年|少女|两人|两个人|一起|拥抱|牵手|接吻|吻|抱|牵|靠|坐|站|躺|趴|看|笑|哭|说|问|答|手|眼|唇|脸|肩|腰|腿|脚)/.test(momentText);
+  const wantSceneOnly = !momentHasPerson || /(纯场景|空镜|只拍\s*(?:场景|风景|景)|风景照|不要人物|无人物|没有人物|只画\s*(?:场景|风景|景)|拍一张\s*(?:场景|风景))/i
     .test(String(opts.promptOverride || '') + '\n' + roundDesc);
   setGenStatus(true);
   const naiImage = await offlineImageIsNai();
   const localTagFn = (window.NanoImage && NanoImage.localTags) ? NanoImage.localTags : offlineLocalImageTags;
-  const roundPrompt = '【本轮画面】\n' + roundDesc + '\n\n【要求】按本轮画面生成，人物、地点和动作以本轮描述为准；'
+  const roundPrompt = '【本轮画面】\n' + momentText + '\n\n【要求】只画这一幕里的一个瞬间，人物、地点和动作以这一段为准；'
     + (wantSceneOnly ? '按描述画纯场景。' : '聚焦单人或双人互动，人物必须是画面主体，不要只画场景。')
-    + '不要出现文字、字幕、水印。';
+    + '不要多格、分镜、拼图或同时画多个动作。不要出现文字、字幕、水印。';
   const scenePrompt = hasOverride ? String(opts.promptOverride || '').trim() : roundPrompt;
   let faceRef = '';
   let faceRefs = [];
   let lock = null;
   try {
     if (window.NanoFaceLock && NanoFaceLock.build) {
-      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt + '\n' + roundDesc, { charName: charName, userName: userName, offline: true, maxRefs: 4 });
+      lock = await NanoFaceLock.build(offlineChatId || '', scenePrompt, { charName: charName, userName: userName, offline: true, maxRefs: 4 });
       faceRef = lock.faceRef || '';
       faceRefs = lock.refs || [];
     } else if (window.NanoFaceRef && NanoFaceRef.get) faceRef = await NanoFaceRef.get(offlineChatId || '');
@@ -6555,39 +6621,47 @@ async function generateSceneImage(opts) {
   // NAI 角色表：NPC 名字/别名出现在本轮画面里时，补进 char_caption。
   // 聊天主设置里的 char / user 外貌仍由 NanoFaceLock 提供，角色表不会覆盖。
   if (naiImage && window.NanoImage && NanoImage.applyNaiRoster) {
-    try { lockChars = NanoImage.applyNaiRoster(lockChars, scenePrompt + '\n' + roundDesc); } catch (e) {}
+    try { lockChars = NanoImage.applyNaiRoster(lockChars, momentText); } catch (e) {}
   }
+  // 明确空镜/纯场景时，不要把 char / user / 锁脸参考硬塞回画面。
+  if (wantSceneOnly) { lockChars = []; faceRef = ''; faceRefs = []; }
   let aiPrompt = '';
   if (!hasOverride && naiImage) {
-    try { aiPrompt = await buildOfflineImageTags(roundDesc, charName, { nai: true, characters: lockChars, sceneOnly: wantSceneOnly }); } catch (e) { aiPrompt = ''; }
+    try { aiPrompt = await buildOfflineImageTags(momentText, charName, { nai: true, characters: lockChars, sceneOnly: wantSceneOnly }); } catch (e) { aiPrompt = ''; }
     if (aiPrompt && /[\u3400-\u9fff]/.test(aiPrompt)) aiPrompt = '';
   }
   let prompt;
   if (naiImage) {
-    prompt = aiPrompt || localTagFn(hasOverride ? scenePrompt : roundPrompt, charName) || scenePrompt;
-    if (!lockChars.length && lock && lock.appearance) {
+    prompt = aiPrompt || localTagFn(hasOverride ? scenePrompt : momentText, charName) || momentText;
+    if (!wantSceneOnly && !lockChars.length && lock && lock.appearance) {
       const look = String(lock.appearance);
       prompt += (look && /[\u3400-\u9fff]/.test(look)) ? (', ' + localTagFn(look, charName)) : ('\n' + look);
     }
   } else {
     prompt = aiPrompt || scenePrompt;
-    if (lock && lock.note) prompt += '\n' + lock.note;
-    if (lock && lock.appearance && !lockChars.length) prompt += '\n' + lock.appearance;
+    if (!wantSceneOnly && lock && lock.note) prompt += '\n' + lock.note;
+    if (!wantSceneOnly && lock && lock.appearance && !lockChars.length) prompt += '\n' + lock.appearance;
   }
   try {
+    const allowComic = /(多格|分镜|漫画|四格|条漫|连环画|拼图|comic|manga|2koma|4koma|multiple views|split screen|storyboard|collage|filmstrip)/i.test(String(hasOverride ? scenePrompt : momentText));
     const url = await window.NanoImage.generate(prompt, {
       faceRef: faceRef,
       faceRefs: faceRefs,
       characters: lockChars,
       singleScene: true,
-      negative: naiImage ? 'text, watermark' : '',
+      useNaiTagApi: !!naiImage,
+      // 只有用户明确要求漫画/多格时才放开；默认强制单张画面，避免 NAI 拼多格。
+      allowComic: allowComic,
+      negative: naiImage ? (allowComic
+        ? 'text, watermark'
+        : 'text, watermark, comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence, 2koma, 4koma') : '',
       nsfw: settings.nsfw === true
     });
     const fullPrompt = (window.NanoImage && window.NanoImage.lastPrompt) || prompt;
     try {
       if (window.NanoGallery) window.NanoGallery.add({ url: url, source: '线下', charName: charName, prompt: fullPrompt, generated: true });
     } catch (e) {}
-    const msgId = attachOfflineSceneImage(url, fullPrompt, charName, targetMsgId || opts.targetMsgId);
+    const msgId = attachOfflineSceneImage(url, fullPrompt, charName, targetMsgId || opts.targetMsgId, imageAnchor);
     showOfflineImageViewer(url, charName, fullPrompt, msgId);
   } catch (e) {
     showErrorModal('生图失败：' + (e && e.message ? e.message : e));

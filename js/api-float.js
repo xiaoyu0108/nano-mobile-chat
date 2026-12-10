@@ -220,6 +220,8 @@
         + '.ab-photo{display:none;position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;border-radius:50%;}'
         + '.ab-ball.ab-image-mode .ab-ring{display:none;}'
         + '.ab-ball.ab-image-mode .ab-photo{display:block;}'
+        + '.ab-ball.ab-image-mode{background:transparent;box-shadow:none;border-radius:0;overflow:visible;}'
+        + '.ab-ball.ab-image-mode .ab-photo{object-fit:contain;border-radius:0;filter:drop-shadow(0 6px 12px rgba(0,0,0,.22));}'
         + '.ab-panel{position:fixed;z-index:2147483001;width:252px;max-width:calc(100vw - 16px);background:rgba(255,255,255,.98);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-radius:18px;box-shadow:0 14px 40px rgba(0,0,0,.2);padding:14px;display:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:#000;max-height:72vh;overflow:auto;box-sizing:border-box;}'
         + '.ab-panel.ab-open{display:block;}'
         + '.ab-tabs{display:flex;gap:4px;background:rgba(120,120,128,.14);border-radius:11px;padding:4px;margin-bottom:14px;}'
