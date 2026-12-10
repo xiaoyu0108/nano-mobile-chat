@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
     <meta charset="UTF-8">
-    <script src="js/nano-runtime.js?v=20261209a"></script>
+    <script src="js/nano-runtime.js?v=20261210b"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <script>
     // 全站构建号：只作为版本标记记录，不再据此清空缓存或强制整页 reload。
@@ -5703,7 +5703,8 @@ setTimeout(function () {
         }
     } catch (e) {}
 </script>
-    <script src="js/api-float.js?v=20261209a"></script>
+    <script src="js/nano-idb.js?v=20261210a"></script>
+    <script src="js/api-float.js?v=20261210a"></script>
 <script src="js/mem-link.js?v=20261207b"></script>
 <script src="js/aux-memory.js?v=20261029d"></script>
 <script src="js/user-scope.js?v=20261102a"></script>
@@ -5723,7 +5724,7 @@ setTimeout(function () {
         'js/float-chat.js?v=20261118a',
         'js/online-catchup.js?v=20261204a',
         'js/whisper-store.js?v=20261026a',
-        'js/char-secret-chat.js?v=20261204a'
+        'js/char-secret-chat.js?v=20261210b'
     ];
     function load() {
         files.forEach(function (src) {
@@ -5931,6 +5932,129 @@ setTimeout(function () {
         var ok = downloadFromShell(d.name, d.mime, d.buffer || d.text || '');
         try { if (e.source) e.source.postMessage({ type: 'nanoDownloadFileDone', ok: ok, id: d.id || '' }, '*'); } catch (err) {}
     });
+})();
+</script>
+<style>
+#nanoCardWin{position:fixed;z-index:10060;width:min(92vw,380px);height:min(72vh,540px);background:#fff;border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden;border:1px solid rgba(0,0,0,.06);}
+#nanoCardWin[hidden]{display:none;}
+#nanoCardWin .ncw-head{flex:none;height:40px;display:flex;align-items:center;gap:8px;padding:0 8px 0 14px;background:#f7f7f9;border-bottom:1px solid #ececf0;cursor:move;touch-action:none;user-select:none;}
+#nanoCardWin .ncw-title{flex:1;min-width:0;font-size:12.5px;font-weight:700;color:#1c1c1e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#nanoCardWin .ncw-close{flex:none;width:30px;height:30px;border:0;border-radius:50%;background:#ececf0;color:#6b6b70;font-size:18px;line-height:1;cursor:pointer;}
+#nanoCardWin iframe{flex:1;width:100%;border:0;background:#fff;}
+body.dark #nanoCardWin{background:#1c1c1e;border-color:#333;}
+body.dark #nanoCardWin .ncw-head{background:#242427;border-color:#333;}
+body.dark #nanoCardWin .ncw-title{color:#f2f2f7;}
+body.dark #nanoCardWin .ncw-close{background:#3a3a3c;color:#d1d1d6;}
+</style>
+<div id="nanoCardWin" hidden>
+  <div class="ncw-head" id="nanoCardWinHead">
+    <div class="ncw-title" id="nanoCardWinTitle">角色悄悄话</div>
+    <button type="button" class="ncw-close" id="nanoCardWinClose" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;vertical-align:middle"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <iframe id="nanoCardWinFrame" title="角色悄悄话小窗"></iframe>
+</div>
+<script>
+(function(){
+  var winEl = document.getElementById('nanoCardWin');
+  var head = document.getElementById('nanoCardWinHead');
+  var titleEl = document.getElementById('nanoCardWinTitle');
+  var frame = document.getElementById('nanoCardWinFrame');
+  var closeBtn = document.getElementById('nanoCardWinClose');
+  if (!winEl || !head || !frame) return;
+  var dragging = false, sx = 0, sy = 0, ox = 0, oy = 0, closeTimer = 0, iframeDrag = null;
+  function clampPos(x, y) {
+    var r = winEl.getBoundingClientRect();
+    var maxX = Math.max(8, window.innerWidth - r.width - 8);
+    var maxY = Math.max(8, window.innerHeight - r.height - 8);
+    return { x: Math.max(8, Math.min(x, maxX)), y: Math.max(8, Math.min(y, maxY)) };
+  }
+  function setPos(x, y) {
+    var p = clampPos(x, y);
+    winEl.style.left = p.x + 'px';
+    winEl.style.top = p.y + 'px';
+    winEl.style.right = 'auto';
+    winEl.style.bottom = 'auto';
+    try { localStorage.setItem('nano_card_win_pos', JSON.stringify(p)); } catch (e) {}
+  }
+  function restorePos() {
+    var p = null;
+    try { p = JSON.parse(localStorage.getItem('nano_card_win_pos') || 'null'); } catch (e) {}
+    if (p && isFinite(p.x) && isFinite(p.y)) setPos(p.x, p.y);
+    else {
+      var r = winEl.getBoundingClientRect();
+      setPos(Math.max(8, window.innerWidth - (r.width || 380) - 16), Math.max(48, window.innerHeight * 0.18));
+    }
+  }
+  function openWin(d) {
+    var a = encodeURIComponent(d.aId || '');
+    var b = encodeURIComponent(d.bId || '');
+    var an = encodeURIComponent(d.aName || '');
+    var bn = encodeURIComponent(d.bName || '');
+    var url = 'html/char-card-window.html?a=' + a + '&b=' + b + '&an=' + an + '&bn=' + bn
+      + '&auto=' + (d.auto ? '1' : '0') + '&record=' + encodeURIComponent(d.recordId || '')
+      + '&t=' + Date.now();
+    titleEl.textContent = (d.aName || '角色') + ' × ' + (d.bName || '好友') + ' 的悄悄话';
+    winEl.hidden = false;
+    frame.src = url;
+    if (!winEl.style.left) restorePos();
+  }
+  function hideWin() {
+    winEl.hidden = true;
+    try { frame.src = 'about:blank'; } catch (e) {}
+    if (closeTimer) { clearTimeout(closeTimer); closeTimer = 0; }
+    closeBtn.disabled = false;
+    closeBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;vertical-align:middle"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  }
+  function requestClose() {
+    if (winEl.hidden) return;
+    try {
+      frame.contentWindow.postMessage({ type: 'nanoCardWindowRequestClose' }, '*');
+    } catch (e) {}
+    closeBtn.disabled = true;
+    closeBtn.textContent = '…';
+    titleEl.textContent = '整理记忆中…';
+    closeTimer = setTimeout(hideWin, 30000);
+  }
+  head.addEventListener('pointerdown', function(e){
+    if (e.target && e.target.closest && e.target.closest('button')) return;
+    dragging = true;
+    sx = e.clientX; sy = e.clientY;
+    var r = winEl.getBoundingClientRect();
+    ox = r.left; oy = r.top;
+    try { head.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  head.addEventListener('pointermove', function(e){
+    if (!dragging) return;
+    setPos(ox + e.clientX - sx, oy + e.clientY - sy);
+  });
+  function endDrag(){ dragging = false; }
+  head.addEventListener('pointerup', endDrag);
+  head.addEventListener('pointercancel', endDrag);
+  closeBtn.addEventListener('click', requestClose);
+  window.addEventListener('resize', function(){
+    if (winEl.hidden) return;
+    var r = winEl.getBoundingClientRect();
+    setPos(r.left, r.top);
+  });
+  window.addEventListener('message', function(e){
+    var d = e && e.data;
+    if (!d || typeof d !== 'object') return;
+    try { if (e.origin && e.origin !== 'null' && location.origin && e.origin !== location.origin) return; } catch (err) {}
+    if (d.type === 'nanoOpenCardWindow') openWin(d);
+    else if (d.type === 'nanoCardWindowClosed') hideWin();
+    else if (d.type === 'nanoCardWindowTitle') titleEl.textContent = String(d.title || '角色悄悄话');
+    else if (d.type === 'nanoCardWindowClosing') { titleEl.textContent = '整理记忆中…'; closeBtn.disabled = true; closeBtn.textContent = '…'; }
+    else if (d.type === 'nanoCardWindowDragStart') {
+      if (!winEl.hidden) {
+        var r = winEl.getBoundingClientRect();
+        iframeDrag = { sx: Number(d.x) || 0, sy: Number(d.y) || 0, ox: r.left, oy: r.top };
+      }
+    } else if (d.type === 'nanoCardWindowDragMove' && iframeDrag) {
+      setPos(iframeDrag.ox + (Number(d.x) || 0) - iframeDrag.sx, iframeDrag.oy + (Number(d.y) || 0) - iframeDrag.sy);
+    } else if (d.type === 'nanoCardWindowDragEnd') {
+      iframeDrag = null;
+    }
+  });
 })();
 </script>
 <script src="js/nano-update.js?v=20261208h"></script>

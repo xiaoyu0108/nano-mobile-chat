@@ -1556,6 +1556,7 @@
         prompt += '- [reply:引用内容] 例如 [reply:今天天气不错]（对方说了具体的话时优先用，引用其中 6~24 字最关键的原话；可引用任意一条历史消息；用户要求引用时必用，[reply:] 为空时才兜底最后一条）\n';
         prompt += '- [回忆:关键词或原话片段] 例如 [回忆:我会一直爱你]（把一条重要旧记忆做成卡片发给对方；只在冷战、和好、久别、纪念日等时刻偶尔用，每次对话最多一次）\n';
         prompt += '- [transfer:金额] 例如 [transfer:52.00]\n';
+        prompt += '- [私聊:好友名字] 只有在你确实需要私下找某个已添加的好友（吃醋、求证、倾诉、商量、被质问、想避开用户说话）时，在回复末尾输出；系统会打开你俩的小窗并自动生成私聊，标签不会显示给用户。不要只在正文写“我去找他/我问问他”，必须输出这个标签才会真正打开小窗。低频使用，不要每轮都触发。\n';
         prompt += '- [gift:礼物名称] 例如 [gift:小熊玩偶]\n';
         prompt += '- [商城:商品名称|金额|说明] 你在商城给对方买一份礼物（真实扣你的银行卡，下单后对方确认收货），例如 [商城:香薰礼盒|168|路过看到觉得很适合你]；金额要符合你的身份，不要频繁。\n';
         if (__vFreq !== 'off') prompt += '- [voice:秒数|内容] 例如 [voice:8|路上小心]（发语音气泡，内容就是你要说的那句话）。只输出这个标签本身；严禁写成“对方发了一条语音（时长8秒），内容是：……”这种描述句，系统只认 [voice:秒数|内容] 标签，描述句会变成普通文字。语音标签的位置要随机：可以在第一条、中间或最后，不要每次都放第一条。\n';
@@ -2742,7 +2743,7 @@
                             isImage: msg.isImage || false,
                             isCard: msg.isCard || false,
                             isVoice: msg.isVoice || false,
-                            cardData: msg.cardData ? { cardType: msg.cardData.cardType, missed: msg.cardData.missed, claimed: msg.cardData.claimed, status: msg.cardData.status, response: msg.cardData.response, amount: msg.cardData.amount, issuer: msg.cardData.issuer, holder: msg.cardData.holder, familyId: msg.cardData.familyId, limit: msg.cardData.limit, food: msg.cardData.food, shop: msg.cardData.shop, price: msg.cardData.price, note: msg.cardData.note, place: msg.cardData.place, lat: msg.cardData.lat, lng: msg.cardData.lng, distance: msg.cardData.distance, eta: msg.cardData.eta, paidBy: msg.cardData.paidBy, action: msg.cardData.action, altName: msg.cardData.altName, altSetting: msg.cardData.altSetting, altFirst: msg.cardData.altFirst, recName: msg.cardData.recName, recSetting: msg.cardData.recSetting, recAvatar: msg.cardData.recAvatar, recNationality: msg.cardData.recNationality, recGender: msg.cardData.recGender, recLanguage: msg.cardData.recLanguage, recFromId: msg.cardData.recFromId, title: msg.cardData.title, sub: msg.cardData.sub, items: (Array.isArray(msg.cardData.items) ? msg.cardData.items.slice(0, 30).map(function (it) { return { who: String((it && it.who) || '').slice(0, 40), text: String((it && it.text) || '').slice(0, 300), time: String((it && it.time) || '').slice(0, 20) }; }) : null), count: msg.cardData.count, thought: String(msg.cardData.thought || '').slice(0, 600), thoughtZh: String(msg.cardData.thoughtZh || '').slice(0, 600), caption: String(msg.cardData.caption || '').slice(0, 200), tripId: msg.cardData.tripId, travelKind: msg.cardData.travelKind, days: msg.cardData.days, ticketNo: msg.cardData.ticketNo, fromName: msg.cardData.fromName, secretRecordId: msg.cardData.secretRecordId, secretAt: msg.cardData.secretAt, secretLines: (Array.isArray(msg.cardData.secretLines) ? msg.cardData.secretLines.slice(0, 20).map(function(l){return {who:l.who,name:String(l.name||'').slice(0,40),text:String(l.text||'').slice(0,800),translation:String(l.translation||'').slice(0,800)};}) : null), footer: msg.cardData.footer, storyId: msg.cardData.storyId, excerpt: msg.cardData.excerpt, content: msg.cardData.content, genres: msg.cardData.genres, chapters: msg.cardData.chapters, ending: msg.cardData.ending, callId: msg.cardData.callId, video: msg.cardData.video, duration: msg.cardData.duration, direction: msg.cardData.direction, toName: msg.cardData.toName, systemNotice: msg.cardData.systemNotice, familyCardId: msg.cardData.familyCardId, familyCardChatId: msg.cardData.familyCardChatId, familyCardName: msg.cardData.familyCardName, familyLimit: msg.cardData.familyLimit, familySpent: msg.cardData.familySpent, nanoError: msg.cardData.nanoError, coupleKind: msg.cardData.coupleKind, coupleSummary: msg.cardData.coupleSummary, coupleDetail: msg.cardData.coupleDetail, shareId: msg.cardData.shareId, eventId: msg.cardData.eventId, date: msg.cardData.date, start: msg.cardData.start, end: msg.cardData.end, mood: msg.cardData.mood, img: (typeof msg.cardData.img === 'string' && msg.cardData.img.indexOf('data:') !== 0) ? msg.cardData.img : null } : null,
+                            cardData: msg.cardData ? { cardType: msg.cardData.cardType, missed: msg.cardData.missed, claimed: msg.cardData.claimed, status: msg.cardData.status, response: msg.cardData.response, amount: msg.cardData.amount, issuer: msg.cardData.issuer, holder: msg.cardData.holder, familyId: msg.cardData.familyId, limit: msg.cardData.limit, food: msg.cardData.food, shop: msg.cardData.shop, price: msg.cardData.price, note: msg.cardData.note, place: msg.cardData.place, lat: msg.cardData.lat, lng: msg.cardData.lng, distance: msg.cardData.distance, eta: msg.cardData.eta, paidBy: msg.cardData.paidBy, action: msg.cardData.action, altName: msg.cardData.altName, altSetting: msg.cardData.altSetting, altFirst: msg.cardData.altFirst, recName: msg.cardData.recName, friendId: msg.cardData.friendId, friendName: msg.cardData.friendName, friendGender: msg.cardData.friendGender, friendAvatar: (typeof msg.cardData.friendAvatar === "string" && msg.cardData.friendAvatar.indexOf("data:") !== 0) ? msg.cardData.friendAvatar : "", recSetting: msg.cardData.recSetting, recAvatar: msg.cardData.recAvatar, recNationality: msg.cardData.recNationality, recGender: msg.cardData.recGender, recLanguage: msg.cardData.recLanguage, recFromId: msg.cardData.recFromId, title: msg.cardData.title, sub: msg.cardData.sub, items: (Array.isArray(msg.cardData.items) ? msg.cardData.items.slice(0, 30).map(function (it) { return { who: String((it && it.who) || '').slice(0, 40), text: String((it && it.text) || '').slice(0, 300), time: String((it && it.time) || '').slice(0, 20) }; }) : null), count: msg.cardData.count, thought: String(msg.cardData.thought || '').slice(0, 600), thoughtZh: String(msg.cardData.thoughtZh || '').slice(0, 600), caption: String(msg.cardData.caption || '').slice(0, 200), tripId: msg.cardData.tripId, travelKind: msg.cardData.travelKind, days: msg.cardData.days, ticketNo: msg.cardData.ticketNo, fromName: msg.cardData.fromName, secretRecordId: msg.cardData.secretRecordId, secretAt: msg.cardData.secretAt, secretLines: (Array.isArray(msg.cardData.secretLines) ? msg.cardData.secretLines.slice(0, 20).map(function(l){return {who:l.who,name:String(l.name||'').slice(0,40),text:String(l.text||'').slice(0,800),translation:String(l.translation||'').slice(0,800)};}) : null), footer: msg.cardData.footer, storyId: msg.cardData.storyId, excerpt: msg.cardData.excerpt, content: msg.cardData.content, genres: msg.cardData.genres, chapters: msg.cardData.chapters, ending: msg.cardData.ending, callId: msg.cardData.callId, video: msg.cardData.video, duration: msg.cardData.duration, direction: msg.cardData.direction, toName: msg.cardData.toName, systemNotice: msg.cardData.systemNotice, familyCardId: msg.cardData.familyCardId, familyCardChatId: msg.cardData.familyCardChatId, familyCardName: msg.cardData.familyCardName, familyLimit: msg.cardData.familyLimit, familySpent: msg.cardData.familySpent, nanoError: msg.cardData.nanoError, coupleKind: msg.cardData.coupleKind, coupleSummary: msg.cardData.coupleSummary, coupleDetail: msg.cardData.coupleDetail, shareId: msg.cardData.shareId, eventId: msg.cardData.eventId, date: msg.cardData.date, start: msg.cardData.start, end: msg.cardData.end, mood: msg.cardData.mood, img: (typeof msg.cardData.img === 'string' && msg.cardData.img.indexOf('data:') !== 0) ? msg.cardData.img : null } : null,
                             voiceData: msg.voiceData ? { duration: msg.voiceData.duration, ttsText: msg.voiceData.ttsText || '' } : null,
                             transcript: msg.transcript || null,
                             translation: msg.translation || null,
@@ -4520,6 +4521,19 @@
             else if (st === 'rejected') footer = '<span class="card-footer-text">已拒绝</span>';
             else footer = '<span class="card-footer-text">想加你为好友</span><span class="card-actions"><button class="card-btn" data-act="altfriend-accept">接受</button><button class="card-btn return-btn" data-act="altfriend-reject">拒绝</button></span>';
             return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + name + '</div><div class="card-sub">' + (setting || '陌生人') + '</div></div></div>' + (first ? '<div class="card-note">' + first + '</div>' : '') + '<div class="card-footer">' + footer + '</div>';
+       } else if (cardData.cardType === 'friendSent') {
+            const clean = function (v) { return String(v == null ? '' : v).replace(/[<>&"]/g, ''); };
+            const fsName = clean(cardData.friendName || '好友');
+            const fsGender = clean(cardData.friendGender || '性别未填写');
+            const fsAv = clean(cardData.friendAvatar || '');
+            const fsInitial = (fsName.trim().charAt(0) || '?');
+            const avHtml = fsAv
+                ? '<img src="' + fsAv + '" alt="" style="width:54px;height:54px;border-radius:50%;object-fit:cover;background:#f2f2f7;flex:none">'
+                : '<div style="width:54px;height:54px;border-radius:50%;background:#f2f2f7;display:flex;align-items:center;justify-content:center;color:#8e8e93;font-size:20px;font-weight:700;flex:none">' + fsInitial + '</div>';
+            return '<div style="display:flex;align-items:center;gap:12px;padding:14px 16px 10px;">' + avHtml
+                + '<div style="min-width:0;flex:1"><div style="font-size:15px;font-weight:700;color:#1c1c1e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + fsName + '</div>'
+                + '<div style="font-size:11.5px;color:#8e8e93;margin-top:4px">' + fsGender + '</div></div></div>'
+                + '<div class="card-footer"><span class="card-footer-text">好友名片已发出 · 点击查看悄悄话</span></div>';
        } else if (cardData.cardType === 'friendRec') {
             const clean = function (v) { return String(v == null ? '' : v).replace(/[<>&"]/g, ''); };
             const st = cardData.status || 'pending';
@@ -4688,7 +4702,28 @@
 
     // 初始卡片统一版式：通用模板（深色状态栏 + 金额/图标主区 + 两列信息 + 留言 + 按钮）
     // 旧版 HTML 保留为兜底，万一通用构建器未加载也不会白屏。
+    function buildFriendSentCardHTML(cd, side, time) {
+        try {
+            var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+            var name = String((cd && cd.friendName) || '好友');
+            var gender = String((cd && cd.friendGender) || '性别未填写');
+            var av = String((cd && cd.friendAvatar) || '');
+            var initial = (name.trim().charAt(0) || '?');
+            var avHtml = av
+                ? '<img src="' + esc(av) + '" alt="" style="width:54px;height:54px;border-radius:50%;object-fit:cover;background:#f2f2f7;flex:none">'
+                : '<div style="width:54px;height:54px;border-radius:50%;background:#f2f2f7;display:flex;align-items:center;justify-content:center;color:#8e8e93;font-size:20px;font-weight:700;flex:none">' + esc(initial) + '</div>';
+            return '<div style="padding:14px 16px 10px;">'
+                + '<div style="display:flex;align-items:center;gap:12px;">' + avHtml
+                + '<div style="min-width:0;flex:1"><div style="font-size:15px;font-weight:700;color:#1c1c1e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>'
+                + '<div style="font-size:11.5px;color:#8e8e93;margin-top:4px">' + esc(gender) + '</div></div></div>'
+                + '<div style="margin-top:12px;padding-top:9px;border-top:1px solid rgba(127,127,127,.14);font-size:11px;color:#8e8e93;text-align:center">好友名片已发出 · 点击查看悄悄话</div>'
+                + '</div>';
+        } catch (e) { return ''; }
+    }
     function buildCardHTML(cardData, type, time) {
+        if (cardData && cardData.cardType === 'friendSent') {
+            return buildFriendSentCardHTML(cardData, type, time);
+        }
         try {
             if (window.NanoCardUI && window.NanoCardUI.build) {
                 return window.NanoCardUI.build(cardData, {
@@ -4726,6 +4761,7 @@
             if (cardData.cardType === 'travelShare') return '旅途分享 · ' + (cardData.place || cardData.title || '');
             if (cardData.cardType === 'memoryRecall') return '一条旧记录 · ' + (cardData.text || cardData.sub || cardData.title || '');
             if (cardData.cardType === 'forwardBundle') return '转发聊天记录 · ' + (cardData.count || 0) + ' 条';
+            if (cardData.cardType === 'friendSent') return '好友名片 · ' + (cardData.friendName || '好友');
             if (cardData.cardType === 'friendRec') return '好友推荐 · ' + (cardData.recName || '朋友');
             return cardData.sub || '一条卡片消息';
         }
@@ -5423,6 +5459,7 @@
             if (m.cardData.cardType === 'couple') return m.cardData.title || '情侣空间分享';
             if (m.cardData.cardType === 'memoryRecall') return m.cardData.text || m.cardData.sub || '一条旧记录';
             if (m.cardData.cardType === 'forwardBundle') return '转发聊天记录 · ' + (m.cardData.count || 0) + ' 条';
+            if (m.cardData.cardType === 'friendSent') return '好友名片 · ' + (m.cardData.friendName || '好友');
             return m.cardData.sub || '卡片消息';
         }
         if (m.isVoice) return m.transcript || '语音';
@@ -5456,10 +5493,10 @@
     function extractTagsFromText(text) {
         text = String(text == null ? '' : text).replace(/\[reply\s*\]/gi, '[reply:]');
         // 兼容全角括号 / 全角冒号：Claude、Gemini 偶尔会写成【voice：8|…】或 [语音：8|…]
-        text = text.replace(/[【［]\s*(voice|语音|语音消息|transfer|gift|call|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐)\s*[:：]\s*([^】］]*?)\s*[】］]/gi, function (m, k, v) {
+        text = text.replace(/[【［]\s*(voice|语音|语音消息|transfer|gift|call|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*[:：]\s*([^】］]*?)\s*[】］]/gi, function (m, k, v) {
             return '[' + k + ':' + v + ']';
         });
-        text = text.replace(/\[(voice|语音|语音消息|transfer|gift|call|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐)\s*：\s*/gi, '[$1:');
+        text = text.replace(/\[(voice|语音|语音消息|transfer|gift|call|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*：\s*/gi, '[$1:');
         const results = [];
         let cleaned = text;
 
@@ -5499,7 +5536,7 @@
             return ' ';
         });
 
-        const tagRegex = /\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日)\s*:\s*([^\]]*?)(?:\]|$)/gi;
+        const tagRegex = /\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日)\s*:\s*([^\]]*?)(?:\]|$)/gi;
         let match;
         while ((match = tagRegex.exec(text)) !== null) {
             const kind = match[1].toLowerCase();
@@ -5536,6 +5573,8 @@
                 if (payload) results.push({ kind: 'sharechat', payload: payload });
             } else if (kind === 'recommendfriend' || kind === 'friendrec' || kind === '推荐好友' || kind === '好友推荐') {
                 if (payload) results.push({ kind: 'recommendfriend', payload: payload });
+            } else if (kind === 'friendchat' || kind === '私聊' || kind === '悄悄话') {
+                if (payload) results.push({ kind: 'friendchat', payload: payload });
             } else if (kind === 'creategroup') {
                 if (payload) results.push({ kind: 'creategroup', payload: payload });
             } else if (kind === 'inviteme') {
@@ -5565,7 +5604,7 @@
             }
         }
 
-        cleaned = text.replace(/\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日|微信号|wechat|网名|nickname)\s*:\s*[^\]]*?(?:\]|$)/gi, '').trim();
+        cleaned = text.replace(/\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日|微信号|wechat|网名|nickname)\s*:\s*[^\]]*?(?:\]|$)/gi, '').trim();
 
         return { tags: results, cleanedText: cleaned };
     }
@@ -5980,14 +6019,43 @@
         s = s.replace(/^[\s\u3000]*[（(【\[]\s*(?:(?:\d{2,4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*日\s*(?:星期[一二三四五六日天]\s*)?(?:\d{1,2}\s*[:：]\s*\d{1,2}\s*)?|\d{1,2}\s*[:：]\s*\d{1,2}\s*)[)）】\]]\s*/, '');
         return s.replace(/^[\s\u3000]+/, '');
     }
+    function normalizeFriendSentNotice(m) {
+        if (!m || m.isCard || m.type !== 'right' || typeof m.text !== 'string') return m;
+        var t = String(m.text).trim();
+        var mm = t.match(/^[（(]\s*我把[「『](.+?)[」』]的名片发给了(.+?)\s*[)）]\s*$/);
+        if (!mm) return m;
+        m.isCard = true;
+        m.cardData = {
+            cardType: 'friendSent',
+            friendName: String(mm[1] || '').trim(),
+            charName: String(mm[2] || '').trim(),
+            friendSetting: '',
+            status: 'sent'
+        };
+        m.text = '';
+        return m;
+    }
     function sanitizeBubbleTexts(arr) {
         if (!Array.isArray(arr)) return arr;
         arr.forEach(function (m) {
             if (m && m.type === 'left' && typeof m.text === 'string') m.text = stripBubbleTimePrefix(m.text);
+            normalizeFriendSentNotice(m);
+            if (m && m.isCard && m.cardData && m.cardData.cardType === 'friendSent') {
+                try { delete m.cardData.friendSetting; delete m.cardData.charName; } catch (e) {}
+            }
         });
         return arr;
     }
     function addMessage(type, text, time, status, recalled, isCard, cardData, transcript, translation, quote, isVoice, voiceData, isImage, imageData, linkPreview) {
+        // 旧版好友名片是普通文字气泡；加载/新增时统一转成卡片。
+        if (type === 'right' && !isCard && typeof text === 'string') {
+            var __tmp = { type: 'right', text: text, isCard: false };
+            normalizeFriendSentNotice(__tmp);
+            if (__tmp.isCard) { isCard = true; cardData = __tmp.cardData; text = ''; }
+        }
+        if (type === 'left' && !isCard && !isImage && !isVoice && typeof text === 'string' && String(text).trim()) {
+            try { setTimeout(function () { maybeTriggerFriendChatFromText(text); }, 0); } catch (e) {}
+        }
         // 模型偶尔会把「（12月10日 10:25）」写进气泡，这里统一去掉；只剩时间的空气泡直接丢弃。
         if (type === 'left' && !isCard && !isImage && !isVoice && typeof text === 'string') {
             var __originalText = String(text);
@@ -6834,6 +6902,82 @@
                 return (d && d.choices && d.choices[0] && d.choices[0].message) ? String(d.choices[0].message.content || '') : '';
             });
         }).catch(function () { return ''; });
+    }
+    let __friendChatTextLock = 0;
+    function __latestCardRecordId(mod, friendId) {
+        try {
+            const recs = (mod && mod.loadRecords) ? mod.loadRecords() : [];
+            const rec = (recs || []).filter(function (r) {
+                return r && r.source === 'card_window' &&
+                    ((String(r.a && r.a.id) === String(chatId) && String(r.b && r.b.id) === String(friendId)) ||
+                     (String(r.b && r.b.id) === String(chatId) && String(r.a && r.a.id) === String(friendId)));
+            }).slice(-1)[0];
+            return rec ? rec.id : '';
+        } catch (e) { return ''; }
+    }
+    async function maybeTriggerFriendChatFromText(text) {
+        try {
+            const s = String(text || '');
+            if (!s || Date.now() - __friendChatTextLock < 15000) return;
+            let m = s.match(/(?:我去找|我去问|我去和|我去跟|我找|我问|我和|我跟|让我去|我先去)\s*[「『]?([\u4e00-\u9fa5A-Za-z0-9·]{2,12})[」』]?(?=[\s，。！？,.!?]|$)/);
+            if (!m) m = s.match(/(?:找|问|和|跟)\s*[「『]?([\u4e00-\u9fa5A-Za-z0-9·]{2,12})[」』]?\s*(?:聊聊|聊一聊|说说|问问|问一下|商量|打听|私聊|谈谈)/);
+            if (!m) return;
+            const name = m[1].trim();
+            if (/^(他|她|你|我|人|朋友|对方|一个|这个|那个)$/.test(name)) return;
+            const mod = (window.parent && window.parent !== window ? window.parent.NanoSecretChat : window.NanoSecretChat);
+            if (!mod || !mod.getBoundChars) return;
+            const chars = await mod.getBoundChars();
+            const clean = function (v) { return String(v == null ? '' : v).replace(/[\s~～!！?？.。·,，、]/g, '').toLowerCase(); };
+            const f = (chars || []).find(function (c) { return c && clean(c.name) === clean(name); }) ||
+                (chars || []).find(function (c) { return c && c.name && (clean(c.name).indexOf(clean(name)) > -1 || clean(name).indexOf(clean(c.name)) > -1); });
+            if (!f || String(f.id) === String(chatId)) return;
+            __friendChatTextLock = Date.now();
+            try { addSystemNotice('（' + (displayName || chatName || 'TA') + ' 找「' + f.name + '」私下聊了几句）'); } catch (e) {}
+            openFriendCardWindow({
+                charId: String(chatId || ''),
+                charName: displayName || chatName || '角色',
+                friendId: String(f.id),
+                friendName: f.name || name,
+                friendAvatar: f.avatar || '',
+                recordId: __latestCardRecordId(mod, f.id),
+                auto: true
+            });
+        } catch (e) {}
+    }
+    async function handleFriendChatTag(payload, timeStr) {
+        const name = String(payload || '').split('|')[0].trim();
+        if (!name || Date.now() - __friendChatTextLock < 15000) return;
+        let chars = [];
+        try {
+            const mod = (window.parent && window.parent !== window ? window.parent.NanoSecretChat : window.NanoSecretChat);
+            if (mod && mod.getBoundChars) chars = await mod.getBoundChars();
+        } catch (e) {}
+        const clean = function (s) { return String(s == null ? '' : s).replace(/[\s~～!！?？.。·,，、]/g, '').toLowerCase(); };
+        const f = (chars || []).find(function (c) { return c && clean(c.name) === clean(name); }) ||
+            (chars || []).find(function (c) { return c && c.name && (clean(c.name).indexOf(clean(name)) > -1 || clean(name).indexOf(clean(c.name)) > -1); });
+        if (!f || String(f.id) === String(chatId)) return;
+        __friendChatTextLock = Date.now();
+        let recId = '';
+        try {
+            const mod = (window.parent && window.parent !== window ? window.parent.NanoSecretChat : window.NanoSecretChat);
+            const recs = (mod && mod.loadRecords) ? mod.loadRecords() : [];
+            const rec = (recs || []).filter(function (r) {
+                return r && r.source === 'card_window' &&
+                    ((String(r.a && r.a.id) === String(chatId) && String(r.b && r.b.id) === String(f.id)) ||
+                     (String(r.b && r.b.id) === String(chatId) && String(r.a && r.a.id) === String(f.id)));
+            }).slice(-1)[0];
+            if (rec) recId = rec.id;
+        } catch (e) {}
+        try { addSystemNotice('（' + (displayName || chatName || 'TA') + ' 找「' + f.name + '」私下聊了几句）'); } catch (e) {}
+        openFriendCardWindow({
+            charId: String(chatId || ''),
+            charName: displayName || chatName || '角色',
+            friendId: String(f.id),
+            friendName: f.name || name,
+            friendAvatar: f.avatar || '',
+            recordId: recId,
+            auto: true
+        });
     }
     function __parseFriendChat(text, friendName, charName) {
         const lines = String(text || '').split(/\n+/).map(function (l) { return l.trim(); }).filter(Boolean);
@@ -8180,8 +8324,100 @@
 
     // ===== 线下邀请 / 强制线下 =====
     // 角色主动约用户见面，或在线下危机/异地思念到临界时把用户直接拉进线下。
+    // 线上→线下：把当前线上真实聊天记录显式交给线下页，避免只依赖可能过期的
+    // nano_recent_text 镜像，导致线下开场完全不读线上聊了什么。
+    window.NanoOnlineHandoff = function (cid, limit) {
+        try {
+            var id = String(cid || chatId || 'default');
+            var arr = (Array.isArray(messages) ? messages : []).filter(function (m) {
+                return m && !m.recalled && !m.isCard && !m.isImage && !m.isVoice &&
+                    (m.type === 'left' || m.type === 'right') && String(m.text || '').trim();
+            }).slice(-(limit || 24)).map(function (m) {
+                return { type: m.type, text: String(m.text || '').slice(0, 1200) };
+            });
+            var key = 'nano_online_handoff_' + id;
+            if (arr.length) {
+                localStorage.setItem(key, JSON.stringify({ at: Date.now(), name: chatName || displayName || '', messages: arr }));
+            } else {
+                localStorage.removeItem(key);
+            }
+        } catch (e) {}
+    };
+    // 用户把自己的好友名片发给当前角色，然后立刻打开两个角色的私下小窗。
+    function openFriendCardWindow(cd) {
+        try {
+            cd = cd || {};
+            var payload = {
+                type: 'nanoOpenCardWindow',
+                aId: String(cd.aId || cd.charId || chatId || ''),
+                aName: cd.charName || chatName || displayName || '角色',
+                aAvatar: chatAvatar || '',
+                bId: String(cd.friendId || cd.bId || ''),
+                bName: cd.friendName || cd.bName || '好友',
+                bAvatar: cd.friendAvatar || cd.bAvatar || '',
+                recordId: cd.recordId || '',
+                auto: !!cd.auto
+            };
+            var post = function () {
+                if (window.parent && window.parent !== window) window.parent.postMessage(payload, '*');
+                else if (typeof window.NanoOpenCardWindow === 'function') window.NanoOpenCardWindow(payload);
+            };
+            if (!payload.bId && payload.bName) {
+                var mod = (window.parent && window.parent !== window ? window.parent.NanoSecretChat : window.NanoSecretChat);
+                if (mod && mod.getBoundChars) {
+                    mod.getBoundChars().then(function (chars) {
+                        var f = (chars || []).find(function (c) {
+                            return c && String(c.name || '').trim() === String(payload.bName || '').trim();
+                        });
+                        if (!f) return;
+                        payload.bId = String(f.id);
+                        payload.bAvatar = f.avatar || '';
+                        post();
+                    });
+                    return;
+                }
+            }
+            if (!payload.bId && !payload.recordId) return;
+            post();
+        } catch (e) {}
+    }
+    window.NanoSendFriendCard = function (friend) {
+        try {
+            if (!friend || !friend.id) return;
+            var fname = friend.name || '好友';
+            var cname = chatName || displayName || '角色';
+            var fsetting = String(friend.setting || friend.desc || friend.profile || '').trim();
+            var fgender = String(friend.gender || friend.sex || '').trim();
+            if (!fgender) {
+                if (/男|男性|少年|男孩|male|boy|man/i.test(fsetting)) fgender = '男';
+                else if (/女|女性|少女|女孩|female|girl|woman/i.test(fsetting)) fgender = '女';
+            }
+            if (/^female$/i.test(fgender)) fgender = '女';
+            if (/^male$/i.test(fgender)) fgender = '男';
+            fgender = fgender || '性别未填写';
+            addMessage('right', '', nowHHMM(), null, false, true, {
+                cardType: 'friendSent',
+                friendId: String(friend.id),
+                friendName: fname,
+                friendGender: fgender,
+                friendAvatar: friend.avatar || '',
+                charId: String(chatId || ''),
+                charName: cname
+            });
+            try { addSystemNotice('你发送了好友名片「' + fname + '」'); } catch (e) {}
+            openFriendCardWindow({
+                charId: String(chatId || ''),
+                charName: cname,
+                friendId: String(friend.id),
+                friendName: fname,
+                friendAvatar: friend.avatar || '',
+                auto: true
+            });
+        } catch (e) {}
+    };
     function openOfflineFromChat(first, force) {
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261206c&from=online&meet=' + Date.now();
+        try { if (window.NanoOnlineHandoff) window.NanoOnlineHandoff(chatId, 24); } catch (e) {}
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261210b&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -8462,6 +8698,8 @@
                     await handleShareChatTag(tag.payload, timeStr);
                 } else if (tag.kind === 'recommendfriend') {
                     handleRecommendFriendTag(tag.payload, timeStr);
+                } else if (tag.kind === 'friendchat') {
+                    try { handleFriendChatTag(tag.payload, timeStr); } catch (e) {}
                 }
             } catch (e) {}
         }
@@ -8519,6 +8757,15 @@
             let body = String(reply);
             // 提取思维链
             let think = '';
+            try {
+                if (window.NanoText && NanoText.extractLeadingReasoning) {
+                    const __pre = NanoText.extractLeadingReasoning(body);
+                    if (__pre && __pre.text !== body) {
+                        if (!think && __pre.reasoning) think = __pre.reasoning;
+                        body = __pre.text;
+                    }
+                }
+            } catch (e) {}
             const THINK_W = 'think(?:ing)?|thought|reasoning|analysis|cot|思考|思维链';
             body = body.replace(new RegExp('\\[\\s*(?:' + THINK_W + ')\\s*\\]([\\s\\S]*?)\\[\\s*\\/\\s*(?:' + THINK_W + ')\\s*\\]', 'gi'), function (m, inner) { if (!think && inner && String(inner).trim()) think = String(inner).trim(); return ' '; });
             body = body.replace(new RegExp('<\\s*(?:' + THINK_W + ')\\s*>([\\s\\S]*?)<\\s*\\/\\s*(?:' + THINK_W + ')\\s*>', 'gi'), function (m, inner) { if (!think && inner && String(inner).trim()) think = String(inner).trim(); return ' '; });
@@ -10179,6 +10426,26 @@
         messageInput.addEventListener('input', updateSendButtonMode);
     }
 
+    function maybeShowFriendChatRecord(text) {
+        try {
+            if (!/(你们|你俩|你和他|你和她).{0,10}(聊|说).{0,8}(什么|啥)|聊了些什么|说了些什么/.test(String(text || ''))) return;
+            var mod = (window.parent && window.parent !== window ? window.parent.NanoSecretChat : window.NanoSecretChat);
+            var recs = (mod && mod.loadRecords) ? mod.loadRecords() : [];
+            var rec = (recs || []).filter(function (r) {
+                return r && r.source === 'card_window' && ((r.a && String(r.a.id) === String(chatId)) || (r.b && String(r.b.id) === String(chatId)));
+            }).slice(-1)[0];
+            if (!rec) return;
+            var other = (rec.a && String(rec.a.id) === String(chatId)) ? rec.b : rec.a;
+            if (!other) return;
+            openFriendCardWindow({
+                charId: String(chatId || ''),
+                charName: displayName || chatName || '角色',
+                friendId: String(other.id || ''),
+                friendName: other.name || '好友',
+                recordId: rec.id
+            });
+        } catch (e) {}
+    }
     function sendMessage() {
         let text = messageInput.value.trim();
         if (!text) return;
@@ -10223,6 +10490,7 @@
             sendBtn.innerHTML = '<i class="fas fa-reply"></i>';
         }
         scrollToBottom();
+        try { maybeShowFriendChatRecord(text); } catch (e) {}
         // 分享链接：后台读取标题/正文/价格/配图，填成真实卡片（不打开网页）
         try {
             if (sentId && sharedLink) attachLinkPreview(sentId, sharedLink, text);
@@ -10539,6 +10807,12 @@
             } else if (cd.cardType === 'addfriend') {
                 const st = status === 'accepted' ? '（用户已接受，已成为好友）' : (status === 'rejected' ? '（用户已拒绝）' : '（待用户处理）');
                 return '你开的一个小号「' + (cd.altName || '小号') + '」向用户发起了加好友申请' + st + '（这是一张卡片消息，不是空白）。';
+            } else if (cd.cardType === 'friendSent') {
+                var fsName = String(cd.friendName || '好友');
+                var fsSetting = String(cd.friendSetting || '').trim();
+                return who + '把好友「' + fsName + '」的名片发给了' + (m.type === 'right' ? '你' : '用户')
+                    + (fsSetting ? ('，人设：' + fsSetting.slice(0, 200)) : '')
+                    + '（这是好友名片卡片，不是空白消息；结合你的人设、你们的关系和当前情绪自然反应，不要当成没发生）。';
             } else if (cd.cardType === 'friendRec') {
                 const st = status === 'accepted' ? '（用户已添加为好友）' : (status === 'rejected' ? '（用户忽略了名片）' : '（等待用户决定）');
                 return '你把朋友「' + (cd.recName || '朋友') + '」以名片形式推荐给了用户' + (cd.recSetting ? ('，人设：' + String(cd.recSetting).slice(0, 200)) : '') + st + '（这是好友推荐卡片，不是空白消息）。';
@@ -13529,6 +13803,15 @@
         // 思维链：**全局**提取并移除所有 [think]...[/think]（兼容 <think>、【思考】、全角括号等写法），
         // 第一段非空内容挂到本轮第一条角色气泡上方的可折叠区
         let roundThink = '';
+        try {
+            if (window.NanoText && NanoText.extractLeadingReasoning) {
+                const __pre = NanoText.extractLeadingReasoning(replyBody);
+                if (__pre && __pre.text !== replyBody) {
+                    if (!roundThink && __pre.reasoning) roundThink = __pre.reasoning;
+                    replyBody = __pre.text;
+                }
+            }
+        } catch (e) {}
         const grabThink = function (m, inner) {
             if (!roundThink && inner && String(inner).trim()) roundThink = String(inner).trim();
             return ' ';
@@ -13749,6 +14032,8 @@
                         try { handleShareChatTag(tag.payload, timeStr); } catch (e) {}
                     } else if (tag.kind === 'recommendfriend') {
                         try { handleRecommendFriendTag(tag.payload, timeStr); } catch (e) {}
+                    } else if (tag.kind === 'friendchat') {
+                        try { handleFriendChatTag(tag.payload, timeStr); } catch (e) {}
                     } else if (tag.kind === 'inviteme') {
                         try { inviteMeToGroupFromTag(tag.payload); } catch (e) {}
                     } else if (tag.kind === 'familycard') {
@@ -13902,6 +14187,8 @@
                             handleShareChatTag(tag.payload, timeStr);
                         } else if (tag.kind === 'recommendfriend') {
                             handleRecommendFriendTag(tag.payload, timeStr);
+                        } else if (tag.kind === 'friendchat') {
+                            handleFriendChatTag(tag.payload, timeStr);
                         } else if (tag.kind === 'creategroup') {
                             createGroupFromTag(tag.payload);
                         } else if (tag.kind === 'emoji') {
@@ -16307,6 +16594,16 @@ if (callCard) {
             const sRow = secretCard.closest('.message-row');
             const sMsg = sRow ? messages.find(m => m.id === sRow.dataset.id) : null;
             if (sMsg && sMsg.cardData) showCharSecretChatCard(sMsg.cardData);
+            return;
+        }
+
+        // ===== 好友名片（用户发给角色）：点击重新打开两人小窗 =====
+        const friendSentCard = e.target.closest('.bubble-card.friendSent');
+        if (friendSentCard) {
+            if (isMultiSelect) return;
+            const fsRow = friendSentCard.closest('.message-row');
+            const fsMsg = fsRow ? messages.find(m => m.id === fsRow.dataset.id) : null;
+            if (fsMsg && fsMsg.cardData) openFriendCardWindow(fsMsg.cardData);
             return;
         }
 

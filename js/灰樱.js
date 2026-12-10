@@ -1962,6 +1962,15 @@ function extractMeta(content) {
   let thinking = '';
   let plots = [];
   let mm;
+  try {
+    if (window.NanoText && NanoText.extractLeadingReasoning) {
+      const __pre = NanoText.extractLeadingReasoning(text);
+      if (__pre && __pre.text !== text) {
+        if (!thinking && __pre.reasoning) thinking = __pre.reasoning;
+        text = __pre.text;
+      }
+    }
+  } catch (e) {}
   const pats = [
     { re: /\[heart:([\s\S]*?)\]/gi, key: 'heart' },
     { re: /\[心声:([\s\S]*?)\]/gi, key: 'heart' },

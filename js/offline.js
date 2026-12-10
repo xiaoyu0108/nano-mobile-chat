@@ -92,7 +92,7 @@ function saveOfflineRecentMirror(msgs) {
     if (!isStoryScene(offlineScene)) return;
     const cid = offlineChatId || '';
     const recent = (msgs || []).filter(function (m) {
-      return m && m.content && (m.role === 'user' || m.role === 'assistant' || m.role === 'char');
+      return m && m.content && (m.role === 'user' || m.role === 'assistant' || m.role === 'char' || m.role === 'char');
     }).slice(-16).map(function (m) {
       return {
         who: m.role === 'user' ? 'user' : 'char',
@@ -2852,7 +2852,7 @@ document.getElementById('deleteSelected').onclick = () => {
 // ============================================================
 document.getElementById('settingsBtn').onclick = (e) => {
   try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
-  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261209l') : '?v=20261209l';
+  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261209v') : '?v=20261209v';
   location.href = 'offline-setting.html' + q;
 };
 // 灰樱：卡片 @ 展开/收起玻璃胶囊；char 卡点韩文展开剧情推荐
@@ -2979,14 +2979,24 @@ function offHasPendingMem() {
       location.href = '../index.html';
     }
   };
-  if (toOnline) toOnline.onclick = function () {
+  if (toOnline) toOnline.onclick = async function () {
     if (leaving()) return; markLeaving();
     closeExitModal();
     // 下次点开这个角色 → 进入线上
     setChatMode('online');
     var r = lastOfflineRound();
-    window.__offSkipMemFlush = !!(memToggle && !memToggle.checked);
-    backgroundSummarize();
+    // 返回线上必须先把线下的记忆补完整，否则线上只拿到 2 轮，剧情一定接不上。
+    window.__offSkipMemFlush = false;
+    window.__offSkipAutoSummary = false;
+    try {
+      setOfflineBusy(true, 'summary');
+      await summarizeOnlinePendingBeforeOffline();
+      await summarizeOfflineMemories(true);
+    } catch (e) {
+      console.warn('返回线上前总结失败', e);
+    } finally {
+      setOfflineBusy(false, 'summary');
+    }
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({ type: 'nanoOfflineReturnOnline', chatId: offlineChatId, name: settings.charName || '', isGroup: !!offlineIsGroup, lastUser: r.user, lastChar: r.char, rounds: r.rounds }, '*');
     } else if (history.length > 1) {
@@ -3224,6 +3234,15 @@ function extractMeta(content) {
   let heart = '';
   let thinking = '';
   let plots = [];
+  try {
+    if (window.NanoText && NanoText.extractLeadingReasoning) {
+      const __pre = NanoText.extractLeadingReasoning(text);
+      if (__pre && __pre.text !== text) {
+        if (!thinking && __pre.reasoning) thinking = __pre.reasoning;
+        text = __pre.text;
+      }
+    }
+  } catch (e) {}
   // 统一识别 [..] / 【..】 两种括号、半角/全角冒号。模型（尤其中文模型）经常把
   // 标签写成全角 【thinking：…】 / 【plot：…】，旧逻辑只认 ASCII [tag:…]，
   // 结果思维链整段漏进正文、plot 一条也解析不出来。
@@ -5121,11 +5140,27 @@ ${offlineStyleLibrary()}
       // IndexedDB 时，退回到 chat-core 维护的「最近对话」轻量镜像，否则线上邀请
       // 的上下文会完全丢失，模型只能自己编地点（例如突然回到学校吃鱼汤）。
       let src = [];
-      try {
-        const raw = localStorage.getItem('chat_messages_' + offlineChatId);
-        const arr = raw ? JSON.parse(raw) : null;
-        if (Array.isArray(arr)) src = arr;
-      } catch (e) {}
+      let handoffUsed = false;
+      if (offlineFromOnline) {
+        try {
+          const handoffRaw = localStorage.getItem('nano_online_handoff_' + offlineChatId);
+          const handoff = handoffRaw ? JSON.parse(handoffRaw) : null;
+          if (handoff && Array.isArray(handoff.messages) && handoff.messages.length) {
+            src = handoff.messages.map(function (m) {
+              return { type: m && m.type === 'right' ? 'right' : 'left', text: String((m && m.text) || '') };
+            }).filter(function (m) { return String(m.text || '').trim(); });
+            handoffUsed = src.length > 0;
+          }
+          localStorage.removeItem('nano_online_handoff_' + offlineChatId);
+        } catch (e) {}
+      }
+      if (!src.length) {
+        try {
+          const raw = localStorage.getItem('chat_messages_' + offlineChatId);
+          const arr = raw ? JSON.parse(raw) : null;
+          if (Array.isArray(arr)) src = arr;
+        } catch (e) {}
+      }
       if (!src.length) {
         try {
           const recentRaw = localStorage.getItem('nano_recent_text_' + offlineChatId);
@@ -5143,7 +5178,7 @@ ${offlineStyleLibrary()}
       if (src.length) {
         // 线上邀请进入线下时，多读几轮线上对话，确保围绕最近的约定 / 话题继续；
         // 线下 → 线下（没有 from=online）仍只做轻量衔接。
-        const rounds = offlineFromOnline ? 8 : 2;
+        const rounds = handoffUsed ? 12 : (offlineFromOnline ? 8 : 2);
         const picked = [];
         let users = 0, chars = 0;
         for (let i = src.length - 1; i >= 0 && (users < rounds || chars < rounds); i--) {
@@ -5959,24 +5994,48 @@ async function omRunTidy(ov, fromEl, toEl, delEl) {
   const lo = from - 1, hi = to - 1;
   const picked = [];
   messages.forEach(function (m, i) {
-    if (i >= lo && i <= hi && m && (m.role === 'user' || m.role === 'assistant') && isStoryScene(m.scene || 'story')) picked.push({ m: m, i: i });
+    if (i >= lo && i <= hi && m && (m.role === 'user' || m.role === 'assistant' || m.role === 'char') && isStoryScene(m.scene || 'story')) picked.push({ m: m, i: i });
   });
   if (!picked.length) { omToast('这个范围里没有可总结的剧情'); return; }
   const btn = document.getElementById('omTidyRun');
   if (btn) { btn.disabled = true; btn.textContent = '整理中…'; }
   try {
-    const chatText = picked.map(function (o) {
-      const m = o.m;
-      return (m.role === 'user' ? (settings.userName || '用户') : (m.name || settings.charName || '角色')) + '：' + String(m.content || '').slice(0, 900);
-    }).join('\n');
-    const n = await summarizeTextToMemory(chatText, offlineChatId, picked.length ? offlineMsgTs(picked[0].m) : 0);
+    // 40 楼一次总结会被「最多 5 条」截断；按 16 条一批分批总结，才能覆盖整段。
+    const CHUNK = 16;
+    let n = 0;
+    for (let s = 0; s < picked.length; s += CHUNK) {
+      const part = picked.slice(s, s + CHUNK);
+      if (btn) btn.textContent = '整理中 ' + Math.min(s + CHUNK, picked.length) + '/' + picked.length + '…';
+      const chatText = part.map(function (o) {
+        const m = o.m;
+        return (m.role === 'user' ? (settings.userName || '用户') : (m.name || settings.charName || '角色')) + '：' + String(m.content || '').slice(0, 900);
+      }).join('\n');
+      try {
+        n += await summarizeTextToMemory(chatText, offlineChatId, part.length ? offlineMsgTs(part[0].m) : 0);
+      } catch (e) {
+        console.warn('整理批次失败', e);
+      }
+    }
     if (!n) { omToast('总结失败或没有提取到记忆'); if (btn) { btn.disabled = false; btn.textContent = '开始整理'; } return; }
+    if (!(delEl && delEl.checked)) {
+      // 如果整理范围从「下一条未总结」开始，就把自动总结进度一起推进，避免下次重复总结同一段。
+      try {
+        const rel = offMessagesForChar({ id: offlineChatId, name: settings.charName || '角色', isMain: true });
+        const firstRel = rel.indexOf(picked[0].m);
+        const lastRel = rel.indexOf(picked[picked.length - 1].m);
+        const countKey = offMemCountKey();
+        const count = parseInt(localStorage.getItem(countKey) || '0', 10) || 0;
+        if (firstRel >= 0 && lastRel >= 0 && firstRel <= count && lastRel + 1 > count) {
+          localStorage.setItem(countKey, String(lastRel + 1));
+        }
+      } catch (e) {}
+    }
     if (delEl && delEl.checked) {
       const delSet = {};
       picked.forEach(function (o) { delSet[o.i] = 1; });
       const minAbs = Math.min.apply(null, picked.map(function (o) { return o.i; }));
       const relBefore = messages.filter(function (m, i) {
-        return i < minAbs && m && (m.role === 'user' || m.role === 'assistant') && isStoryScene(m.scene || 'story');
+        return i < minAbs && m && (m.role === 'user' || m.role === 'assistant' || m.role === 'char') && isStoryScene(m.scene || 'story');
       }).length;
       const kept = messages.filter(function (m, i) { return !delSet[i]; });
       messages.length = 0;
@@ -6303,6 +6362,49 @@ async function readMainApiConfigForImage() {
 
 // 线下生图的提示词改写副 API（在「线下设置 → 文生图」里配置）。
 // 地址和 Key 都填了才启用；否则回退主 API。
+function offlineReadJsonLS(key, fallback) {
+  try {
+    var raw = localStorage.getItem(key);
+    if (raw == null) return fallback;
+    try { return JSON.parse(raw); } catch (e) { return raw; }
+  } catch (e) { return fallback; }
+}
+function offlineCharLook() {
+  try { return String(offlineReadJsonLS('chat_setting_imagePrompt_' + (offlineChatId || ''), '') || '').trim(); } catch (e) { return ''; }
+}
+function offlineUserLook() {
+  try {
+    var scope = String(offlineReadJsonLS('chat_setting_imagePromptUserScope_' + (offlineChatId || ''), 'global') || 'global');
+    if (scope === 'char') return String(offlineReadJsonLS('chat_setting_imagePromptUser_' + (offlineChatId || ''), '') || '').trim();
+    var d = offlineReadJsonLS('nano_mask_data', null);
+    var id = d && d.currentMaskId != null ? String(d.currentMaskId) : '';
+    var masks = d && Array.isArray(d.masks) ? d.masks : [];
+    var mask = masks.filter(function (m) { return m && String(m.id) === id; })[0] || masks[0] || null;
+    var mid = mask && mask.id != null ? String(mask.id) : '';
+    return String((mid ? localStorage.getItem('nano_user_image_prompt_' + mid) : '') || localStorage.getItem('nano_user_image_prompt') || '').trim();
+  } catch (e) { return ''; }
+}
+
+function offlineLookGender(text) {
+  var s = String(text || '');
+  if (/\b(?:male|boy|man)\b|男|少年|先生|哥哥|弟弟|爸爸|男朋友|男友|老公/i.test(s)) return 'male';
+  if (/\b(?:female|girl|woman)\b|女|少女|女士|姐姐|妹妹|妈妈|女朋友|女友|老婆/i.test(s)) return 'female';
+  return '';
+}
+
+function offlineUserGenderTag() {
+  try {
+    var d = offlineReadJsonLS('nano_mask_data', null);
+    var id = d && d.currentMaskId != null ? String(d.currentMaskId) : '';
+    var masks = d && Array.isArray(d.masks) ? d.masks : [];
+    var mask = masks.filter(function (m) { return m && String(m.id) === id; })[0] || masks[0] || null;
+    var g = String((mask && (mask.gender || mask.sex)) || '');
+    if (/男|male|boy|man/i.test(g)) return 'male';
+    if (/女|female|girl|woman/i.test(g)) return 'female';
+  } catch (e) {}
+  return '';
+}
+
 function offlineNaiTagApi() {
   try {
     var r = JSON.parse(localStorage.getItem('nano_nai_roster_v1') || 'null');
@@ -6385,6 +6487,97 @@ async function buildOfflineImageTags(focusText, charName, opts) {
   } catch (e) { return ''; }
 }
 
+async function buildOfflineImagePlan(focusText, ctx) {
+  ctx = ctx || {};
+  try {
+    var tagApi = offlineNaiTagApi();
+    const cfg = await readMainApiConfigForImage();
+    if (!cfg && !tagApi) return null;
+    const apiUrl = String((tagApi && tagApi.url) || (cfg && cfg.mainUrl) || '').trim();
+    const apiKey = String((tagApi && tagApi.key) || (cfg && cfg.mainKey) || '');
+    const apiModel = String((tagApi && tagApi.model) || (cfg && cfg.mainModel) || 'gpt-4o-mini');
+    let base = apiUrl.replace(/\/+$/, '').replace(/([^:])\/{2,}/g, '$1/');
+    base = base.replace(/\/chat\/completions$/i, '');
+    if (!/(?:\/v1|\/openai)$/i.test(base)) base += '/v1';
+    const library = Array.isArray(ctx.library) ? ctx.library : [];
+    const libraryText = library.map(function (c) {
+      return '- role=' + c.role + ' name=「' + (c.name || '') + '」 tags=' + (c.tags || '（未填固定外貌）');
+    }).join('\n') || '（空）';
+    const sys = '你是 NAI 生图分镜器。只输出一个 JSON 对象，不要 Markdown、不要解释、不要代码块。\n'
+      + 'JSON 结构必须是：\n'
+      + '{"base":"...","characters":[{"role":"char|user|npc|temp","name":"...","tag":"..."}],"negative":"","orientation":"portrait|landscape|square","anchor":"..."}\n'
+      + '规则：\n'
+      + '1. 只画一个瞬间、一个场景；不要多格、分镜、拼图、comic、manga、2koma、4koma、multiple views、split screen、storyboard、collage。\n'
+      + '2. 从「本轮正文」里只选一个最适合画成一张图的具体瞬间，输出 anchor：anchor 必须是原文里连续出现的一段话（20~60字），用于把图插在它后面；不要选抽象心情、总结、时间跳跃，选有动作/互动/场景细节的一瞬。候选瞬间仅供参考，可以改选。\n'
+      + '3. base 只写：人数与性别、场景、构图、光线、共同关系；绝对不要写任何角色外貌（发色/发型/瞳色/肤色/体型/服装/首饰）。\n'
+      + '4. characters 只写这一帧画面里真正可见的人；只是被提到、不在画面里的人不要写。\n'
+      + '5. role=char/user 的名字必须分别使用给定的 charName / userName；tag 先逐字照抄固定外貌库里对应角色的 tags，再补当前服装、动作、表情。如果固定外貌库没有这个可见角色的外貌，必须按角色卡 / 人设 / 正文补出稳定的发色、发型、瞳色、体型和服装，同一角色不要随机换色。\n'
+      + '6. NPC 只能从固定外貌库里的 role=npc 候选中选；不在画面里就不要写。一次性无名路人可以用 role=temp，name 用剧情里的称呼，tag 写临时外貌；匿名人群留在 base。\n'
+      + '7. 只有一个人就只输出一个角色；不确定时优先单人，禁止为了凑双人凭空加人。\n'
+      + '8. tag 用英文 Danbooru 短 tag，逗号分隔；每个角色 tag 必须以 girl 或 boy 开头（按设定判断），不要用 1girl/1boy；不要质量词、负面词、参数。\n'
+      + '9. negative 只写本图需要排除的冲突内容，可为空；不要写通用画质词或否定画面里已经成立的事实。\n'
+      + '10. orientation 默认 portrait；只有明显宽场景才填 landscape。\n'
+      + (ctx.nsfw
+        ? '11. 如果剧情适合成人向，可以在角色 tag 里写贴合当下的 NSFW 内容，但不要低俗堆砌。\n'
+        : '11. 禁止裸露和性暗示。\n')
+      + '12. 不要出现文字、字幕、水印、logo、边框。';
+    const fullText = String(ctx.fullText || focusText || '').slice(0, 2200);
+    const usr = 'charName=' + String(ctx.charName || '角色') + '\n'
+      + 'userName=' + String(ctx.userName || '用户') + '\n'
+      + '固定外貌库：\n' + libraryText + '\n\n'
+      + '角色资料（仅用于补外貌 / 性别，不要复述原文）：\n'
+      + 'char: ' + String(ctx.charInfo || '（未填）') + '\n'
+      + 'user: ' + String(ctx.userInfo || '（未填）') + '\n\n'
+      + '本轮正文：\n' + fullText + '\n\n'
+      + '候选瞬间（仅供参考，可以改选）：\n' + String(focusText || '') + '\n\n'
+      + (ctx.sceneOnly ? '本条明确是纯场景/空镜：characters 返回空数组。' : '');
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 25000) : null;
+    let resp;
+    try {
+      resp = await fetch(base + '/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + apiKey },
+        body: JSON.stringify({
+          model: apiModel,
+          messages: [{ role: 'system', content: sys }, { role: 'user', content: usr }],
+          max_tokens: 700,
+          temperature: 0.25,
+          stream: false
+        }),
+        signal: ctrl ? ctrl.signal : undefined
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!resp || !resp.ok) return null;
+    const data = await resp.json();
+    let text = String((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '');
+    text = text.replace(/```[a-zA-Z]*/g, '').trim();
+    const start = text.indexOf('{'), end = text.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    const plan = JSON.parse(text.slice(start, end + 1));
+    if (!plan || typeof plan !== 'object') return null;
+    const chars = (Array.isArray(plan.characters) ? plan.characters : []).map(function (c) {
+      if (!c || typeof c !== 'object') return null;
+      let role = String(c.role || 'temp').toLowerCase();
+      if (['char', 'user', 'npc', 'temp'].indexOf(role) < 0) role = 'temp';
+      return {
+        role: role,
+        name: String(c.name || '').trim(),
+        tag: String(c.tag || '').trim()
+      };
+    }).filter(function (c) { return c && c.tag; }).slice(0, 5);
+    return {
+      base: String(plan.base || '').trim(),
+      characters: chars,
+      negative: String(plan.negative || '').trim(),
+      orientation: String(plan.orientation || 'portrait').toLowerCase(),
+      anchor: String(plan.anchor || '').trim()
+    };
+  } catch (e) { return null; }
+}
+
 // 主 API 改写失败时的本地兜底：至少把常见中文场景翻成 NAI 能看懂的英文 tag，
 // 避免整段中文发给 NovelAI 后只剩画师串 / 眼睛 / 脸被放大。
 function offlineLocalImageTags(text, charName) {
@@ -6395,9 +6588,15 @@ function offlineLocalImageTags(text, charName) {
   var male = /他|男生|男孩|少年|男性|男朋友|男友|老公|哥哥|弟弟|爸爸|先生/.test(s);
   var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻/.test(s) || (female && male);
   if (couple) {
-    tags.push(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
+    if (female && male) tags.push('1girl, 1boy');
+    else if (female) tags.push('2girls');
+    else if (male) tags.push('2boys');
+  } else if (female) {
+    tags.push('1girl', 'solo');
+  } else if (male) {
+    tags.push('1boy', 'solo');
   } else {
-    tags.push(female ? '1girl' : (male ? '1boy' : '1girl'), 'solo');
+    tags.push('solo');
   }
   if (/卧室|房间|床上|床/.test(s)) tags.push('bedroom', 'indoors');
   if (/关灯|熄灯|黑暗|暗|微光/.test(s)) tags.push('dark', 'dim lighting');
@@ -6574,7 +6773,10 @@ async function generateSceneImage(opts) {
       return __lastUser && __lastChar;
     });
   }
-  const focusText = offlinePickFocusMoment(__lastChar) || offlinePickFocusMoment(__lastUser) || '两人安静地待在一起';
+  const __charFocus = offlinePickFocusMoment(__lastChar);
+  const __userFocus = __charFocus ? '' : offlinePickFocusMoment(__lastUser);
+  const focusText = __charFocus || __userFocus || '两人安静地待在一起';
+  const focusFromUser = !__charFocus && !!__userFocus;
   const roundDesc = String(__lastChar || __lastUser || focusText)
     .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
     .replace(/\[voice:\d+\|([^\]]+)\]/gi, '$1')
@@ -6583,7 +6785,7 @@ async function generateSceneImage(opts) {
     .trim()
     .slice(0, 2000) || focusText;
   const momentText = focusText || roundDesc;
-  const imageAnchor = offlineFindAnchor(__lastChar, focusText) || offlineFindAnchor(__lastUser, focusText);
+  let imageAnchor = offlineFindAnchor(__lastChar, focusText) || offlineFindAnchor(__lastUser, focusText);
   const hasOverride = !!String(opts.promptOverride || '').trim();
   // 除非用户明确要求纯场景 / 空镜，否则文生图默认聚焦单人或双人互动；
   // 但如果选中的这一幕本身只有景物（没有人物/动作），就按纯场景画，不硬塞人。
@@ -6623,16 +6825,147 @@ async function generateSceneImage(opts) {
   if (naiImage && window.NanoImage && NanoImage.applyNaiRoster) {
     try { lockChars = NanoImage.applyNaiRoster(lockChars, momentText); } catch (e) {}
   }
+  // 外貌兜底：按本幕的人称把 char / user 的角色表 tag 强制带上。
+  // NanoFaceLock 的人称判断是启发式，「我看着你」这种句子会漏掉 user；这里补一层。
+  if (!wantSceneOnly && window.NanoImage && NanoImage.readNaiRoster) {
+    try {
+      var __roster = NanoImage.readNaiRoster();
+      var __hasChar = lockChars.some(function (c) { return c && !c.isUser; });
+      var __hasUser = lockChars.some(function (c) { return c && c.isUser; });
+      var __charEntry = (__roster.characters || []).filter(function (c) { return c && c.role === 'char'; })[0];
+      var __userEntry = (__roster.characters || []).filter(function (c) { return c && c.role === 'user'; })[0];
+      var __charLook = offlineCharLook() || (__charEntry && __charEntry.tags) || '';
+      var __userLook = offlineUserLook() || (__userEntry && __userEntry.tags) || '';
+      var __both = /(两人|两个人|一起|我们|你和我|我和你|双人|合照|合影)/.test(momentText);
+      var __charCue = focusFromUser ? /(你|您|他|她|角色)/ : /(我|自己|他|她|角色)/;
+      var __userCue = focusFromUser ? /(我|自己|用户|本人)/ : /(你|您|对方|用户)/;
+      if (!__hasChar && __charLook && (__both || __charCue.test(momentText))) {
+        lockChars.push({ name: charName || (__charEntry && __charEntry.name) || '当前角色', isUser: false, prompt: __charLook });
+        __hasChar = true;
+      }
+      if (!__hasUser && __userLook && (__both || __userCue.test(momentText))) {
+        lockChars.push({ name: userName || (__userEntry && __userEntry.name) || '用户本人', isUser: true, prompt: __userLook });
+        __hasUser = true;
+      }
+    } catch (e) {}
+  }
   // 明确空镜/纯场景时，不要把 char / user / 锁脸参考硬塞回画面。
   if (wantSceneOnly) { lockChars = []; faceRef = ''; faceRefs = []; }
+
+  let plan = null;
+  let planNegative = '';
+  let charCanonical = '';
+  let userCanonical = '';
+  if (!hasOverride && naiImage && window.NanoImage && NanoImage.readNaiRoster) {
+    try {
+      const roster = NanoImage.readNaiRoster();
+      const charEntry = (roster.characters || []).filter(function (c) { return c && c.role === 'char'; })[0];
+      const userEntry = (roster.characters || []).filter(function (c) { return c && c.role === 'user'; })[0];
+      const lockCharLook = ((lockChars || []).filter(function (c) { return c && !c.isUser; })[0] || {}).prompt || '';
+      const lockUserLook = ((lockChars || []).filter(function (c) { return c && c.isUser; })[0] || {}).prompt || '';
+      const charSource = offlineCharLook() || (charEntry && charEntry.tags) || lockCharLook || '';
+      const userSource = offlineUserLook() || (userEntry && userEntry.tags) || lockUserLook || '';
+      charCanonical = await NanoImage.ensureLookTags(charSource, { useNaiTagApi: true });
+      userCanonical = await NanoImage.ensureLookTags(userSource, { useNaiTagApi: true });
+      // 性别不写死：从设定/角色卡/用户人设里读；读不到就交给副 AI 按剧情判断，不默认成女或男。
+      const charGenderTag = offlineLookGender(charCanonical) || offlineLookGender(lockCharLook);
+      const userGenderTag = offlineLookGender(userCanonical) || offlineLookGender(lockUserLook) || offlineUserGenderTag();
+      if (charCanonical && charGenderTag && !new RegExp('\\b' + charGenderTag + '\\b', 'i').test(charCanonical)) {
+        charCanonical = charGenderTag + ', ' + charCanonical;
+      }
+      if (userCanonical && userGenderTag && !new RegExp('\\b' + userGenderTag + '\\b', 'i').test(userCanonical)) {
+        userCanonical = userGenderTag + ', ' + userCanonical;
+      }
+      const library = [];
+      if (charCanonical) library.push({ role: 'char', name: charName, tags: charCanonical });
+      if (userCanonical) library.push({ role: 'user', name: userName, tags: userCanonical });
+      (roster.characters || []).forEach(function (c) {
+        if (c && c.role === 'npc' && c.include !== false && c.tags) {
+          library.push({ role: 'npc', name: c.name || '', aliases: c.aliases || [], tags: c.tags });
+        }
+      });
+      plan = await buildOfflineImagePlan(momentText, {
+        charName: charName,
+        userName: userName,
+        library: library,
+        fullText: roundDesc,
+        charInfo: String((offlineCharRecord && (offlineCharRecord.setting || offlineCharRecord.desc || offlineCharRecord.persona)) || '').slice(0, 1200),
+        userInfo: String(settings.userPersona || '').slice(0, 1200),
+        sceneOnly: wantSceneOnly,
+        nsfw: settings.nsfw === true
+      });
+      if (plan) {
+        const cleanAiTag = function (tag) {
+          return String(tag || '').split(',').map(function (t) { return t.trim(); }).filter(function (t) {
+            return t && !/\b(?:hair|eyes?|skin|freckles|heterochromia|eyebrows?|eyelashes?)\b/i.test(t);
+          }).join(', ');
+        };
+        const out = [];
+        const seen = {};
+        (plan.characters || []).forEach(function (c) {
+          const role = c.role;
+          let canonical = '';
+          let name = c.name || '';
+          let isUser = false;
+          if (role === 'char') { canonical = charCanonical; name = charName; }
+          else if (role === 'user') { canonical = userCanonical; name = userName; isUser = true; }
+          else if (role === 'npc') {
+            const hit = (roster.characters || []).filter(function (x) {
+              if (!x || x.role !== 'npc') return false;
+              const names = [x.name].concat(x.aliases || []).map(function (n) { return String(n || '').trim(); }).filter(Boolean);
+              return names.indexOf(name) >= 0 || (name && names.some(function (n) { return name.indexOf(n) >= 0; }));
+            })[0];
+            canonical = hit ? hit.tags : '';
+            if (hit && hit.name) name = hit.name;
+          }
+          const aiTag = cleanAiTag(c.tag);
+          const tag = canonical ? (canonical + (aiTag ? (', ' + aiTag) : '')) : String(c.tag || '').trim();
+          if (!tag) return;
+          const key = String(role) + '|' + String(name || '').toLowerCase();
+          if (seen[key]) return;
+          seen[key] = 1;
+          out.push({
+            name: name || (role === 'user' ? userName : (role === 'char' ? charName : '临时角色')),
+            isUser: isUser,
+            prompt: tag,
+            keepActions: true
+          });
+        });
+        if (out.length === 1 && /(两人|两个人|你和我|我和你|一起|双人|拥抱|牵手|接吻|合照|合影)/.test(momentText)) {
+          const hasChar = out.some(function (c) { return c && !c.isUser; });
+          const hasUser = out.some(function (c) { return c && c.isUser; });
+          if (!hasChar && charCanonical) out.push({ name: charName, isUser: false, prompt: charCanonical, keepActions: true });
+          if (!hasUser && userCanonical) out.push({ name: userName, isUser: true, prompt: userCanonical, keepActions: true });
+        }
+        if (!wantSceneOnly) {
+          const hasCharOut = out.some(function (c) { return c && !c.isUser; });
+          const hasUserOut = out.some(function (c) { return c && c.isUser; });
+          const charCue = focusFromUser ? /(你|您|他|她|角色)/ : /(我|自己|他|她|角色)/;
+          const userCue = focusFromUser ? /(我|自己|用户|本人)/ : /(你|您|对方|用户)/;
+          if (!hasCharOut && charCanonical && charCue.test(momentText)) {
+            out.push({ name: charName, isUser: false, prompt: charCanonical, keepActions: true });
+          }
+          if (!hasUserOut && userCanonical && userCue.test(momentText)) {
+            out.push({ name: userName, isUser: true, prompt: userCanonical, keepActions: true });
+          }
+        }
+        if (out.length && !wantSceneOnly) lockChars = out;
+        planNegative = plan.negative || '';
+        if (plan.anchor) {
+          imageAnchor = offlineFindAnchor(__lastChar, plan.anchor) || offlineFindAnchor(__lastUser, plan.anchor) || imageAnchor;
+        }
+      }
+    } catch (e) { plan = null; }
+  }
+
   let aiPrompt = '';
-  if (!hasOverride && naiImage) {
+  if (!hasOverride && naiImage && !(plan && plan.base)) {
     try { aiPrompt = await buildOfflineImageTags(momentText, charName, { nai: true, characters: lockChars, sceneOnly: wantSceneOnly }); } catch (e) { aiPrompt = ''; }
     if (aiPrompt && /[\u3400-\u9fff]/.test(aiPrompt)) aiPrompt = '';
   }
   let prompt;
   if (naiImage) {
-    prompt = aiPrompt || localTagFn(hasOverride ? scenePrompt : momentText, charName) || momentText;
+    prompt = (plan && plan.base) ? plan.base : (aiPrompt || (hasOverride ? scenePrompt : momentText));
     if (!wantSceneOnly && !lockChars.length && lock && lock.appearance) {
       const look = String(lock.appearance);
       prompt += (look && /[\u3400-\u9fff]/.test(look)) ? (', ' + localTagFn(look, charName)) : ('\n' + look);
@@ -6644,6 +6977,11 @@ async function generateSceneImage(opts) {
   }
   try {
     const allowComic = /(多格|分镜|漫画|四格|条漫|连环画|拼图|comic|manga|2koma|4koma|multiple views|split screen|storyboard|collage|filmstrip)/i.test(String(hasOverride ? scenePrompt : momentText));
+    const anyMale = (lockChars || []).some(function (c) {
+      return /(?:\bmale\b|\bboy\b|\bman\b|男生|男性|男人|少年)/i.test(String(c && c.prompt || ''));
+    });
+    const bodyNegative = anyMale ? '' : ', abs, muscular female, toned abs, six-pack abs, muscular woman';
+    const planNeg = planNegative ? (', ' + planNegative) : '';
     const url = await window.NanoImage.generate(prompt, {
       faceRef: faceRef,
       faceRefs: faceRefs,
@@ -6653,8 +6991,8 @@ async function generateSceneImage(opts) {
       // 只有用户明确要求漫画/多格时才放开；默认强制单张画面，避免 NAI 拼多格。
       allowComic: allowComic,
       negative: naiImage ? (allowComic
-        ? 'text, watermark'
-        : 'text, watermark, comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence, 2koma, 4koma') : '',
+        ? 'text, watermark' + planNeg
+        : 'text, watermark, comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence, 2koma, 4koma' + planNeg + bodyNegative) : '',
       nsfw: settings.nsfw === true
     });
     const fullPrompt = (window.NanoImage && window.NanoImage.lastPrompt) || prompt;
@@ -7116,7 +7454,7 @@ function offMemCountKeyForChar(target) {
 }
 function offMessagesForChar(target) {
   var rel = messages.filter(function (m) {
-    return m && (m.role === 'user' || m.role === 'assistant' || m.role === 'char') && isStoryScene(m.scene || 'story');
+    return m && (m.role === 'user' || m.role === 'assistant' || m.role === 'char' || m.role === 'char') && isStoryScene(m.scene || 'story');
   });
   if (!target || target.isMain) return rel;
   var start = Number(target.joinedAt) || 0;
@@ -7137,7 +7475,7 @@ async function offSummarizeCharOnce(target, force) {
   var seg = rel.slice(count);
   var threshold = parseInt(settings.memThreshold || localStorage.getItem('offline_mem_threshold') || '5', 10) || 5;
   if (!force && seg.length < threshold) return 0;
-  var take = seg.slice(0, 12);   // 从未总结的最早一段开始，避免跳过中间楼层
+  var take = seg.slice(0, 16);   // 从未总结的最早一段开始，避免跳过中间楼层
   var defaultName = target && target.name ? target.name : (settings.charName || '角色');
   var chatText = take.map(function (m) {
     var who = m.role === 'user' ? (settings.userName || '用户') : (m.name || defaultName);
@@ -7170,7 +7508,7 @@ async function offSummarizeCharBatches(target, opts) {
   OFF_MEM_CHAR_BUSY[lock] = true;
   var total = 0;
   try {
-    for (var i = 0; i < 8; i++) {
+    for (var i = 0; i < 20; i++) {
       var n = await offSummarizeCharOnce(target, !!opts.force);
       if (!n) break;
       total += n;

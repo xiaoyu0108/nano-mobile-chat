@@ -21,7 +21,7 @@
         try { var v = JSON.parse(raw); return v == null ? fallback : v; } catch (e) { return fallback; }
     }
     function sameName(a, b) {
-        var clean = function (s) { return String(s == null ? '' : s).replace(/[\s~～!！?？.。·,，、]/g, '').toLowerCase(); };
+        var clean = function (s) { return String(s == null ? '' : s).replace(/[\s~～!！?？.。·,，、*_`"'“”‘’「」『』【】\[\]()（）]/g, '').toLowerCase(); };
         return clean(a) === clean(b);
     }
     function idbChars() {
@@ -167,10 +167,28 @@
     }
     function saveRecords(list) {
         // IndexedDB 存全部悄悄话卡片；localStorage 只保留最近 40 条作为同步缓存。
-        var all = (list || []).map(slimRecord);
-        var arr = all.slice(-40);
+        // 小窗会话（card_window）一次可能有很多句，IndexedDB 保留完整，localStorage 仍只存精简版。
+        var full = (list || []).map(function (r) {
+            if (r && r.source === 'card_window') {
+                var lines = (Array.isArray(r.lines) ? r.lines : []).slice(-200).map(function (l) {
+                    return {
+                        who: l && l.who === 'b' ? 'b' : 'a',
+                        name: String((l && l.name) || '').slice(0, 40),
+                        text: String((l && l.text) || '').slice(0, 600),
+                        translation: String((l && l.translation) || '').slice(0, 600)
+                    };
+                });
+                return Object.assign({}, r, {
+                    a: { id: r.a && r.a.id, name: (r.a && r.a.name) || '' },
+                    b: { id: r.b && r.b.id, name: (r.b && r.b.name) || '' },
+                    lines: lines
+                });
+            }
+            return slimRecord(r);
+        });
+        var arr = full.map(slimRecord).slice(-40);
         if (window.NanoWhisperStore) {
-            try { NanoWhisperStore.putAll(all); } catch (e) {}
+            try { NanoWhisperStore.putAll(full); } catch (e) {}
         }
         try {
             localStorage.setItem(RECORDS_KEY, JSON.stringify(arr));
@@ -440,8 +458,17 @@
             if (tm && last) { last.translation = clean(tm[1]).slice(0, 800); return; }
             var m = line.match(/^\s*(?:【)?([^：:\n]{1,24})(?:】)?\s*[：:]\s*([\s\S]+)$/);
             if (!m) return;
-            var name = m[1].trim();
-            var who = sameName(name, a.name) ? 'a' : (sameName(name, b.name) ? 'b' : null);
+            var name = m[1].trim()
+                .replace(/^[\s\-*•>#]+/, '')
+                .replace(/[*_`~"'“”‘’「」『』【】\[\]]/g, '')
+                .replace(/[（(][^）)]*[）)]\s*$/, '')
+                .trim();
+            var cleanName = function (s) { return String(s == null ? '' : s).replace(/[\s~～!！?？.。·,，、*_`"'“”‘’「」『』【】\[\]()（）]/g, '').toLowerCase(); };
+            var na = cleanName(a.name), nb = cleanName(b.name), nn = cleanName(name);
+            var pick = function (x, y) { return !!x && !!y && (x === y || x.indexOf(y) > -1 || y.indexOf(x) > -1); };
+            var who = pick(nn, na) ? 'a' : (pick(nn, nb) ? 'b' : null);
+            if (!who && /^(?:a|甲|角色a)$/i.test(nn)) who = 'a';
+            if (!who && /^(?:b|乙|角色b)$/i.test(nn)) who = 'b';
             if (!who) return;
             var body = m[2].trim();
             var translation = '';
@@ -470,6 +497,37 @@
             out.push(item);
             last = item;
         });
+        if (!out.length) {
+            // 兜底：模型把对话写成一段散文，没有换行。用「名字：」标记切段。
+            var names = [a.name, b.name].filter(Boolean);
+            if (names.length) {
+                var esc = function (s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+                var re = new RegExp('(?:' + names.map(esc).join('|') + ')\\s*(?:说|道|问|答|回复)?\\s*[：:]\\s*', 'gi');
+                var marks = [], mm;
+                while ((mm = re.exec(text)) !== null) {
+                    marks.push({ start: mm.index, bodyStart: re.lastIndex, raw: mm[0] });
+                    if (re.lastIndex <= mm.index) re.lastIndex = mm.index + 1;
+                }
+                if (marks.length >= 2) {
+                    marks.forEach(function (mk, idx) {
+                        var rawName = mk.raw.replace(/[：:][\s\S]*$/, '').replace(/(?:说|道|问|答|回复)\s*$/, '').trim();
+                        var clean = function (s) { return String(s == null ? '' : s).replace(/[\s~～!！?？.。·,，、*_`"'“”‘’「」『』【】\[\]()（）]/g, '').toLowerCase(); };
+                        var nn = clean(rawName), na = clean(a.name), nb = clean(b.name);
+                        var who = (nn && na && (nn === na || nn.indexOf(na) > -1 || na.indexOf(nn) > -1)) ? 'a'
+                            : ((nn && nb && (nn === nb || nn.indexOf(nb) > -1 || nb.indexOf(nn) > -1)) ? 'b' : null);
+                        if (!who) return;
+                        var body = String(text.slice(mk.bodyStart, idx + 1 < marks.length ? marks[idx + 1].start : text.length)).trim();
+                        if (!body) return;
+                        out.push({
+                            who: who,
+                            name: who === 'a' ? (a.name || 'A') : (b.name || 'B'),
+                            text: body.slice(0, 4000),
+                            translation: ''
+                        });
+                    });
+                }
+            }
+        }
         return out;
     }
 
@@ -762,6 +820,142 @@
         }
     }
 
+    // ===== 手动小窗会话（用户把好友名片发给 char 后，两个 char 私下聊）=====
+    // 与自动悄悄话不同：一次约 10 个气泡、可多轮追加、关闭时才落一条记录并总结记忆。
+    async function manualPair(aId, bId, opts) {
+        opts = opts || {};
+        var chars = await getBoundChars();
+        var a = chars.find(function (c) { return String(c.id) === String(aId); });
+        var b = chars.find(function (c) { return String(c.id) === String(bId); });
+        if ((!a || !b) && opts.allowUnbound !== false) {
+            var all = await idbChars();
+            var mid = String(currentMaskId());
+            var pick = function (id) {
+                var c = all.find(function (x) { return x && String(x.id) === String(id); });
+                if (!c) return null;
+                if (c.bindUser && String(c.bindUser) !== mid) return null;
+                return c;
+            };
+            if (!a) a = pick(aId);
+            if (!b) b = pick(bId);
+        }
+        if (!a || !b) throw new Error('找不到这两个角色，或角色不属于当前 user');
+        if (String(a.id) === String(b.id)) throw new Error('请选择两个不同的角色');
+        return { a: a, b: b };
+    }
+
+    async function generateManual(aId, bId, opts) {
+        opts = opts || {};
+        var pair = await manualPair(aId, bId, { allowUnbound: true });
+        var a = pair.a, b = pair.b;
+        var mask = homeMask();
+        var aRecent = await recentLinesAsync(a.id, 6);
+        var bRecent = await recentLinesAsync(b.id, 6);
+        var lines = Array.isArray(opts.lines) ? opts.lines : [];
+        var talk = lines.filter(function (l) { return l && (l.who === 'a' || l.who === 'b') && String(l.text || '').trim(); });
+        var transcript = talk.slice(-24).map(function (l) {
+            return (l.name || (l.who === 'a' ? a.name : b.name) || '') + '：' + String(l.text || '').replace(/\s+/g, ' ').slice(0, 400);
+        }).join('\n');
+        var narrations = lines.filter(function (l) { return l && l.who === 'narration' && String(l.text || '').trim(); }).slice(-3)
+            .map(function (l) { return String(l.text || '').trim(); });
+        if (opts.narration && String(opts.narration).trim()) narrations.push(String(opts.narration).trim());
+        var narration = narrations.join('\n');
+        var wbFiles = await loadWorldbookFiles();
+        var extra = {
+            wbA: getWorldbookTextFor(a, [aRecent, bRecent, transcript].join('\n'), wbFiles),
+            wbB: getWorldbookTextFor(b, [aRecent, bRecent, transcript].join('\n'), wbFiles),
+            memA: await getMemoryTextFor(a.id),
+            memB: await getMemoryTextFor(b.id),
+            aRecent: aRecent,
+            bRecent: bRecent
+        };
+        var prompt;
+        if (transcript) {
+            prompt = buildContinuePrompt(a, b, transcript, extra);
+            prompt = prompt.replace(/再写 1~2 轮[^\n]*/, '再写 5 轮、总共 10 个气泡（同一角色可以连续发多条），每个气泡 1~2 句，要具体、有情绪和细节，不要重复已经说过的话。');
+        } else {
+            prompt = buildFirstPrompt(a, b, mask, aRecent, bRecent, '', extra);
+            prompt = prompt.replace(/请一次写完 2~3 轮[^\n]*/, '请一次写完 5 轮、总共 10 个气泡（同一角色可以连续发多条），每个气泡 1~2 句，要具体、有情绪和细节，不要只回一句短话。');
+        }
+        if (narration) {
+            prompt += '\n【用户旁白引导 · 不是角色台词】\n' + narration
+                + '\n（旁白只用来引导接下来两人的话题、情绪或动作方向；绝不要把旁白写成任何角色说的话，也不要让角色直接复述旁白。）\n';
+        }
+        var out = await callApi([
+            { role: 'system', content: prompt },
+            { role: 'user', content: '（现在开始。一次写完 5 轮、10 个气泡，只输出带「名字：」前缀的对话行）' }
+        ], 3800);
+        var outLines = parseDialogue(out, a, b);
+        if (!outLines.length) {
+            // 有些模型会忽略长提示词里的格式要求，返回旁白/分析/Markdown。
+            // 第二次用极简格式重申，只要 6~8 行「名字：内容」。
+            try {
+                var shortA = String(a.setting || a.desc || a.profile || '').replace(/\s+/g, ' ').slice(0, 260);
+                var shortB = String(b.setting || b.desc || b.profile || '').replace(/\s+/g, ' ').slice(0, 260);
+                var strictSys = '你正在写两个角色的私下聊天。只能输出对话行，每行必须是「名字：内容」，不要解释、不要旁白、不要 Markdown、不要编号、不要列表符号。\n'
+                    + '只能用这两个名字开头：' + (a.name || 'A') + ' / ' + (b.name || 'B') + '。\n'
+                    + (shortA ? ((a.name || 'A') + ' 人设：' + shortA + '\n') : '')
+                    + (shortB ? ((b.name || 'B') + ' 人设：' + shortB + '\n') : '');
+                var strictUser = (transcript ? ('前文：\n' + transcript + '\n\n') : '')
+                    + '现在继续写 6~8 个气泡。只输出类似：\n' + (a.name || 'A') + '：……\n' + (b.name || 'B') + '：……\n'
+                    + (narration ? ('旁白引导（不要写成角色台词）：' + narration + '\n') : '');
+                var out2 = await callApi([
+                    { role: 'system', content: strictSys },
+                    { role: 'user', content: strictUser }
+                ], 2400);
+                outLines = parseDialogue(out2, a, b);
+            } catch (e) {}
+        }
+        if (!outLines.length) throw new Error('模型没有按对话格式返回内容，请稍后重试');
+        return {
+            a: { id: a.id, name: a.name || 'A', avatar: a.avatar || '' },
+            b: { id: b.id, name: b.name || 'B', avatar: b.avatar || '' },
+            lines: outLines.slice(0, 12),
+            calls: 1
+        };
+    }
+
+    async function finalizeManualSession(aId, bId, lines, opts) {
+        opts = opts || {};
+        var pair = await manualPair(aId, bId, { allowUnbound: true });
+        var a = pair.a, b = pair.b;
+        var talk = (Array.isArray(lines) ? lines : []).filter(function (l) {
+            return l && (l.who === 'a' || l.who === 'b') && String(l.text || '').trim();
+        });
+        if (!talk.length) return null;
+        var rec = {
+            id: 'scw_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            at: Date.now(),
+            maskId: String(opts.maskId || currentMaskId()),
+            source: 'card_window',
+            calls: Number(opts.calls) || 0,
+            a: { id: a.id, name: a.name || 'A', avatar: a.avatar || '' },
+            b: { id: b.id, name: b.name || 'B', avatar: b.avatar || '' },
+            lines: talk.slice(-200).map(function (l) {
+                return {
+                    who: l.who === 'b' ? 'b' : 'a',
+                    name: String(l.name || '').slice(0, 40),
+                    text: String(l.text || '').slice(0, 600),
+                    translation: String(l.translation || '').slice(0, 600)
+                };
+            })
+        };
+        var all = loadRecords();
+        all.push(rec);
+        saveRecords(all);
+        try {
+            var memText = await summarizeForMemory(a, b, rec.lines);
+            if (memText) {
+                await appendMemory(a.id, memText);
+                await appendMemory(b.id, memText);
+            }
+        } catch (e) {}
+        notifyMemory(a.id);
+        notifyMemory(b.id);
+        broadcast({ type: 'nanoSecretChatUpdated', record: rec });
+        return rec;
+    }
+
     // ===== 自动检查（约 3 天，一次只生成一段）=====
     var autoRunning = false;
     async function autoTick() {
@@ -927,6 +1121,8 @@
         saveConfig: saveConfig,
         loadRecords: loadRecords,
         generate: generate,
+        generateManual: generateManual,
+        finalizeManualSession: finalizeManualSession,
         translateRecord: translateRecord,
         autoTick: autoTick,
         showViewer: showViewer,

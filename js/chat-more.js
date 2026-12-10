@@ -67,6 +67,12 @@
             color: '#5B6CFF'
         },
         {
+            id: 'friendcard',
+            label: '好友名片',
+            icon: '<rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="9" cy="10" r="2.2"/><path d="M5.5 16c.6-2 1.9-3 3.5-3s2.9 1 3.5 3"/><path d="M16 9h4"/><path d="M16 13h4"/>',
+            color: '#FF9500'
+        },
+        {
             id: 'familycard',
             label: '亲属卡',
             icon: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
@@ -401,6 +407,65 @@
     }
 
     // ===== 处理动作 =====
+    function openFriendCardPicker() {
+        const sp = new URLSearchParams(window.location.search || '');
+        const cid = sp.get('chat') || '';
+        const cname = sp.get('name') || '';
+        const mod = (window.parent !== window ? window.parent.NanoSecretChat : window.NanoSecretChat);
+        const esc = function (s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        };
+        const show = function (chars) {
+            chars = (Array.isArray(chars) ? chars : []).filter(function (c) {
+                return c && String(c.id) !== String(cid) && (c.name || c.id);
+            });
+            if (!chars.length) { alert('还没有可发送的好友名片。先在聊天里让角色推荐好友，或添加角色后再试。'); return; }
+            const old = document.getElementById('friendCardPicker');
+            if (old) old.remove();
+            const ov = document.createElement('div');
+            ov.id = 'friendCardPicker';
+            ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.42);display:flex;align-items:flex-end;justify-content:center;padding:0;';
+            const card = document.createElement('div');
+            card.style.cssText = 'width:100%;max-width:460px;max-height:72vh;background:#fff;border-radius:18px 18px 0 0;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 -10px 40px rgba(0,0,0,.2);';
+            const head = document.createElement('div');
+            head.style.cssText = 'padding:15px 16px 10px;display:flex;align-items:center;gap:8px;border-bottom:1px solid #ececf0;';
+            head.innerHTML = '<div style="flex:1;font-size:16px;font-weight:700;color:#1c1c1e">把谁的名片发给' + esc(cname || 'TA') + '？</div>'
+                + '<button type="button" style="width:30px;height:30px;border:0;border-radius:50%;background:#f2f2f7;color:#6b6b70;font-size:18px;cursor:pointer">×</button>';
+            head.querySelector('button').onclick = function () { ov.remove(); };
+            const sub = document.createElement('div');
+            sub.style.cssText = 'padding:8px 16px 4px;font-size:11px;color:#8e8e93;line-height:1.5;';
+            sub.textContent = '发送后立即打开小窗；两个角色会在你不在场时私下聊，关闭小窗时归档并写入双方记忆。';
+            const list = document.createElement('div');
+            list.style.cssText = 'flex:1;overflow:auto;padding:6px 8px 18px;-webkit-overflow-scrolling:touch;';
+            list.innerHTML = chars.sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'zh'); }).map(function (c) {
+                const av = c.avatar
+                    ? '<img src="' + esc(c.avatar) + '" alt="" style="width:40px;height:40px;border-radius:50%;object-fit:cover;background:#eee">'
+                    : '<div style="width:40px;height:40px;border-radius:50%;background:#f2f2f7;display:flex;align-items:center;justify-content:center;color:#8e8e93;font-weight:700">' + esc(String(c.name || '?').slice(0, 1)) + '</div>';
+                return '<button type="button" data-id="' + esc(c.id) + '" style="width:100%;display:flex;align-items:center;gap:11px;padding:10px 8px;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:12px">'
+                    + av + '<div style="min-width:0;flex:1"><div style="font-size:14px;font-weight:600;color:#1c1c1e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(c.name || '未命名') + '</div>'
+                    + '<div style="font-size:11px;color:#8e8e93;margin-top:2px">发送名片并开小窗</div></div>'
+                    + '<span style="color:#c7c7cc">›</span></button>';
+            }).join('');
+            list.addEventListener('click', function (e) {
+                const btn = e.target && e.target.closest ? e.target.closest('button[data-id]') : null;
+                if (!btn) return;
+                const friend = chars.filter(function (x) { return String(x.id) === String(btn.getAttribute('data-id')); })[0];
+                if (!friend) return;
+                ov.remove();
+                if (window.NanoSendFriendCard) window.NanoSendFriendCard(friend);
+                else alert('发送名片功能还没加载，请重开聊天后再试。');
+            });
+            card.appendChild(head); card.appendChild(sub); card.appendChild(list);
+            ov.appendChild(card);
+            ov.addEventListener('click', function (e) { if (e.target === ov) ov.remove(); });
+            document.body.appendChild(ov);
+        };
+        if (mod && mod.getBoundChars) mod.getBoundChars().then(show).catch(function () { show([]); });
+        else show([]);
+    }
+
     function handleAction(action) {
         moreOverlay.classList.remove('active');
 
@@ -516,6 +581,9 @@
                     }, '*');
                 }
                 break;
+            case 'friendcard':
+                openFriendCardPicker();
+                break;
             case 'offline':
                 if (window.parent !== window) {
                     let qs2 = '';
@@ -523,10 +591,11 @@
                         const sp = new URLSearchParams(window.location.search);
                         const cid = sp.get('chat');
                         const nm = sp.get('name');
+                        try { if (cid && window.NanoOnlineHandoff) window.NanoOnlineHandoff(cid, 24); } catch (e) {}
                         if (cid) qs2 += 'chat=' + encodeURIComponent(cid);
                         if (nm) qs2 += (qs2 ? '&' : '') + 'name=' + encodeURIComponent(nm);
                     } catch (e) {}
-                    qs2 += (qs2 ? '&' : '') + 'v=20261204a';
+                    qs2 += (qs2 ? '&' : '') + 'from=online&meet=' + Date.now() + '&first=1&v=20261210b';
                     window.parent.postMessage({
                         type: 'openFullscreen',
                         url: 'offline.html' + (qs2 ? '?' + qs2 : ''),
@@ -534,7 +603,11 @@
                         source: 'chat_inner'
                     }, '*');
                 } else {
-                    window.location.href = 'offline.html?v=20261204a';
+                    try {
+                        const cid = new URLSearchParams(window.location.search).get('chat');
+                        if (window.NanoOnlineHandoff) window.NanoOnlineHandoff(cid, 24);
+                    } catch (e) {}
+                    window.location.href = 'offline.html?v=20261210b&from=online';
                 }
                 break;
             case 'familycard':

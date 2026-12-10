@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>角色悄悄话小窗</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; flex-direction: column;
+    background: #f7f7f9; color: #1c1c1e;
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    overscroll-behavior: none;
+  }
+  .log { flex: 1; overflow: auto; padding: 12px 10px 8px; -webkit-overflow-scrolling: touch; scrollbar-width: none; -ms-overflow-style: none; }
+  .log::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .empty { padding: 32px 18px; text-align: center; color: #9a9aa0; font-size: 12px; line-height: 1.7; }
+  .msg { max-width: 86%; margin: 0 0 10px; display: flex; flex-direction: column; }
+  .msg.a { align-items: flex-start; margin-right: auto; }
+  .msg.b { align-items: flex-end; margin-left: auto; }
+  .bubble-name { font-size: 10px; color: #8e8e93; margin: 0 8px 3px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bubble { max-width: 100%; padding: 10px 16px; border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.05); white-space: pre-wrap; word-break: break-word; }
+  .bubble.a { margin-right: auto; border-bottom-left-radius: 999px; }
+  .bubble.b { background: #1c1c1e; color: #fff; }
+  .name { font-size: 10px; font-weight: 700; opacity: .55; margin-bottom: 3px; }
+  .tr { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(127,127,127,.18); font-size: 11px; opacity: .72; }
+  .narr { margin: 4px 0 10px; padding: 7px 9px; border-radius: 9px; background: rgba(255,149,0,.09); border: 1px dashed rgba(255,149,0,.35); color: #9a6a1a; font-size: 11.5px; text-align: center; white-space: pre-wrap; }
+  .status { flex: none; min-height: 18px; padding: 0 12px 4px; font-size: 10.5px; color: #9a9aa0; text-align: center; }
+  .bar { flex: none; padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #ececf0; background: #fff; }
+  .row { display: flex; gap: 7px; margin-top: 7px; }
+  textarea { flex: 1; min-height: 30px; max-height: 64px; resize: none; border: 1px solid #e5e5ea; border-radius: 11px; padding: 6px 9px; font: inherit; font-size: 12.5px; outline: none; background: #f7f7f9; color: #1c1c1e; }
+  button { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 11px; padding: 0 13px; height: 34px; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  button svg { width: 15px; height: 15px; flex: none; }
+  .gen { width: 100%; background: #1c1c1e; color: #fff; }
+  .gen:disabled { opacity: .45; }
+  .narr-btn { background: #fff3e0; color: #c77700; border: 1px solid #ffd699; }
+  .close-btn { background: #f2f2f7; color: #6b6b70; }
+  .row2 { display: flex; gap: 7px; margin-top: 7px; }
+  .row2 .gen { flex: 1; }
+</style>
+</head>
+<body>
+  <div class="log" id="log"><div class="empty">窗口已打开。<br>点「生成 10 条」让两个人在你不在场时私下聊聊。</div></div>
+  <div class="status" id="status"></div>
+  <div class="bar">
+    <div class="row">
+      <textarea id="narrInput" placeholder="旁白"></textarea>
+      <button type="button" class="narr-btn" id="narrBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/><path d="M8 9h8M8 13h5"/></svg><span>旁白</span></button>
+    </div>
+    <div class="row2">
+      <button type="button" class="gen" id="genBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/></svg><span>生成 10 条</span></button>
+      <button type="button" class="close-btn" id="closeBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span>关闭并归档</span></button>
+    </div>
+  </div>
+<script src="../js/char-card-window.js?v=20261210d"></script>
+</body>
+</html>

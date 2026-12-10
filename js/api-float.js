@@ -12,6 +12,7 @@
     // 进程内只挂一次；iframe 内不挂（父页面已提供）
     var isTop = (window.top === window.self);
     var LS_KEY = 'nanoApiBall';
+    var BALL_IMAGE_KEY = 'nanoApiBallImage';
     var API_DB = 'nano_api_db';
     var API_STORE = 'api_data';
     var CONFIG_KEY = 'nano_api_config';
@@ -194,6 +195,12 @@
         try {
             var raw = localStorage.getItem(LS_KEY);
             if (raw) Object.assign(s, JSON.parse(raw) || {});
+            // 旧版把整张图放进 localStorage，超限就会保存失败；迁到 IndexedDB。
+            if (s.image && typeof s.image === 'string' && s.image.indexOf('data:') === 0 && window.NanoIDB) {
+                window.NanoIDB.set(BALL_IMAGE_KEY, s.image);
+                s.image = true;
+                try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch (e) {}
+            }
         } catch (e) {}
         return s;
     }
@@ -408,14 +415,33 @@
         ball.classList.toggle('ab-hidden', hidden);
         // 双保险：某些主题/内联样式可能覆盖类名，这里直接控制 display。
         ball.style.display = hidden ? 'none' : '';
-        ball.classList.toggle('ab-image-mode', !!s.image);
+        var dataImage = (typeof s.image === 'string' && s.image.indexOf('data:') === 0) ? s.image : '';
+        var hasImage = !!s.image && (!!dataImage || !!window.NanoIDB);
+        ball.classList.toggle('ab-image-mode', hasImage);
         photoEl = photoEl || ball.querySelector('.ab-photo');
         if (photoEl) {
-            if (s.image) photoEl.src = s.image;
-            else photoEl.removeAttribute('src');
+            if (dataImage) {
+                photoEl.src = dataImage;
+            } else if (hasImage && window.NanoIDB) {
+                photoEl.removeAttribute('src');
+                var __req = (window.__abImgReq || 0) + 1;
+                window.__abImgReq = __req;
+                window.NanoIDB.get(BALL_IMAGE_KEY).then(function (url) {
+                    if (window.__abImgReq !== __req) return;
+                    if (url) {
+                        photoEl.src = url;
+                        ball.classList.add('ab-image-mode');
+                    } else {
+                        ball.classList.remove('ab-image-mode');
+                        photoEl.removeAttribute('src');
+                    }
+                });
+            } else {
+                photoEl.removeAttribute('src');
+            }
         }
         coreEl = coreEl || ball.querySelector('.ab-core');
-        coreEl.textContent = (!s.image && s.icon && s.icon !== 'classic') ? s.icon : '';
+        coreEl.textContent = (!hasImage && s.icon && s.icon !== 'classic') ? s.icon : '';
         panel.style.visibility = 'hidden';
         beautyPanel.style.visibility = 'hidden';
         if (!s.docked && (s.x == null || s.y == null)) {

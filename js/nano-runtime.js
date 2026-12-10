@@ -495,6 +495,11 @@
         userPresent = !hasAbsent && (hasStrong || hasUserMention || hasWeak || partnerCue || nameMention || enCouple.test(text));
         if (opts.offline && !hasAbsent && !enSolo.test(text)) userPresent = true;
         if (enSolo.test(text) && !enCouple.test(text)) userPresent = false;
+        // 第一人称/第二人称互称：角色说“你”时 user 在画面里，说“我”时 char 在画面里。
+        // 不能只靠「和你/我们」这类词组，否则「我看着你」会把 user 的外貌整段漏掉。
+        // 线上线下的 NAI 生图都要按人称补齐 char / user 的外貌。
+        if (/(你|您)/.test(text)) userPresent = true;
+        if (/(我|自己)/.test(text)) charPresent = true;
         // 没有「人物：」标记时，异地/异国默认不把用户画进同一张照片；真的见面/在一起/同行才例外。
         var cross = isCrossCountryMask(mask, charObj) || hasRemoteFlag(charId);
         var togetherScene = !!(opts.offline || opts.together || enCouple.test(text) || /(同行者|同行)/.test(text) || partnerDateCue);
@@ -629,7 +634,62 @@
     var appearance = lookParts.join('\n');
     return { refs: refs, labels: labels, faceRef: singleRef, note: note, appearance: appearance, characters: characters, sceneOnly: sceneOnly, userPresent: userPresent, charPresent: charPresent };
   }
+  // 有些模型不写 <think>，直接把英文思维链 / “Thinking: …” 当正文开头。
+  // 这里把开头的推理段挪出来，避免流式或非流式时整段 CoT 漏进气泡。
+  function extractLeadingReasoning(raw) {
+    let s = String(raw || '');
+    let moved = '';
+    const pushMoved = function (v) {
+      v = String(v || '').trim();
+      if (!v) return;
+      moved += (moved ? '\n\n' : '') + v;
+    };
+    const labelRe = /^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:thinking(?:\s*process)?|reasoning|analysis|thoughts?|scratchpad|plan|let me (?:think|analy[sz]e)|i (?:need|should|will) to|we (?:need|should)|the user|first,|okay,|alright,|思考(?:过程)?|思维链|分析(?:过程)?|推理(?:过程)?)(?:\*\*)?\s*[:：]/i;
+    for (let n = 0; n < 3; n++) {
+      const m = s.match(labelRe);
+      if (!m) break;
+      const rest = s.slice(m[0].length);
+      const blank = rest.search(/\r?\n\s*\r?\n/);
+      if (blank >= 0) {
+        pushMoved(rest.slice(0, blank));
+        s = rest.slice(blank).replace(/^\s+/, '');
+        continue;
+      }
+      const marker = rest.search(/\r?\n\s*(?:\[heart|\[plot|<heart|<plot|正文\s*[:：]?)/i);
+      if (marker < 0) break;
+      pushMoved(rest.slice(0, marker));
+      s = rest.slice(marker).replace(/^\s+/, '');
+    }
+    // 开头连续几段“几乎全是英文 + 推理口吻”，后面才是中文正文：整段挪走。
+    const blocks = s.split(/\r?\n\s*\r?\n/);
+    if (blocks.length > 1) {
+      let cut = 0;
+      const picked = [];
+      for (let i = 0; i < blocks.length; i++) {
+        const b = blocks[i];
+        const zh = (b.match(/[\u3400-\u9fff]/g) || []).length;
+        const en = (b.match(/[A-Za-z]/g) || []).length;
+        const reason = /(?:should|need|let me|we need|i need|the user|character|scene|analy[sz]|plan|reply|respond|first,|next,|then,|okay|alright)/i.test(b);
+        const metaHits = (b.match(/用户|角色|场景|设定|本轮|剧情|回应|回复|分析|判断|需要|应该/g) || []).length;
+        const zhReason = zh > 8 && metaHits >= 3 && b.length <= 260
+          && !/[“”「」『』"]/.test(b)
+          && /(?:应该|需要|回应|回复|分析|判断|推进|用户|本轮)/.test(b);
+        if (zh > 6) {
+          if (zhReason) { picked.push(b); cut = i + 1; continue; }
+          break;
+        }
+        if (en > 40 && reason && en > zh * 3) { picked.push(b); cut = i + 1; continue; }
+        break;
+      }
+      if (cut > 0) {
+        pushMoved(picked.join('\n\n'));
+        s = blocks.slice(cut).join('\n\n');
+      }
+    }
+    return { text: s.trim(), reasoning: moved.trim() };
+  }
   window.NanoFaceLock = { build: buildFaceLocks, note: faceLockNote, getRef: faceRefGet, setting: chatSettingAsync };
+  window.NanoText = { extractLeadingReasoning: extractLeadingReasoning };
 
   // ============================================================
   // 生图提示词预设（正面 / 反面 / 画师串）

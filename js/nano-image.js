@@ -254,8 +254,11 @@
         var couple = /我们|两人|两个人|双人|一起|合照|合影|同框|拥抱|牵手|接吻|靠在一起/.test(s) || intimateHint || (female && male);
         // 只有明确出现性别/人物时才补人数 tag。纯场景（窗边茶几、咖啡杯、海湾夜景）
         // 不再强行塞 1girl/solo，否则男角色或空景都会被本地兜底画成女生。
-        if (couple) add(female && !male ? '2girls' : (male && !female ? '2boys' : '1girl, 1boy'));
-        else if (female) { add('1girl'); add('solo'); }
+        if (couple) {
+            if (female && male) add('1girl, 1boy');
+            else if (female) add('2girls');
+            else if (male) add('2boys');
+        } else if (female) { add('1girl'); add('solo'); }
         else if (male) { add('1boy'); add('solo'); }
 
         // 头发 / 眼睛 / 皮肤
@@ -449,6 +452,37 @@
     // 星巴克杯/日语备注/海湾夜景」这类具体细节，所以优先让主文本模型改写一次；
     // 主 API 不可用时再退回 localTags。这样重 roll 改提示词才会真正生效。
     var NAI_ROSTER_KEY = 'nano_nai_roster_v1';
+    var NAI_LOOK_CACHE_KEY = 'nano_nai_look_cache_v1';
+    function hashLookText(s) {
+        var t = String(s || '');
+        var h = 0;
+        for (var i = 0; i < t.length; i++) h = ((h << 5) - h + t.charCodeAt(i)) | 0;
+        return String(h >>> 0);
+    }
+    // 把聊天设置里的中文外貌转成一次英文固定 tag，并按原文 hash 缓存。
+    // 原文不变就一直复用同一套 tag；你改设定后 hash 变了才重新生成。
+    async function ensureLookTags(source, opts) {
+        var text = String(source || '').trim();
+        if (!text) return '';
+        if (!/[\u3400-\u9fff]/.test(text)) return text;
+        var cache = {};
+        try { cache = JSON.parse(localStorage.getItem(NAI_LOOK_CACHE_KEY) || '{}') || {}; } catch (e) { cache = {}; }
+        var key = hashLookText(text);
+        if (cache[key]) return String(cache[key]);
+        try {
+            var out = await rewriteForNai(text, { characterOnly: true, useNaiTagApi: !!(opts && opts.useNaiTagApi) });
+            var clean = sanitizeEnglishTagLine(out) || out;
+            if (clean && !/[\u3400-\u9fff]/.test(clean)) {
+                // 本地词表兜底不算正式翻译，不缓存，下次继续尝试模型。
+                if (clean !== characterTags(text)) {
+                    cache[key] = clean;
+                    try { localStorage.setItem(NAI_LOOK_CACHE_KEY, JSON.stringify(cache)); } catch (e) {}
+                }
+                return clean;
+            }
+        } catch (e) {}
+        return characterTags(text) || text;
+    }
     function readNaiRoster() {
         try {
             var raw = localStorage.getItem(NAI_ROSTER_KEY);
@@ -522,6 +556,17 @@
         });
         return list;
     }
+    function sanitizeEnglishTagLine(text) {
+        var s = String(text || '');
+        s = s.replace(/```[a-zA-Z]*/g, '').replace(/^tags?\s*[:：]\s*/i, '');
+        // 去掉中文角色名/中文括注，但保留英文 tag。
+        s = s.replace(/[（(][^）)]*[\u3400-\u9fff][^）)]*[）)]/g, '');
+        s = s.replace(/[\u3400-\u9fff]+/g, '');
+        s = s.replace(/[，、；]/g, ',').replace(/\s*\n+\s*/g, ', ');
+        return s.split(',').map(function (t) { return t.trim(); }).filter(function (t) {
+            return t && /[a-z]/i.test(t);
+        }).join(', ').replace(/,\s*,+/g, ',').replace(/^,\s*|,\s*$/g, '').trim();
+    }
     async function rewriteForNai(input, opts) {
         var src = String(input == null ? '' : input).trim();
         if (!src) return '';
@@ -590,13 +635,12 @@
                 if (resp && resp.ok) {
                     var data = await resp.json();
                     var text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
-                    text = String(text).replace(/```[a-zA-Z]*/g, '').replace(/^tags?\s*[:：]\s*/i, '').replace(/^["“”'\s]+|["“”'\s]+$/g, '').replace(/\s*\n+\s*/g, ', ').trim();
-                    // 只要还有中文、或模型在道歉/拒绝，就当改写失败，避免把拒绝话术
-                    // 当成 tag 发给 NAI。
+                    text = sanitizeEnglishTagLine(text);
+                    // 只要模型在道歉/拒绝，就当改写失败，避免把拒绝话术当成 tag 发给 NAI。
                     if (text && /(?:i'?m sorry|i cannot|i can'?t|unable to|as an ai|sorry,)/i.test(text)) {
                         return localTags(src);
                     }
-                    if (text && /[a-z]/i.test(text) && !/[\u3400-\u9fff]/.test(text)) return text.slice(0, 1200);
+                    if (text && /[a-z]/i.test(text)) return text.slice(0, 1200);
                 }
             }
         } catch (e) {}
@@ -609,7 +653,7 @@
     var CAST_TRAIT_FULL = /\b(?:hair(?:ed)?|eyes?|skin|freckles|heterochromia|beard|mustache|eyebrows?|eyelashes?|earrings?|necklace|piercings?|choker|tattoo|glasses|hat|scarf|gloves?|sweaters?|dress|shirts?|skirts?|uniform|suit|hoodie|coat|jacket|jeans|shorts|stockings?|pantyhose|boots?|heels|swimsuit|bikini|kimono|qipao|hanfu|outfit|clothes|clothing|slim|curvy|muscular|tall|petite|body|build|height)\b/i;
     var CAST_STATE_KEEP = /^(?:closed eyes|half[- ]closed eyes|wide eyes|rolling eyes|eye contact|looking (?:at|away|down|up|back)|open mouth|parted lips|biting lip|full body|upper body|lower body|cowboy shot|medium shot|from above|from below|from behind)$/i;
     var CAST_DROP_TAG = /^(?:solo|upper body|full body|close-up|cinematic lighting|detailed|depth of field|looking at viewer|looking away|standing|sitting|lying|walking|running|kneeling|smile|crying|angry|blush|surprised|sleepy|expressionless|smug|head tilt|head down|closed eyes|profile)$/i;
-    function cleanCharacterTags(raw) {
+    function cleanCharacterTags(raw, keepActions) {
         var parts = String(raw || '').split(',');
         var out = [], seen = {}, gender = '', hasGender = false;
         parts.forEach(function (part) {
@@ -618,7 +662,8 @@
             if (/^(?:1girl|2girls|multiple girls)$/i.test(t)) { if (!gender) gender = 'female'; return; }
             if (/^(?:1boy|2boys|multiple boys)$/i.test(t)) { if (!gender) gender = 'male'; return; }
             if (/^(?:male|female)$/i.test(t)) hasGender = true;
-            if (CAST_DROP_TAG.test(t)) return;
+            if (/^(?:solo|upper body|full body|close-up|depth of field)$/i.test(t)) return;
+            if (!keepActions && CAST_DROP_TAG.test(t)) return;
             if (!seen[t]) { seen[t] = 1; out.push(t); }
         });
         if (gender && !hasGender) out.unshift(gender);
@@ -633,10 +678,11 @@
             var raw = String(c && (c.prompt || c.caption) || '').trim();
             if (!raw) return null;
             var prompt = raw;
+            var keepActions = !!(c && c.keepActions);
             // NAI 的中文外貌不要在这里用本地词表硬翻：本地词表会丢掉耳钉、把棕色
             // 发色译错。保留中文，稍后用主文本模型逐角色改写成英文 tag。
-            if (nai && !/[\u3400-\u9fff]/.test(raw)) prompt = cleanCharacterTags(raw);
-            return { name: String(c && c.name || ''), isUser: !!(c && c.isUser), prompt: prompt };
+            if (nai && !/[\u3400-\u9fff]/.test(raw)) prompt = cleanCharacterTags(raw, keepActions);
+            return { name: String(c && c.name || ''), isUser: !!(c && c.isUser), prompt: prompt, keepActions: keepActions };
         }).filter(function (c) { return c && c.prompt; });
     }
 
@@ -655,7 +701,7 @@
             try {
                 tags = /[\u3400-\u9fff]/.test(raw) ? await rewriteForNai(raw, { characterOnly: true, useNaiTagApi: useTagApi }) : raw;
             } catch (e) { tags = ''; }
-            tags = cleanCharacterTags(String(tags || '').trim());
+            tags = cleanCharacterTags(String(tags || '').trim(), !!(c && c.keepActions));
             if (!tags || /[\u3400-\u9fff]/.test(tags)) tags = characterTags(raw) || raw;
             if (origGender && !new RegExp('\\b' + origGender + '\\b', 'i').test(tags)) tags = origGender + ', ' + tags;
             return { name: c.name, isUser: !!c.isUser, prompt: tags };
@@ -683,10 +729,11 @@
     }
     function syncCastComposition(text, chars) {
         var g = castGenderCount(chars);
-        if (!g.male || !g.female) return text;
-        var comp = (g.male === 1 && g.female === 1)
-            ? '1girl, 1boy'
-            : (g.female + (g.female === 1 ? 'girl' : 'girls') + ', ' + g.male + (g.male === 1 ? 'boy' : 'boys'));
+        var total = g.male + g.female;
+        if (total <= 1) return text;
+        var comp = (g.male && g.female)
+            ? (g.male === 1 && g.female === 1 ? '1girl, 1boy' : (g.female + (g.female === 1 ? 'girl' : 'girls') + ', ' + g.male + (g.male === 1 ? 'boy' : 'boys')))
+            : (g.female ? (g.female + (g.female === 1 ? 'girl' : 'girls')) : (g.male + (g.male === 1 ? 'boy' : 'boys')));
         var parts = String(text || '').split(',').map(function (t) { return String(t || '').trim(); }).filter(function (t) {
             return t && !/^(?:1girl|1boy|2girls|2boys|multiple girls|multiple boys|solo)$/i.test(t);
         });
@@ -698,6 +745,18 @@
     function stripMultiPanelTags(text) {
         return String(text || '').split(',').map(function (t) { return String(t || '').trim(); }).filter(function (t) {
             return t && !/^(?:comic|manga|4koma|multiple views|split screen|panel layout|storyboard|collage|montage|filmstrip|sequence|multiple scenes|分镜|多格|连环画|拼图)$/i.test(t);
+        }).join(', ');
+    }
+    var SCENE_TIME_TAGS = ['sunrise', 'sunset', 'dawn', 'morning', 'noon', 'afternoon', 'evening', 'night', 'midnight', 'day', 'daylight', 'golden hour'];
+    function collapseSceneTimeTags(text) {
+        var kept = false;
+        return String(text || '').split(',').map(function (t) { return String(t || '').trim(); }).filter(function (t) {
+            if (!t) return false;
+            var low = t.toLowerCase();
+            if (SCENE_TIME_TAGS.indexOf(low) < 0) return true;
+            if (kept) return false;
+            kept = true;
+            return true;
         }).join(', ');
     }
     function stripCastAppearance(text, castCount, full) {
@@ -785,6 +844,7 @@
         if (opts.singleScene && !allowComic) {
             if (isNai) {
                 finalPrompt = stripMultiPanelTags(finalPrompt);
+                finalPrompt = collapseSceneTimeTags(finalPrompt);
                 negative = mergePrompt(negative, 'comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence');
             } else if (finalPrompt.indexOf('【单张画面】') < 0) {
                 finalPrompt += '\n【单张画面】只画一个瞬间，不要分镜、多格、连环画、拼图或电影分镜。';
@@ -970,6 +1030,7 @@
         localTags: localTags,
         characterTags: characterTags,
         readNaiRoster: readNaiRoster,
+        ensureLookTags: ensureLookTags,
         applyNaiRoster: applyNaiRoster
     };
 })();

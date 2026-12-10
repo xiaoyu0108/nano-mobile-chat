@@ -729,6 +729,22 @@
                 trImgHtml +
                 mainTitle(isReport ? 'pin' : 'image', '', trTitle, trSub) +
                 trThoughtHtml;
+        } else if (type === 'friendSent') {
+            var fsName = String(cd.friendName || '好友');
+            var fsGender = String(cd.friendGender || '').trim() || '性别未填写';
+            var fsAv = String(cd.friendAvatar || '');
+            var fsInitial = (fsName.trim().charAt(0) || '?');
+            var fsAvHtml = fsAv
+                ? '<img src="' + esc(fsAv) + '" alt="" referrerpolicy="no-referrer" style="width:54px;height:54px;border-radius:50%;object-fit:cover;background:#f2f2f7;flex:none">'
+                : '<div style="width:54px;height:54px;border-radius:50%;background:#f2f2f7;display:flex;align-items:center;justify-content:center;color:#8e8e93;font-size:20px;font-weight:700;flex:none">' + esc(fsInitial) + '</div>';
+            html = header('userPlus', '好友名片', time) +
+                '<div style="display:flex;align-items:center;gap:12px;padding:14px 16px 10px;">'
+                + fsAvHtml
+                + '<div style="min-width:0;flex:1">'
+                + '<div style="font-size:15px;font-weight:700;color:#1c1c1e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(fsName) + '</div>'
+                + '<div style="font-size:11.5px;color:#8e8e93;margin-top:4px">' + esc(fsGender) + '</div>'
+                + '</div></div>'
+                + statusFoot('已发出 · 点击查看悄悄话');
         } else if (type === 'friendRec') {
             var frName = String(cd.recName || '朋友');
             var frSetting = String(cd.recSetting || '').trim();

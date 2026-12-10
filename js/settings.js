@@ -428,9 +428,17 @@ const APP_ICONS = {
     if (bp) {
       bp.style.width = (settings.size || 52) + 'px';
       bp.style.height = (settings.size || 52) + 'px';
-      bp.innerHTML = settings.image
-        ? '<img src="' + esc(settings.image) + '" alt="">'
-        : '<i class="ball-core"></i>';
+      if (!settings.image) {
+        bp.innerHTML = '<i class="ball-core"></i>';
+      } else if (typeof settings.image === 'string' && settings.image.indexOf('data:') === 0) {
+        bp.innerHTML = '<img src="' + esc(settings.image) + '" alt="">';
+      } else if (window.NanoIDB) {
+        window.NanoIDB.get('nanoApiBallImage').then(function (url) {
+          bp.innerHTML = url ? '<img src="' + esc(url) + '" alt="">' : '<i class="ball-core"></i>';
+        });
+      } else {
+        bp.innerHTML = '<i class="ball-core"></i>';
+      }
     }
     var bs = $('ballStyleValue');
     if (bs) bs.textContent = settings.image ? '自定义图片' : '经典样式';
@@ -444,7 +452,13 @@ const APP_ICONS = {
     try {
       var raw = localStorage.getItem('nanoApiBall');
       var s = raw ? JSON.parse(raw) : {};
-      return Object.assign({ enabled: true, size: 52, icon: 'classic', x: null, y: null }, s || {});
+      var out = Object.assign({ enabled: true, size: 52, icon: 'classic', x: null, y: null }, s || {});
+      if (out.image && typeof out.image === 'string' && out.image.indexOf('data:') === 0 && window.NanoIDB) {
+        window.NanoIDB.set('nanoApiBallImage', out.image);
+        out.image = true;
+        try { localStorage.setItem('nanoApiBall', JSON.stringify(out)); } catch (e) {}
+      }
+      return out;
     } catch (e) {
       return { enabled: true, size: 52, icon: 'classic', x: null, y: null };
     }
@@ -1505,15 +1519,26 @@ const APP_ICONS = {
       var f = e.target.files && e.target.files[0];
       if (!f) return;
       resizeImage(f, 240, 'image/png').then(function (url) {
-        var s = readBall();
-        s.image = url;
-        writeBall(s);
-        renderValues();
-        toast('悬浮球样式已更新');
+        if (window.NanoIDB) {
+          window.NanoIDB.set('nanoApiBallImage', url).then(function (ok) {
+            var s = readBall();
+            s.image = ok ? true : url;
+            writeBall(s);
+            renderValues();
+            toast(ok ? '悬浮球样式已更新' : '图片保存失败：本地存储空间不足');
+          });
+        } else {
+          var s = readBall();
+          s.image = url;
+          writeBall(s);
+          renderValues();
+          toast('悬浮球样式已更新');
+        }
       }).catch(function () { toast('图片处理失败'); });
       e.target.value = '';
     });
     on('ballResetStyle', 'click', function () {
+      try { if (window.NanoIDB) window.NanoIDB.del('nanoApiBallImage'); } catch (e) {}
       var s = readBall();
       delete s.image;
       writeBall(s);

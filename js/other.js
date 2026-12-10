@@ -270,6 +270,7 @@
 
     // ===== API 悬浮球设置 =====
     var BALL_KEY = 'nanoApiBall';
+    var BALL_IMAGE_KEY = 'nanoApiBallImage';
     var ballToggle = document.getElementById('apiBallToggle');
     var ballSize = document.getElementById('apiBallSize');
     var ballSizeVal = document.getElementById('apiBallSizeVal');
@@ -285,6 +286,15 @@
         try {
             var raw = localStorage.getItem(BALL_KEY);
             if (raw) Object.assign(s, JSON.parse(raw) || {});
+            // 旧版把整张 PNG 塞在 localStorage 里，容易超限导致“上传后一退出就没了”。
+            // 有 IndexedDB 时迁过去，localStorage 只留一个标记。
+            if (s.image && typeof s.image === 'string' && s.image.indexOf('data:') === 0 && window.NanoIDB) {
+                try {
+                    window.NanoIDB.set(BALL_IMAGE_KEY, s.image);
+                    s.image = true;
+                    localStorage.setItem(BALL_KEY, JSON.stringify(s));
+                } catch (e) {}
+            }
         } catch (e) {}
         return s;
     }
@@ -303,16 +313,27 @@
         var pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
         el.style.setProperty('--pct', pct + '%');
     }
+    function ballResolveImage(s, cb) {
+        if (!s || !s.image) { cb(''); return; }
+        if (typeof s.image === 'string' && s.image.indexOf('data:') === 0) { cb(s.image); return; }
+        if (window.NanoIDB) {
+            window.NanoIDB.get(BALL_IMAGE_KEY).then(function (url) { cb(url || ''); });
+            return;
+        }
+        cb('');
+    }
     function renderBallAppearance(s) {
         if (ballImageDesc) ballImageDesc.textContent = s.image ? '已设置自定义图片' : '未设置 · 使用默认 iOS 圆环';
         if (ballClearImage) ballClearImage.style.display = s.image ? '' : 'none';
         if (ballThumb) {
+            ballThumb.style.backgroundImage = '';
+            ballThumb.classList.remove('has-image');
             if (s.image) {
-                ballThumb.style.backgroundImage = 'url("' + s.image + '")';
-                ballThumb.classList.add('has-image');
-            } else {
-                ballThumb.style.backgroundImage = '';
-                ballThumb.classList.remove('has-image');
+                ballResolveImage(s, function (url) {
+                    if (!url) return;
+                    ballThumb.style.backgroundImage = 'url("' + url + '")';
+                    ballThumb.classList.add('has-image');
+                });
             }
         }
     }
@@ -373,13 +394,22 @@
             if (!file) return;
             fileToBallImage(file).then(function (dataUrl) {
                 if (!dataUrl) return;
-                var s = writeBallSettings({ image: dataUrl });
-                renderBallAppearance(s);
+                if (window.NanoIDB) {
+                    window.NanoIDB.set(BALL_IMAGE_KEY, dataUrl).then(function (ok) {
+                        var s = writeBallSettings({ image: ok ? true : dataUrl });
+                        renderBallAppearance(s);
+                        if (!ok) alert('悬浮球图片保存失败：本地存储空间不足。');
+                    });
+                } else {
+                    var s = writeBallSettings({ image: dataUrl });
+                    renderBallAppearance(s);
+                }
             });
         });
     }
     if (ballClearImage) {
         ballClearImage.addEventListener('click', function () {
+            try { if (window.NanoIDB) window.NanoIDB.del(BALL_IMAGE_KEY); } catch (e) {}
             var s = writeBallSettings({ image: null });
             renderBallAppearance(s);
         });
