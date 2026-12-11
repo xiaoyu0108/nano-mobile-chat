@@ -595,7 +595,7 @@
                         if (cid) qs2 += 'chat=' + encodeURIComponent(cid);
                         if (nm) qs2 += (qs2 ? '&' : '') + 'name=' + encodeURIComponent(nm);
                     } catch (e) {}
-                    qs2 += (qs2 ? '&' : '') + 'from=online&meet=' + Date.now() + '&first=1&v=20261210b';
+                    qs2 += (qs2 ? '&' : '') + 'from=online&meet=' + Date.now() + '&v=20261210b';
                     window.parent.postMessage({
                         type: 'openFullscreen',
                         url: 'offline.html' + (qs2 ? '?' + qs2 : ''),
