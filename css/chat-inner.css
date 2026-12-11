@@ -779,6 +779,43 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
     0%, 60%, 100% { transform: translateY(0); opacity: 0.3; }
     30% { transform: translateY(-6px); opacity: 1; }
 }
+
+/* 流式实时预览：正在输入气泡临时变成思考 + 正文，生成结束后由正式消息替换 */
+.typing-indicator .ti-bubble.live {
+    display: block;
+    min-width: 120px;
+    max-width: min(78vw, 520px);
+    border-radius: 16px;
+    padding: 9px 12px;
+    color: #1c1c1e;
+}
+.typing-indicator .ti-bubble .live-think {
+    margin-bottom: 6px;
+    padding: 6px 8px;
+    border-radius: 9px;
+    background: rgba(120, 120, 128, 0.14);
+    color: #6c6c70;
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 120px;
+    overflow-y: auto;
+}
+.typing-indicator .ti-bubble .live-think[hidden] { display: none; }
+.typing-indicator .ti-bubble .live-text {
+    font-size: 14px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 300px;
+    overflow-y: auto;
+}
+.typing-indicator .ti-bubble .live-text:empty::after {
+    content: '…';
+    color: #8e8e93;
+}
+.typing-indicator .ti-bubble.has-think .live-text:empty::after { content: '思考中…'; font-size: 12px; }
 /* 浠绘剰寮圭獥/娴眰鎵撳紑鏃堕殣钘忓簳閮ㄨ緭鍏ユ爮锛岄伩鍏嶈搴曢儴寮圭獥閬尅 */
 body.popup-open .bottom-bar { display: none !important; }
 .bottom-bar {

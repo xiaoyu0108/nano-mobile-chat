@@ -438,6 +438,36 @@ button:active{opacity:.55}
 .typing-card .typing-stop::after{content:'';position:absolute;top:50%;left:50%;width:9px;height:9px;border-radius:2px;background:#fff;transform:translate(-50%,-50%)}
 .typing-card .typing-stop:active{transform:scale(.9)}
 
+/* 流式实时预览：思考先出，正文接着出，生成结束后由正式卡片替换 */
+.typing-card.streaming .live-reply{
+  margin:2px 0 4px;
+  padding:0 2px;
+  text-align:left;
+}
+.typing-card .live-think{
+  margin-bottom:6px;
+  padding:7px 9px;
+  border-radius:10px;
+  background:rgba(120,120,128,.13);
+  color:#6c6c70;
+  font-size:11px;
+  line-height:1.5;
+  white-space:pre-wrap;
+  word-break:break-word;
+  max-height:140px;
+  overflow-y:auto;
+}
+.typing-card .live-text{
+  font-size:14px;
+  line-height:1.62;
+  color:var(--ink,#1c1c1e);
+  white-space:pre-wrap;
+  word-break:break-word;
+  max-height:45vh;
+  overflow-y:auto;
+}
+
+
 
 /* ===== 让内置主题的变量也作用到卡片底栏按钮与剧情选项 ===== */
 .action{color:var(--ink, #a89094)}

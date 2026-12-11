@@ -39,7 +39,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" media="print" onload="this.media='all'">
     <link rel="stylesheet" href="common.css">
     <link rel="stylesheet" href="css/adult-gate.css?v=20261204a">
-    <link rel="stylesheet" href="css/account.css?v=20261204a">
+    <link rel="stylesheet" href="css/account.css?v=20261211a">
     <style>
         /* ===== 登录弹窗 · 黑白灰 ===== */
         .nacc-overlay {
@@ -4475,8 +4475,132 @@ setTimeout(function () {
                     try { if (senderWin && senderWin.postMessage) senderWin.postMessage({ type: doneType, token: token, result: result }, '*'); } catch (e) {}
                 };
                 try {
+                    var __wantsStream = false;
+                    try { var __pb = JSON.parse(data.body || '{}'); __wantsStream = !!(__pb && __pb.stream === true); } catch (e) {}
+                    var __sentLen = 0;
+                    var __lastDeltaAt = 0;
+                    var __sendDelta = function(content, reasoning, finish, force) {
+                        try {
+                            if (!senderWin || !senderWin.postMessage) return;
+                            // 长文流式不要每个 token 都 postMessage 一次，否则 1~2 万字时会把界面拖卡。
+                            var __now = Date.now();
+                            if (!force && __now - __lastDeltaAt < 90) return;
+                            __lastDeltaAt = __now;
+                            var c = String(content || '');
+                            var delta = c.length > __sentLen ? c.slice(__sentLen) : '';
+                            __sentLen = Math.max(__sentLen, c.length);
+                            if (data.stream && delta) {
+                                senderWin.postMessage({ type: 'chatApiStream', token: token, delta: delta }, '*');
+                            }
+                            senderWin.postMessage({ type: 'chatApiDelta', token: token, content: c, reasoning: reasoning || '', finish: finish || '' }, '*');
+                        } catch (e) {}
+                    };
+                    var __streamResult = function(content, reasoning, finish) {
+                        return {
+                            ok: true, status: 200,
+                            text: JSON.stringify({ choices: [{ message: { content: content || '', reasoning_content: reasoning || '' }, finish_reason: finish || 'stop' }] })
+                        };
+                    };
                     fetch(data.url, { method: data.method || 'POST', headers: data.headers || {}, body: data.body, signal: apiCtrl ? apiCtrl.signal : undefined })
                         .then(function(resp) {
+                            // 子页面开了流式：外壳边读边把增量 postMessage 回去，聊天界面才能实时显示。
+                            if (resp.ok && __wantsStream && senderWin && resp.body && typeof resp.body.getReader === 'function') {
+                                var reader = resp.body.getReader();
+                                var decoder = new TextDecoder('utf-8');
+                                var buf = '', raw = '', content = '', reasoning = '', finish = '', sawSSE = false, sawDone = false, errMsg = '';
+                                var applyObj = function(o) {
+                                    if (!o || typeof o !== 'object') return;
+                                    if (o.error) {
+                                        var __em = (o.error && (o.error.message || o.error)) || o.message || 'stream error';
+                                        errMsg = String(typeof __em === 'string' ? __em : JSON.stringify(__em));
+                                        return;
+                                    }
+                                    if (/^content_block_delta$/i.test(String(o.type || ''))) {
+                                        if (o.delta && typeof o.delta.text === 'string') content += o.delta.text;
+                                        else if (o.delta && typeof o.delta.thinking === 'string') reasoning += o.delta.thinking;
+                                        return;
+                                    }
+                                    if (/^content_block_start$/i.test(String(o.type || ''))) {
+                                        if (o.content_block && typeof o.content_block.text === 'string') content += o.content_block.text;
+                                        else if (o.content_block && typeof o.content_block.thinking === 'string') reasoning += o.content_block.thinking;
+                                        return;
+                                    }
+                                    if (/^message_delta$/i.test(String(o.type || ''))) {
+                                        if (o.delta && o.delta.stop_reason) finish = o.delta.stop_reason === 'max_tokens' ? 'length' : String(o.delta.stop_reason);
+                                        return;
+                                    }
+                                    var ch = (o.choices && o.choices[0]) || {};
+                                    var d = ch.delta || ch.message || {};
+                                    if (typeof d.content === 'string') content += d.content;
+                                    else if (Array.isArray(d.content)) content += d.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
+                                    if (typeof d.reasoning_content === 'string') reasoning += d.reasoning_content;
+                                    else if (typeof d.reasoning === 'string') reasoning += d.reasoning;
+                                    if (ch.finish_reason) finish = String(ch.finish_reason);
+                                };
+                                var takeLine = function(line) {
+                                    var m = /^\s*data:\s?(.*)$/.exec(line);
+                                    if (!m) return;
+                                    sawSSE = true;
+                                    var p = String(m[1] || '').trim();
+                                    if (!p) return;
+                                    if (p === '[DONE]') { sawDone = true; return; }
+                                    try { applyObj(JSON.parse(p)); } catch (e) {}
+                                };
+                                var pump = function() {
+                                    return reader.read().then(function(r) {
+                                        if (!r.done) {
+                                            var text = decoder.decode(r.value, { stream: true });
+                                            raw += text;
+                                            buf += text;
+                                            var idx, changed = false, before = content.length + reasoning.length;
+                                            while ((idx = buf.indexOf('\n')) >= 0) {
+                                                var line = buf.slice(0, idx);
+                                                buf = buf.slice(idx + 1);
+                                                if (line.endsWith('\r')) line = line.slice(0, -1);
+                                                takeLine(line);
+                                            }
+                                            if (content.length + reasoning.length !== before || !sawSSE) __sendDelta(content, reasoning, finish);
+                                            return pump();
+                                        }
+                                        var tail = decoder.decode();
+                                        if (tail) { raw += tail; buf += tail; }
+                                        if (buf) takeLine(buf);
+                                        // 中转忽略 stream、直接回整段 JSON/纯文本：按普通响应解析。
+                                        if (!sawSSE) {
+                                            var rawText = String(raw || '').trim();
+                                            var j = null;
+                                            try { j = JSON.parse(rawText.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')); } catch (e) {}
+                                            if (j && j.choices && j.choices[0]) {
+                                                var msg = j.choices[0].message || {};
+                                                if (typeof msg.content === 'string') content = msg.content;
+                                                else if (Array.isArray(msg.content)) content = msg.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
+                                                reasoning = msg.reasoning_content || msg.reasoning || '';
+                                                finish = j.choices[0].finish_reason || '';
+                                            } else if (j && Array.isArray(j.content)) {
+                                                content = j.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
+                                                finish = j.stop_reason === 'max_tokens' ? 'length' : (j.stop_reason || '');
+                                            } else if (rawText) {
+                                                content = rawText;
+                                            }
+                                        }
+                                        if (sawSSE && !finish && !sawDone) finish = 'length';
+                                        __sendDelta(content, reasoning, finish, true);
+                                        if (!content && !reasoning && errMsg) {
+                                            return { ok: false, status: 200, error: errMsg };
+                                        }
+                                        return __streamResult(content, reasoning, finish);
+                                    }).catch(function(err) {
+                                        // 已经收到一部分内容就保留下来，交给子页面自动续写；完全没内容才报错。
+                                        if (content || reasoning) {
+                                            var rr = __streamResult(content, reasoning, finish || 'length');
+                                            rr.__incomplete = true;
+                                            return rr;
+                                        }
+                                        throw err;
+                                    });
+                                };
+                                return pump();
+                            }
                             return resp.text().then(function(t) { return { ok: resp.ok, status: resp.status, text: t }; });
                         })
                         .catch(function(err) {
@@ -5710,7 +5834,7 @@ setTimeout(function () {
 <script src="js/user-scope.js?v=20261102a"></script>
 <script src="js/nano-notify.js?v=20261112a"></script>
 <script src="js/nano-push.js?v=20261117a"></script>
-<script src="js/nano-prompts.js?v=20261210b"></script>
+<script src="js/nano-prompts.js?v=20261211a"></script>
 <script src="js/ios-bridge.js?v=20261027k"></script>
 <script src="js/auto-push-bridge.js?v=20261205a"></script>
 <script>
@@ -5874,7 +5998,7 @@ setTimeout(function () {
     })();
     </script>
 <script src="js/adult-gate.js?v=20261025g"></script>
-<script src="js/account.js?v=20261208a"></script>
+<script src="js/account.js?v=20261211a"></script>
 <script>
 // 自动备份调度：只有开启后才加载一个隐藏的备份页，在 App 打开期间按间隔上传。
 // 完全退出 App 后网页无法后台运行，下次打开会补一次。

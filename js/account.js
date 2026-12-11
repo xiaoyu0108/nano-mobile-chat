@@ -990,7 +990,7 @@
     if (showClaim) {
       claimHtml = pageSection('管理员验证', '只有知道服务端 ACCOUNT_ADMIN_TOKEN 的人才能把当前账号升级为管理员。',
         '<label class="nacc-field"><span class="nacc-field-label">管理员密钥</span>' +
-        '<input class="nacc-input" id="naccClaimToken" type="password" autocomplete="off" placeholder="ACCOUNT_ADMIN_TOKEN"></label>' +
+        '<input class="nacc-input" id="naccClaimToken" type="text" data-masked-key="1" autocomplete="off" placeholder="ACCOUNT_ADMIN_TOKEN"></label>' +
         '<div class="nacc-actions"><button type="button" class="nacc-btn nacc-btn-primary" id="naccClaimBtn">升级为管理员</button></div>');
     }
 

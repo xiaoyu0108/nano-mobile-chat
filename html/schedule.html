@@ -22,6 +22,9 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans)
 body{max-width:520px;margin:0 auto;min-height:100vh;touch-action:manipulation}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* 密钥 / Token 输入：假圆点遮盖，不触发系统安全键盘 */
+input[data-masked-key="1"]{-webkit-text-security:disc;text-security:disc;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",Arial,sans-serif!important}
+input[data-masked-key="0"]{-webkit-text-security:none;text-security:none}
 
 /* ---------- 顶栏 ---------- */
 .top{display:flex;justify-content:space-between;align-items:center;padding:calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 14px) 20px 4px}
@@ -1149,11 +1152,11 @@ function settingsSheet(){
   <div class="hr"></div><h3 class="sh2" style="font-size:15px;margin-top:14px">文本接口（兼容 OpenAI）</h3>
   <p class="sub">用于刷新日程。不填则使用本地随机生成。</p>
   <label class="l">地址</label><input id="s_turl" value="${v('textUrl')}" placeholder="https://xxx/v1">
-  <div class="two"><div><label class="l">Key</label><input id="s_tkey" type="password" value="${v('textKey')}"></div><div><label class="l">模型</label><input id="s_tmodel" value="${v('textModel')}"></div></div>
+  <div class="two"><div><label class="l">Key</label><input id="s_tkey" type="text" data-masked-key="1" value="${v('textKey')}"></div><div><label class="l">模型</label><input id="s_tmodel" value="${v('textModel')}"></div></div>
   <div class="hr"></div><h3 class="sh2" style="font-size:15px;margin-top:14px">生图接口（兼容 OpenAI）</h3>
   <p class="sub">不填则生成黑白示意图。接口需允许浏览器跨域访问。Key 只保存在这台设备的浏览器里。</p>
   <label class="l">地址</label><input id="s_iurl" value="${v('imgUrl')}" placeholder="https://xxx/v1">
-  <div class="two"><div><label class="l">Key</label><input id="s_ikey" type="password" value="${v('imgKey')}"></div><div><label class="l">模型</label><input id="s_imodel" value="${v('imgModel')}"></div></div>
+  <div class="two"><div><label class="l">Key</label><input id="s_ikey" type="text" data-masked-key="1" value="${v('imgKey')}"></div><div><label class="l">模型</label><input id="s_imodel" value="${v('imgModel')}"></div></div>
   <label class="l">尺寸</label><input id="s_isize" value="${v('imgSize')}">
   <button class="btn" data-a="savesettings">保存设置</button>
   <div class="hr"></div><h3 class="sh2" style="font-size:15px;margin-top:14px">数据</h3>

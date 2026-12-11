@@ -346,3 +346,14 @@
 
 .cloud-backup-page .nav-icon-btn{color:#3a3a3c;}
 
+/* 密钥 / Token 输入：用假圆点遮盖，避免触发系统安全键盘（不是 type=password） */
+input[data-masked-key="1"] {
+    -webkit-text-security: disc;
+    text-security: disc;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", Arial, sans-serif !important;
+}
+input[data-masked-key="0"] {
+    -webkit-text-security: none;
+    text-security: none;
+}
+

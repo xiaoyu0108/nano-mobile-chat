@@ -1917,9 +1917,9 @@
         // 新用户默认开启思维链，并使用内置的 1~7 结构化自检；老用户显式关闭仍尊重。
         const cotOn = (cotSaved === null || cotSaved === undefined) ? true : !!cotSaved;
         if (cotOn) {
-            prompt += '\n【思维链 · 已开启（每一轮都必须做，哪怕只回一句话）】\n';
-        prompt += '你本轮回复的**第一个字符必须是 <think>**，先完成思考，再用 </think> 收尾，思考必须独占在正文之前。\n';
-        prompt += '格式固定为 <think>...</think>，只允许出现这一组；不要用 [think]、【思考】、（）或其它写法。\n';
+            prompt += '\n【思维链 · 已开启（推荐先想再写；不擅长格式时可以省略思考，直接写正文）】\n';
+        prompt += '如果本轮要思考，把思考放在最前面的 <think> 和 </think> 之间，思考结束后再写正文。\n';
+        prompt += '格式尽量用 <think>...</think>；实在写不出可省略，优先保证正文自然、完整。\n';
             if (cotPrompt) {
                 const __builtinCotText = (window.NanoBuiltinCot && window.NanoBuiltinCot.content) || '';
                 const __builtinCotName = (window.NanoBuiltinCot && window.NanoBuiltinCot.name) || '';
@@ -1933,7 +1933,7 @@
                 }
             }
             // 不管有没有自定义预设，thinking 都必须是一份逐项自检清单，而不是心声。
-            prompt += 'thinking 必须按 1~7 的顺序逐条写「检查结论 + 决定」，每条一行、用编号开头：\n';
+            prompt += 'thinking 尽量按 1~7 的顺序逐条写「检查结论 + 决定」，每条一行、用编号开头：\n';
             prompt += '1. 全局 prompt / 全局设置 / 基础设定：本轮生效的硬规则、称呼、关系、禁词、回复长度/条数等。\n';
             prompt += '2. 文风 / 写作风格：本轮选定的文风，以及具体的句长、分段、对白比例、节奏；不能只写文风名。\n';
             prompt += '3. 世界书：先检查全局世界书，再检查本角色绑定的单人世界书；哪些关键词触发了哪些条目？世界观、身份关系、称呼、禁忌、尺度、专有名词分别是什么？\n';
@@ -1941,13 +1941,13 @@
             prompt += '5. 剧情判断：上一轮发生了什么、对方此刻的情绪/意图、本轮最自然的一步是什么；不要重开话题或重复上一轮。\n';
             prompt += '6. 禁词 / 红线检索：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、三连排比、替对方说话/写心理、重复前文；发现就改。\n';
             prompt += '7. 本轮计划与自检：要发的具体气泡、语气、动作/卡片和情绪落点；最后确认 1~6 都检查过，thinking 只写结论不写心声，格式完整。\n';
-            prompt += '必须严格套用下面的骨架，只把冒号后的内容换成你本轮的检查结论：\n';
+            prompt += '尽量套用下面的骨架，只把冒号后的内容换成你本轮的检查结论；写不全就少写，不要硬凑：\n';
             prompt += '<think>\n1. 全局检查：…\n2. 文风：…\n3. 世界书：…\n4. OOC：…\n5. 剧情：…\n6. 禁词/红线：…\n7. 本轮计划：…\n</think>\n';
-            prompt += '如果某一项没有可检查的内容，就写「无 / 未触发」，但 1~7 的编号一个都不能少、不能合并。\n';
+            prompt += '如果某一项没有可检查的内容，就写「无 / 未触发」，尽量保留 1~7 编号；如果实在写不全，宁可少写，也不能空回或把思考写成正文。\n';
             prompt += 'thinking 只写分析、判断、计划和下一步，绝对不要写成心声、情绪独白、身体感受或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想… / 看着他…」这类句子。\n';
             prompt += 'thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
         prompt += '</think> 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
-        prompt += '顺序固定为「<think>…</think> → 正文 → [heart:…]」：思维链在最前，正文在中间，心声在最后；绝对禁止把 <think> 或思考内容放到正文后面，也绝对禁止重复输出 <think>；缺少 <think> 视为本轮不合格。\n';
+        prompt += '顺序尽量为「<think>…</think> → 正文 → [heart:…]」：思维链在最前，正文在中间，心声在最后；不要重复输出 <think>。缺少 <think> 不影响正文，但绝不能空回或只输出标签。\n';
         prompt += '写完 </think> 后必须先输出真正的正文（含卡片、心愫、特殊格式），最后再输出 [heart:…]；绝不能停在思维链或只输出标签，也不允许空回。\n';
         } else {
             // 思维链关闭：明确禁止任何思考标记，避免模型把 [think] 当作口头禅漏进正文
@@ -1967,12 +1967,12 @@
         } catch (e) {}
 
         const gPronoun = getGenderPronoun(gender);
-        prompt += '\n【心声 · 手记（每次回复必须附带，强制项，不可省略，两段都不可为空）】\n';
-        prompt += '放在整条回复的最后（正文、卡片、心愫、特殊格式全部写完之后），单独输出一行，格式严格为 [heart:此刻印象||心声独白]（若下面还有「附加板块」要求，则在这一行之后继续输出板块）：\n';
+        prompt += '\n【心声 · 手记（尽量附带；正文优先，写不出可以省略，不要为凑格式空回）】\n';
+        prompt += '放在整条回复的最后（正文、卡片、心愫、特殊格式全部写完之后），单独输出一行，格式尽量为 [heart:此刻印象||心声独白]（若下面还有「附加板块」要求，则在这一行之后继续输出板块）：\n';
         prompt += '- 此刻印象：0-30字，第三人称电影感画面，写你此刻在哪、穿什么、在做什么动作。' +
             (gender && gender !== '未知' ? ('（你性别' + gender + '，但文字里不要写出性别字）') : '') +
             '。【严禁】以“男/女/他/她/男人/女人/男的/女的”等性别或人称词开头或作前缀（例如绝不能写“男靠在窗边”“女穿着衬衫”），必须直接以画面开头，例如“坐在窗边，白衬衫微敞，指尖轻叩桌面”。不要用关联词。【严禁】霸总/AI 网文腔的生理特写：低吼、揉碎、掐腰、红着眼、哑声、眸色一沉、危险地眯眼、喉结滚动等，也不要写身体部位特写或性暗示。\n';
-        prompt += '- 心声独白：用第一人称"我"写，必须写满90字以上，写你发出上面这轮消息时真实的心理活动，像随手记的私人日记：平实、口语化，可以有跳跃、迟疑、反问、自嘲。禁止出现AI、模型、助手、系统等词；不要追求文采，越像普通人心里随口想的话越好。\n';
+        prompt += '- 心声独白：用第一人称"我"写，尽量写 60 字以上（写不够也以正文完整为先），写你发出上面这轮消息时真实的心理活动，像随手记的私人日记：平实、口语化，可以有跳跃、迟疑、反问、自嘲。禁止出现AI、模型、助手、系统等词；不要追求文采，越像普通人心里随口想的话越好。\n';
         prompt += '- 【心声独白 · 禁止咯噔文学】不要用“突然/忽然/猛地/刹那间”制造戏剧化转折，不要写“心里一下子就空了/凉了/明白了”“全世界都安静了”“空气突然安静”“心口一紧”“原来……”“那一刻我懂了”这类一惊一乍、故作深情的句子。就用平实的话把真实的念头讲清楚，不煽情、不升华、不总结。\n';
         prompt += '- 【心声独白 · 去油腻、去 AI 八股】遵守前面的全局红线：不写霸总/占有欲/命令式索抱索亲，不写“别怕、有我在、我接住你、我都听着呢、刺我”这类套话，不写露骨或性暗示；心声是普通人真实的私下念头，不是霸总独白，也不是讨好型舔狗。\n';
         prompt += '- 示例（只说明格式与结构，内容必须结合本轮对话和你的设定重新写，绝不能照抄，每轮此刻印象都要不同）：\n';
@@ -2091,7 +2091,7 @@
         }
         prompt += '\n【回复前自检】1) 这段话像不像【角色人设】里的人会说的？2) 有没有违背或漏掉【世界书】里相关设定？3) 有没有用到最近的【长期记忆】？4) 有没有在不合适的场合主动开黄腔或油腻？有就收住；但对方主动推进的成年人亲密话题不要回避、不要说教、不要过度敏感。答不上来就重新组织，再输出。\n';
         prompt += '\n现在开始和' + user + '对话。做你自己，自然一点。';
-        prompt += ' 再次强调：每一轮回复都必须先写完整正文（含卡片/心愫/特殊格式），最后再输出 [heart:此刻印象||心声独白]，两段都要写内容，不可省略；若有「附加板块」，也要在每个板块的 [section:名]...[/section] 里写全。';
+        prompt += ' 再次强调：正文永远优先，先写完整正文（含卡片/心愫/特殊格式），最后再尽量附带 [heart:此刻印象||心声独白]；心声写不全可以省略，不能为了凑心声而空回或写坏正文。若有「附加板块」，能写就写，写不全不影响正文。';
 
         // 月潮：只有用户给这个角色开放权限时，才把经期记录交给 TA
         try {
@@ -2112,7 +2112,8 @@
 
         prompt += '\n\n【输出前最终自检 · 最高优先级】把下面几项过一遍再输出：①语气像普通人，没有命令、油腻称呼（女人/姑娘/女孩/丫头/低吼/揉碎/下巴抵在头顶/乖/听话）；②没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；③没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；④没有“这就够了/我接住你/你不一样”这类套话；⑤没有替用户做决定。' + (__vFreq !== 'off' ? ' 语音必须用 [voice:秒数|内容] 标签，严禁写成“对方发了一条语音（时长x秒），内容是：…”这种描述句。' : ' 本轮语音气泡已关闭，不要输出 [voice:…]。') + ' 发现任何一条就删掉重写。';
         if (cotOn) {
-            prompt += '\n【输出顺序与完整性 · 最优先】本轮必须在同一条回复里一次性完整输出，顺序固定为：<think>…</think>（思维链）→ 正文（对话气泡，含卡片、[xinsu:…] 心愫、语音/表情等特殊格式）→ [heart:…]（心声手记，放在最后）。① 第一个字符必须是 <think>，按 1~7 编号写检查结论；② 写完 </think> 后必须先写正文，正文必须非空；③ 最后才写 [heart:…]；④ 禁止中途停止、禁止只输出思维链/心声/标签而没有正文、禁止空回复；⑤ 不要因为长就截断或省略，长度不够时优先保证正文气泡完整，再写心声。thinking 只写检查、判断、决定和计划，绝不能写成心声、情绪独白、身体感受或剧情；缺 <think>、缺正文或写成心声都算本轮不合格。';
+            prompt += '\n【输出顺序与完整性 · 最优先】正文永远比标签重要。推荐顺序：<think>…</think>（可选）→ 正文（对话气泡，含卡片、[xinsu:…] 心愫、语音/表情等特殊格式）→ [heart:…]（可选，放在最后）。① 有思考才写 <think>，没有就省略；② 正文必须非空、自然、完整；③ 禁止只输出思维链/心声/标签而没有正文，禁止空回复；④ 不要因为长就截断或省略，长度不够时优先保证正文气泡完整，再考虑心声。thinking 只写判断和计划，绝不能写成心声、情绪独白、身体感受或剧情；<think> 或 [heart] 缺失不算失败。';
+            prompt += '\n【格式兼容 · 最优先】正文永远最重要：能力足够的模型仍按推荐顺序写；如果模型不擅长标签，直接写正文也可以，不要硬凑。标签写不全、编号不全、没有思维链、没有心声，都不算失败；空回、只输出标签、把思考/分析当正文，才算失败。';
         }
         return prompt;
     }
@@ -5495,10 +5496,10 @@
     function extractTagsFromText(text) {
         text = String(text == null ? '' : text).replace(/\[reply\s*\]/gi, '[reply:]');
         // 兼容全角括号 / 全角冒号：Claude、Gemini 偶尔会写成【voice：8|…】或 [语音：8|…]
-        text = text.replace(/[【［]\s*(voice|语音|语音消息|transfer|gift|call|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*[:：]\s*([^】］]*?)\s*[】］]/gi, function (m, k, v) {
+        text = text.replace(/[【［]\s*(voice|语音|语音消息|transfer|gift|call|heart|心声|xinsu|心愫|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*[:：]\s*([^】］]*?)\s*[】］]/gi, function (m, k, v) {
             return '[' + k + ':' + v + ']';
         });
-        text = text.replace(/\[(voice|语音|语音消息|transfer|gift|call|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*：\s*/gi, '[$1:');
+        text = text.replace(/\[(voice|语音|语音消息|transfer|gift|call|heart|心声|xinsu|心愫|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*：\s*/gi, '[$1:');
         const results = [];
         let cleaned = text;
 
@@ -5945,7 +5946,83 @@
         if (el) el.addEventListener('click', function (e) { if (e.target === el) closeIvSheet(id); });
     });
 
+    // ===== 流式实时预览：直接占用「正在输入」气泡，边生成边显示思考与正文 =====
+    const TI_BUBBLE_DEFAULT = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+    let liveReplyState = { content: '', reasoning: '' };
+    let liveReplyRaf = 0;
+    function liveStripThinkText(s) {
+        let t = String(s || '');
+        t = t.replace(/<think(?:ing)?[\s\S]*?<\/think(?:ing)?>/gi, '');
+        t = t.replace(/<think(?:ing)?[\s\S]*$/i, '');
+        t = t.replace(/\[think(?:ing)?[\s\S]*?\[\/think(?:ing)?\]/gi, '');
+        t = t.replace(/\[think(?:ing)?[\s\S]*$/i, '');
+        return t.replace(/^\s+/, '');
+    }
+    function liveEmbeddedThink(s) {
+        const m = String(s || '').match(/<\s*(think(?:ing)?|思考|思维链)\s*>([\s\S]*?)(?:<\s*\/\s*\1\s*>|$)/i);
+        return m ? String(m[2] || '') : '';
+    }
+    function ensureLiveBubble() {
+        if (!typingIndicator) return null;
+        const tb = typingIndicator.querySelector('.ti-bubble');
+        if (!tb) return null;
+        if (!tb.classList.contains('live')) {
+            tb.classList.add('live');
+            tb.textContent = '';
+            const th = document.createElement('div');
+            th.className = 'live-think';
+            th.hidden = true;
+            const tx = document.createElement('div');
+            tx.className = 'live-text';
+            tb.appendChild(th);
+            tb.appendChild(tx);
+        }
+        return tb;
+    }
+    function paintLiveReply() {
+        const tb = ensureLiveBubble();
+        if (!tb) return;
+        const th = tb.querySelector('.live-think');
+        const tx = tb.querySelector('.live-text');
+        if (!th || !tx) return;
+        let content = String(liveReplyState.content || '');
+        let reason = String(liveReplyState.reasoning || '');
+        if (!reason) reason = liveEmbeddedThink(content);
+        content = liveStripThinkText(content);
+        if (reason.trim()) {
+            th.hidden = false;
+            th.textContent = '思考中…\n' + reason.trim();
+        } else {
+            th.hidden = true;
+            th.textContent = '';
+        }
+        tx.textContent = content;
+        tb.classList.toggle('has-think', !th.hidden);
+        try { th.scrollTop = th.scrollHeight; tx.scrollTop = tx.scrollHeight; } catch (e) {}
+        try { scrollToBottom(); } catch (e) {}
+    }
+    function updateLiveReply(payload) {
+        if (!payload || isNanoChat) return;
+        if (payload.content != null) liveReplyState.content = String(payload.content);
+        if (payload.reasoning != null) liveReplyState.reasoning = String(payload.reasoning);
+        if (liveReplyRaf) return;
+        liveReplyRaf = requestAnimationFrame(function () {
+            liveReplyRaf = 0;
+            paintLiveReply();
+        });
+    }
+    function resetLiveReply() {
+        if (liveReplyRaf) { try { cancelAnimationFrame(liveReplyRaf); } catch (e) {} liveReplyRaf = 0; }
+        liveReplyState = { content: '', reasoning: '' };
+        if (!typingIndicator) return;
+        const tb = typingIndicator.querySelector('.ti-bubble');
+        if (!tb) return;
+        tb.classList.remove('live', 'has-think');
+        tb.innerHTML = TI_BUBBLE_DEFAULT;
+    }
+
     function showTyping() {
+        resetLiveReply();
         if (isNanoChat) {
             try {
                 typingIndicator.classList.add('nano-thinking');
@@ -5973,6 +6050,7 @@
 
     function hideTyping() {
         typingIndicator.classList.remove('active');
+        resetLiveReply();
         // 把“正在输入”节点移回消息容器外，并强制重绘一次，
         // 避免安卓 WebView 上最后几条消息残留旧像素（文字乱、头像点不动）。
         try {
@@ -11302,7 +11380,7 @@
 
     // 嵌入聊天 iframe 时优先交给父页面发起（切页/离开也能后台生成、各会话互不污染），
     // 父页面通道失败再本页直接 fetch 兜底；顶层页面直接 fetch。
-    function sendChatRequest(payload) {
+    function sendChatRequest(payload, onDelta) {
         let ctrl = null;
         try {
             if (typeof AbortController !== 'undefined') {
@@ -11327,7 +11405,35 @@
 
         const directSend = function () {
             return fetch(payload.url, { method: payload.method, headers: payload.headers, body: payload.body, signal: ctrl ? ctrl.signal : undefined })
-                .then(function (r) { return r.text().then(function (t) { return { ok: r.ok, status: r.status, text: t }; }); })
+                .then(function (r) {
+                    // 只有开了流式输出、并且真的是 SSE 时才走增量读取；否则保持原来的整段 JSON。
+                    if (r.ok && payloadStreamEnabled(payload) && typeof onDelta === 'function' &&
+                        r.body && typeof r.body.getReader === 'function') {
+                        return readChatResponseStream(r, onDelta).then(function (sr) {
+                            const st = sr.state;
+                            if (!st.content && !st.reasoning) {
+                                // 流里没有任何内容：把错误/空回原因交给上层统一提示。
+                                return {
+                                    ok: false,
+                                    status: sr.aborted ? 0 : r.status,
+                                    aborted: !!sr.aborted,
+                                    error: sr.error || (sr.aborted ? '已停止生成' : '流式响应没有返回内容'),
+                                    __streamed: true,
+                                    __incomplete: !!sr.incomplete
+                                };
+                            }
+                            return {
+                                ok: true,
+                                status: r.status,
+                                text: streamStateToText(st),
+                                __streamed: true,
+                                __incomplete: !!sr.incomplete,
+                                __streamError: sr.error || ''
+                            };
+                        });
+                    }
+                    return r.text().then(function (t) { return { ok: r.ok, status: r.status, text: t }; });
+                })
                 .catch(function (err) {
                     const aborted = !!(ctrl && ctrl.signal && ctrl.signal.aborted) || !!(err && (err.name === 'AbortError' || /abort/i.test(String((err && err.message) || ''))));
                     return { ok: false, status: 0, error: aborted ? '已停止生成' : String((err && err.message) || err), __netErr: !aborted, aborted: aborted };
@@ -11337,7 +11443,7 @@
         // 嵌入聊天 iframe 时：优先交给父页面发起。这样切换到别的会话或关掉浮层时，本会话的回复
         // 仍在父页面后台完成、按 token 缓存结果，各会话互不污染；回到本会话再用同一 token 取回。
         if (window.parent !== window) {
-            return sendChatRequestViaParent(payload, '').then(function (r) {
+            return sendChatRequestViaParent(payload, '', onDelta).then(function (r) {
                 if (r && r.ok) { cleanup(); return r; }
                 if (r && r.aborted) { cleanup(); return r; }
                 if (r && r.status && r.status >= 400) { cleanup(); return r; } // 服务器已响应，直接抛给上层
@@ -11353,7 +11459,7 @@
         return directSend().then(function (res) { cleanup(); return res; });
     }
 
-    function sendChatRequestViaParent(payload, firstErr) {
+    function sendChatRequestViaParent(payload, firstErr, onDelta) {
         return new Promise(function(resolve) {
             const resultKey = 'chat_api_result_' + payload.token;
             let settled = false;
@@ -11392,6 +11498,19 @@
                 if (d.type === 'chatApiStart' && d.token === payload.token) {
                     started = true;
                     if (ackTimer) { clearTimeout(ackTimer); ackTimer = null; }
+                    return;
+                }
+                if (d.type === 'chatApiDelta' && d.token === payload.token) {
+                    if (typeof onDelta === 'function') {
+                        try {
+                            onDelta({
+                                content: String(d.content || ''),
+                                reasoning: String(d.reasoning || ''),
+                                finish: String(d.finish || ''),
+                                done: false
+                            });
+                        } catch (err) {}
+                    }
                     return;
                 }
                 if (d.type === 'chatApiDone' && d.token === payload.token) {
@@ -12149,6 +12268,137 @@
         }
     }
 
+    // ===== 真流式：边读 SSE 边把增量交给界面 =====
+    // 以前虽然请求了 stream:true，但要等整段响应读完再解析，界面只能在最后一次性出现，
+    // 看起来就像“思考完才一起输出”。这里改成逐块读取，正文和思考都能实时刷新。
+    function payloadStreamEnabled(payload) {
+        try {
+            const body = JSON.parse(String((payload && payload.body) || '{}'));
+            return !!(body && body.stream === true);
+        } catch (e) { return false; }
+    }
+
+    function applyStreamObject(o, st) {
+        if (!o || typeof o !== 'object') return;
+        if (o.error) {
+            const em = (o.error && (o.error.message || o.error)) || o.message || 'stream error';
+            st.error = String(typeof em === 'string' ? em : JSON.stringify(em));
+            return;
+        }
+        // Anthropic 原生流
+        if (/^content_block_delta$/i.test(String(o.type || ''))) {
+            if (o.delta && typeof o.delta.text === 'string') st.content += o.delta.text;
+            else if (o.delta && typeof o.delta.thinking === 'string') st.reasoning += o.delta.thinking;
+            return;
+        }
+        if (/^content_block_start$/i.test(String(o.type || ''))) {
+            if (o.content_block && typeof o.content_block.text === 'string') st.content += o.content_block.text;
+            else if (o.content_block && typeof o.content_block.thinking === 'string') st.reasoning += o.content_block.thinking;
+            return;
+        }
+        if (/^message_delta$/i.test(String(o.type || ''))) {
+            if (o.delta && o.delta.stop_reason) st.finish = o.delta.stop_reason === 'max_tokens' ? 'length' : String(o.delta.stop_reason);
+            return;
+        }
+        if (/^error$/i.test(String(o.type || ''))) {
+            const em = (o.error && (o.error.message || o.error)) || 'stream error';
+            st.error = String(typeof em === 'string' ? em : JSON.stringify(em));
+            return;
+        }
+        // OpenAI 兼容流（delta 或一次性 message 都能处理）
+        const ch = (o.choices && o.choices[0]) || {};
+        const d = ch.delta || ch.message || {};
+        if (typeof d.content === 'string') st.content += d.content;
+        else if (Array.isArray(d.content)) st.content += d.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
+        if (typeof d.reasoning_content === 'string') st.reasoning += d.reasoning_content;
+        else if (typeof d.reasoning === 'string') st.reasoning += d.reasoning;
+        if (ch.finish_reason) st.finish = String(ch.finish_reason);
+    }
+
+    function readChatResponseStream(response, onDelta) {
+        const st = { content: '', reasoning: '', finish: '', sawSSE: false, sawDone: false, error: '' };
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buf = '', raw = '', readErr = '';
+        const emit = function (done) {
+            if (typeof onDelta !== 'function') return;
+            try {
+                onDelta({
+                    content: st.content,
+                    reasoning: st.reasoning,
+                    finish: st.finish,
+                    done: !!done
+                });
+            } catch (e) {}
+        };
+        const takeLine = function (line) {
+            const m = /^\s*data:\s?(.*)$/.exec(line);
+            if (!m) return;
+            st.sawSSE = true;
+            const p = String(m[1] || '').trim();
+            if (!p) return;
+            if (p === '[DONE]') { st.sawDone = true; return; }
+            let o = null;
+            try { o = JSON.parse(p); } catch (e) { return; }
+            applyStreamObject(o, st);
+        };
+        return (async function () {
+            let aborted = false;
+            try {
+                while (true) {
+                    const r = await reader.read();
+                    if (r.done) break;
+                    const text = decoder.decode(r.value, { stream: true });
+                    raw += text;
+                    buf += text;
+                    let idx;
+                    let changed = false;
+                    while ((idx = buf.indexOf('\n')) >= 0) {
+                        let line = buf.slice(0, idx);
+                        buf = buf.slice(idx + 1);
+                        if (line.endsWith('\r')) line = line.slice(0, -1);
+                        const before = st.content.length + st.reasoning.length;
+                        takeLine(line);
+                        if (st.content.length + st.reasoning.length !== before) changed = true;
+                    }
+                    if (changed || !st.sawSSE) emit(false);
+                }
+                const tail = decoder.decode();
+                if (tail) { raw += tail; buf += tail; }
+                if (buf) takeLine(buf);
+                if (!st.sawSSE) {
+                    // 中转忽略了 stream，直接返回整段 JSON / 纯文本：按普通响应再解析一次。
+                    const parsed = parseChatPayload(raw);
+                    const picked = extractChoiceReply(parsed);
+                    st.content = String(picked.text || '');
+                    st.reasoning = String(picked.reasoning || '');
+                    st.finish = String(picked.finish || '');
+                } else {
+                    // 连接结束却没有 finish_reason，也看不到 [DONE]：按“被截断”处理，
+                    // 让上层触发继续生成，而不是把半段正文当完整回复。
+                    if (!st.finish && !st.sawDone && (st.content || st.reasoning)) st.finish = 'length';
+                }
+            } catch (e) {
+                aborted = !!(e && (e.name === 'AbortError' || /abort/i.test(String(e.message || ''))));
+                readErr = aborted ? '已停止生成' : String((e && e.message) || e || 'stream read error');
+                // 已经收到部分内容：按截断处理，让上层显示「继续生成」，不要丢掉半段回复。
+                if (!aborted && !st.finish && (st.content || st.reasoning)) st.finish = 'length';
+            }
+            const incomplete = !st.sawSSE ? false : ((!st.finish && !st.sawDone) || (!!readErr && !aborted));
+            emit(true);
+            return { state: st, raw: raw, incomplete: incomplete, aborted: aborted, error: st.error || readErr };
+        })();
+    }
+
+    function streamStateToText(st) {
+        return JSON.stringify({
+            choices: [{
+                message: { content: st.content, reasoning_content: st.reasoning },
+                finish_reason: st.finish || 'stop'
+            }]
+        });
+    }
+
     // Anthropic 必须传 max_tokens。按模型给该模型可接受的高值，避免 3.7/4 系列被 8192 过早截断；
     // 老模型仍用 8192，避免超出模型上限直接 400。
     function anthropicMaxOutput(model) {
@@ -12203,7 +12453,7 @@
         return u + '/messages';
     }
 
-    async function callApi(userMessage, extraContext) {
+    async function callApi(userMessage, extraContext, streamOpts) {
         // 首轮回复前确保长期记忆已经读完，但最多等 2 秒，不能因为记忆库慢卡住聊天。
         try {
             if (__memHintsPromise) {
@@ -12597,9 +12847,11 @@
             };
             storeChatRequest(payload);
             // 强制一次请求：不再因为 max_tokens 400 自动降档重试，避免一次回复偷偷扣多次 API。
-            let result = await sendChatRequest(payload);
+            let result = await sendChatRequest(payload, streamOpts && streamOpts.onDelta);
 
             if (!result || !result.ok) {
+                // 用户主动停止：不再弹“网络错误”，由触发方静默收尾。
+                if (result && result.aborted) return null;
                 let apiMsg = '';
                 try {
                     const errData = JSON.parse((result && result.text) || '{}');
@@ -13767,7 +14019,10 @@
         // 先从整段回复里提取心声标签（允许出现换行/换段），并从正文中移除，避免被当成普通消息
         let roundHeart = null;
         let replyBody = reply;
-        const heartMatch = reply.match(/\[heart\s*:\s*([\s\S]*?)\]/i);
+        // 弱模型经常把 [heart:…] 写成【heart：…】/[心声：…]，甚至漏掉右括号；
+        // 这里都认，避免整段心声漏进正文或直接丢掉。
+        const heartMatch = reply.match(/[\[【［]\s*(?:heart|心声)\s*[:：]\s*([\s\S]*?)\s*[\]】］]/i) ||
+            reply.match(/[\[【［]\s*(?:heart|心声)\s*[:：]\s*([\s\S]*)$/i);
         if (heartMatch) {
             const payload = heartMatch[1].trim();
             const sep = payload.indexOf('||');
@@ -15191,7 +15446,7 @@
             sendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
         }
         try {
-            const result = await sendChatRequest(stored);
+            const result = await sendChatRequest(stored, function (d) { updateLiveReply(d); });
             if (genCancelled) return;
             if (!result || !result.ok) {
                 if (result && result.aborted) return;
@@ -16088,7 +16343,8 @@
             let __mcpCtx = '';
             try { if (window.NanoMcpChat && window.NanoMcpChat.hasTools()) __mcpCtx = window.NanoMcpChat.toolInstruction(); } catch (e) {}
             try { pushPeekPersona(); } catch (e) {}
-            let reply = await callApi(describeMsgForAI(lastUserMsg) || lastUserMsg.text, __mcpCtx || undefined);
+            const __liveDelta = function (d) { updateLiveReply(d); };
+            let reply = await callApi(describeMsgForAI(lastUserMsg) || lastUserMsg.text, __mcpCtx || undefined, { onDelta: __liveDelta });
             if (genCancelled) return;
             if (!reply) {
                 if (isNanoChat) addNanoErrorNotice(lastEmptyReplyInfo);
@@ -16098,7 +16354,7 @@
             // char 主动调用 MCP：解析 <tool> 标签 → 执行 → 继续生成最终回复
             if (window.NanoMcpChat && (__mcpCtx || /<\s*(tool|mcp)\s*>/i.test(reply))) {
                 try {
-                    const r = await window.NanoMcpChat.runFromReply(reply, function (ctx) { return callApi('', ctx); }, { foreign: isForeignChar() || isCantoneseChar(), nano: isNanoChat });
+                    const r = await window.NanoMcpChat.runFromReply(reply, function (ctx) { return callApi('', ctx, { onDelta: __liveDelta }); }, { foreign: isForeignChar() || isCantoneseChar(), nano: isNanoChat });
                     if (r) {
                         if (r.text) reply = r.text;
                         if (r.tools && r.tools.length) pendingTurnTools = r.tools;

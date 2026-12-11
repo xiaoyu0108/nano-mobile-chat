@@ -8,7 +8,7 @@
 <link rel="icon" href="../icons/icon-192.png">
 <link rel="stylesheet" href="../css/backup.css?v=20261120a">
 <link rel="stylesheet" href="../css/panel-ui.css?v=20261204a">
-<link rel="stylesheet" href="../css/cloud-backup.css?v=20261204a">
+<link rel="stylesheet" href="../css/cloud-backup.css?v=20261211a">
 <script defer src="../js/appearance.js?v=20261205b"></script>
 </head>
 <body class="panel-backup cloud-backup-page">
@@ -52,7 +52,7 @@
             <div class="field">
                 <span class="field-label">访问令牌（Personal Access Token）</span>
                 <div class="field-row">
-                    <input id="ghToken" class="field-input" type="password" placeholder="ghp_… 或 github_pat_…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+                    <input id="ghToken" class="field-input" type="text" data-masked-key="1" placeholder="ghp_… 或 github_pat_…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
                     <button class="mini-btn" type="button" data-toggle="ghToken">显示</button>
                 </div>
             </div>
@@ -180,7 +180,7 @@
             <div class="field">
                 <span class="field-label">访问密码（BACKUP_TOKEN）</span>
                 <div class="field-row">
-                    <input id="cfToken" class="field-input" type="password" placeholder="你在 Worker 里设置的密码" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+                    <input id="cfToken" class="field-input" type="text" data-masked-key="1" placeholder="你在 Worker 里设置的密码" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
                     <button class="mini-btn" type="button" data-toggle="cfToken">显示</button>
                 </div>
             </div>

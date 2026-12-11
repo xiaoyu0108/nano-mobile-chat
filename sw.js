@@ -1,4 +1,4 @@
-/* sw.js — 用于 PWA 安装、通知点击聚焦、静态资源加速。
+﻿/* sw.js — 用于 PWA 安装、通知点击聚焦、静态资源加速。
    缓存策略（解决“每次打开都要好几秒”与“每次更新都整站重载”）：
      · 缓存名固定、发版不清空：未改动的资源一直命中缓存，只下载真正改过的文件。
        只有从更老的版本升级上来时，才会清理一次旧名字的缓存。
@@ -13,7 +13,7 @@
 'use strict';
 
 // 缓存代号固定不变：发版不要改这里。改了会触发一次整站缓存清理，所有页面又要重新下载。
-var CACHE = 'nano-static-v421';
+var CACHE = 'nano-static-v423';
 var STATIC_RE = /\.(css|js|json|png|jpg|jpeg|webp|svg|gif|ico|woff2?|ttf|mp3)$/i;
 var HTML_NET_TIMEOUT_MS = 250;        // 首屏 HTML 有缓存时最多等 0.25 秒，超时立刻上缓存
 
