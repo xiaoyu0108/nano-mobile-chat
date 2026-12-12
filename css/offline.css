@@ -457,6 +457,7 @@ button:active{opacity:.55}
   max-height:140px;
   overflow-y:auto;
 }
+.typing-card .live-think.thinking-live{color:#8e8e93;font-style:italic}
 .typing-card .live-text{
   font-size:14px;
   line-height:1.62;

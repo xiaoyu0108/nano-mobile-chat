@@ -780,13 +780,15 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
     30% { transform: translateY(-6px); opacity: 1; }
 }
 
-/* 流式实时预览：正在输入气泡临时变成思考 + 正文，生成结束后由正式消息替换 */
+/* 流式实时预览：思考单独一块，正文按完整行逐条出现，像真人一条一条发 */
 .typing-indicator .ti-bubble.live {
     display: block;
-    min-width: 120px;
+    flex: 1 1 auto;
+    min-width: 0;
     max-width: min(78vw, 520px);
-    border-radius: 16px;
-    padding: 9px 12px;
+    background: transparent;
+    border-radius: 0;
+    padding: 0;
     color: #1c1c1e;
 }
 .typing-indicator .ti-bubble .live-think {
@@ -802,20 +804,36 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
     max-height: 120px;
     overflow-y: auto;
 }
+.typing-indicator .ti-bubble .live-think.thinking-live {
+    color: #8e8e93;
+    font-style: italic;
+}
 .typing-indicator .ti-bubble .live-think[hidden] { display: none; }
-.typing-indicator .ti-bubble .live-text {
+.typing-indicator .ti-bubble .live-messages {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.typing-indicator .ti-bubble .live-bubble {
+    background: #dedede;
+    border-radius: 16px;
+    padding: 9px 13px;
     font-size: 14px;
     line-height: 1.55;
     white-space: pre-wrap;
     word-break: break-word;
-    max-height: 300px;
-    overflow-y: auto;
+    max-width: 100%;
 }
-.typing-indicator .ti-bubble .live-text:empty::after {
-    content: '…';
+.typing-indicator .ti-bubble .live-bubble.partial::after {
+    content: '▍';
+    margin-left: 2px;
     color: #8e8e93;
+    animation: liveCursor 1s step-end infinite;
 }
-.typing-indicator .ti-bubble.has-think .live-text:empty::after { content: '思考中…'; font-size: 12px; }
+@keyframes liveCursor {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+}
 /* 浠绘剰寮圭獥/娴眰鎵撳紑鏃堕殣钘忓簳閮ㄨ緭鍏ユ爮锛岄伩鍏嶈搴曢儴寮圭獥閬尅 */
 body.popup-open .bottom-bar { display: none !important; }
 .bottom-bar {

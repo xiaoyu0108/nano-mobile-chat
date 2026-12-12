@@ -669,7 +669,7 @@
         const b = blocks[i];
         const zh = (b.match(/[\u3400-\u9fff]/g) || []).length;
         const en = (b.match(/[A-Za-z]/g) || []).length;
-        const reason = /(?:should|need|let me|we need|i need|the user|character|scene|analy[sz]|plan|reply|respond|first,|next,|then,|okay|alright)/i.test(b);
+        const reason = /(?:should|need|let me|we need|i need|the user|character|scene|analy[sz]|plan|reply|respond|first,|next,|then,|okay|alright|prompt|instruction|format|tag|unpack|system|constraint)/i.test(b);
         const metaHits = (b.match(/用户|角色|场景|设定|本轮|剧情|回应|回复|分析|判断|需要|应该/g) || []).length;
         const zhReason = zh > 8 && metaHits >= 3 && b.length <= 260
           && !/[“”「」『』"]/.test(b)
@@ -678,6 +678,12 @@
           if (zhReason) { picked.push(b); cut = i + 1; continue; }
           break;
         }
+        // 模型偶尔会把分析写成「"""Unpacking hidden prompt tags"""」这种短标题，
+        // 再在下一段开始英文分析。短标题本身没有 "analyze/need" 之类的词，
+        // 旧逻辑会在第一段就 break，导致整段 CoT 漏进正文气泡。
+        const metaLabel = en > 0 && b.length <= 120 &&
+          /(?:prompt|instruction|constraint|format|tag|unpack|system|rule|thought|reason|analysis|thinking)/i.test(b);
+        if (metaLabel) { picked.push(b); cut = i + 1; continue; }
         if (en > 40 && reason && en > zh * 3) { picked.push(b); cut = i + 1; continue; }
         break;
       }
@@ -686,6 +692,25 @@
         s = blocks.slice(cut).join('\n\n');
       }
     }
+    // 有些模型会先写正文，又在后面补一大段英文/中文“分析、格式检查、prompt tags”，
+    // 这会整段漏进气泡。从第一个明显的分析段落起，把它和后面的内容都移到 reasoning。
+    try {
+      const paras = s.split(/\r?\n\s*\r?\n/);
+      for (let i = 1; i < paras.length; i++) {
+        const p = paras[i].trim();
+        if (!p) continue;
+        const zh = (p.match(/[\u3400-\u9fff]/g) || []).length;
+        const en = (p.match(/[A-Za-z]/g) || []).length;
+        const metaStart = /^["'`“”]{0,3}\s*(?:unpacking|i am analy|i'm analy|i will analy|let me analy|analysis|reasoning|thinking|scratchpad|system prompt|prompt tags|formatting instructions|用户|系统提示|分析|思维链|格式要求)/i.test(p);
+        const metaWords = /(?:prompt|instruction|constraint|format|tag|system|analy[sz]|reasoning|thinking|compliance|reconcile)/i.test(p)
+          || /(?:提示词|系统|格式|标签|分析|思维链|约束|回复策略)/.test(p);
+        if (metaStart && metaWords && (zh === 0 ? en > 20 : en > zh * 2)) {
+          pushMoved(paras.slice(i).join('\n\n'));
+          s = paras.slice(0, i).join('\n\n');
+          break;
+        }
+      }
+    } catch (e) {}
     return { text: s.trim(), reasoning: moved.trim() };
   }
   window.NanoFaceLock = { build: buildFaceLocks, note: faceLockNote, getRef: faceRefGet, setting: chatSettingAsync };

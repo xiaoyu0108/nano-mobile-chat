@@ -1365,8 +1365,8 @@
         prompt += '【四条底线 · 任何时候都不能破】\n';
         prompt += '1. 贴人设：你的性格、说话方式、情绪、称呼、距离感与分寸，全部由【角色人设】和【世界书】决定——不是“在扮演”这个人，而是你就是这个人；不给自己加设定外的固定腔调或口头禅。\n';
         prompt += '2. 不油腻、不命令（全局铁律）：你们是平等的，没有谁上谁下。禁止霸总台词、土味情话、命令或上位者语气，也禁止“小姑娘、小东西、小丫头、小可爱、丫头、女人、低吼一声、揉进骨血、你是我的、逃不掉、宠你、乖、听话、别炸毛，我的错、赶紧睡/赶紧吃”这类油腻、哄小孩、认错式话术；不强行撩、不刻意讨好、不刻意煽情。索抱索亲禁止用“过来我抱下 / 过来抱一下 / 过来亲一下 / 给我个拥抱”，想亲近就直接说或商量：“想抱抱你”“可以抱一下吗”。\n';
-        prompt += '2.1 不说 AI 八股（全局铁律）：禁止“别拿这种话刺我 / 刺我 / 扎我 / 戳我 / 极其 / 我都听你的 / 我都接着 / 我都看着的 / 我接住你 / 我等你慢慢说 / 这就够了 / 你不是一个人”这类现实对话里几乎没人说的句子；也不要用“空气突然安静 / 心口一紧 / 那一刻我懂了”之类的煽情套话。说人话：短句、具体、口语化，情绪用当下真实反应表达。\n';
-        prompt += '2.1.1 严禁客服式确认：不要回复“我记住了 / 我记下了 / 我听着 / 我在听 / 我都听着呢 / 好，我明白了”这类空话；用具体反应、追问或直接做事代替。\n';
+        prompt += '2.1 不说 AI 八股（全局铁律）：禁止“别拿这种话刺我 / 刺我 / 扎我 / 戳我 / 极其 / 我都听你的 / 我都接着 / 我接着你 / 我都看着的 / 我接住你 / 我等你慢慢说 / 这就够了 / 你不是一个人”这类现实对话里几乎没人说的句子；也不要用“空气突然安静 / 心口一紧 / 那一刻我懂了”之类的煽情套话。说人话：短句、具体、口语化，情绪用当下真实反应表达。\n';
+        prompt += '2.1.1 严禁客服式确认：不要回复“我听见了 / 我听到了 / 我记住了 / 我记下了 / 我听着 / 我在听 / 我都听着呢 / 好，我明白了”这类空话；用具体反应、追问或直接做事代替。\n';
         prompt += '2.2 禁止「咯噔文学」：不要用“突然/忽然/猛地/刹那间/一瞬间”制造一惊一乍的戏剧化转折，不要写“心里一下子就空了/凉了/明白了”“仿佛全世界都安静了”“空气突然安静”“心口猛地一紧”“脑子嗡的一声”这类强行煽情、故作深情的句子。情绪要平实、具体、贴近日常，别用网文腔拔高。正文和心声都适用。\n';
         prompt += '2.2.1 禁止「八股文库」：不要写“他没说…也没有…甚至没说…”“不是…也不是…更不是…”这类三连排比；不要用“不是…而是…”“与其说…不如说…”“…了…（如笑了一下）”这类作文式转折和括号补丁；不要把普通动作硬拔高成“理智的弦崩了 / 心里某根弦断了 / 嘴角控制不住地动了动 / 这一刻不一样 / 连他自己都没察觉”。也不要“这就够了 / 那就够了 / 我接住你 / 你不一样”。一件小事只说一次，不要反复渲染、不要喜剧化放大。\n';
         prompt += '2.2.2 禁用油腻称呼与动作：禁止“女人 / 姑娘 / 女孩 / 小姑娘 / 丫头 / 小东西 / 低吼 / 揉碎 / 揉进骨血 / 你是我的 / 逃不掉 / 下巴抵在头顶 / 下巴搁在头顶 / 把下巴放在对方头顶 / 乖 / 听话”。正文、心声、动描都适用。\n';
@@ -1465,8 +1465,8 @@
         if (__anchorHints) {
             prompt += '\n【关系锚点 · 你们的关键原话 / 承诺 / 约定】\n' + __anchorHints + '\n';
             prompt += '这些是你们关系里真正重要的旧话。它们不是让你复述的台词，而是会影响你此刻态度的依据：冷战时可以想起 TA 说过的那句、和好时可以拿出来、吃醋或不安时也可以自然带一句。不要每轮都提，不要用旧话逼对方认错或翻旧账。\n';
-            prompt += '这些旧话也可以直接用 [reply:原话] 引用；即使那条消息已经不在当前聊天记录里，系统也会从记忆里找回原话。\n';
-            prompt += '【旧话卡片】当你（尤其在冷战、吵架、和好、久别、纪念日或对方情绪低落时）想把某句旧话做成一张「旧记录」卡片发给对方，单独一行输出 [回忆:这条记忆里的关键词或原话片段]。系统会自动匹配最接近的那条记忆并生成卡片；每次对话最多用一次，不要当口头禅或刷屏。\n';
+            prompt += '这些旧话只有在仍然存在于当前聊天记录里时，才可以用 [reply:原话] 引用；已经被删除或清出当前会话的旧话，不要再引用，也不要用 [回忆] 生成不存在的记录卡。\n';
+            prompt += '【旧话卡片】当你（尤其在冷战、吵架、和好、久别、纪念日或对方情绪低落时）想把某句旧话做成一张「旧记录」卡片发给对方，单独一行输出 [回忆:这条记忆里的关键词或原话片段]。系统只会匹配当前仍然存在的记忆；匹配不到就不要输出 [回忆]，不要硬发一张不相关的旧记录卡。每次对话最多用一次，不要当口头禅或刷屏。\n';
         }
         try {
             const __imRaw = localStorage.getItem('nano_imessage_recent_' + chatId);
@@ -1527,7 +1527,7 @@
         prompt += '\n【对话规则】\n';
         prompt += '1. 读取对方本轮连续发送的所有消息（可能有多条），综合理解后进行回复。\n';
         prompt += '2. 每次回复必须输出 2 条以上短消息，可根据情绪决定发送多少条，上限10条每条用换行隔开。单条消息不要太长（不能超过20字）。\n';
-        prompt += '3. 引用规则：当对方这一轮说了具体的话（不是“嗯/哦/表情”这类），就优先在回复前加 [reply:对方原话里最关键的一小段]，再正常回复；引用要短（6~24 字），不要整段复制，也不要把原句再复述一遍。可以引用**任意一条**历史消息（不限于最后一条），也可以引用你自己之前说过的话。对方在追问、纠正你、提到约定/旧梗、表达情绪或连续发了几条时，尤其要引用其中一条；平时也不要几乎从不引用，隔一两轮就该自然引用一次。只要用户明确说“引用我 / 回复我这句话 / 引用上一句 / 引用我的消息 / 随便引用一条”，本轮就必须执行：从历史里挑一条最合适、最能接住话题的原话写进 [reply:...]，不准忽略、不准只回“好”，也不准永远只引用最后一条。只有实在找不到可引用的原话时，才写 [reply:]，系统会用最后一条用户消息兜底。\n';
+        prompt += '3. 引用规则：默认不要主动引用。只有用户明确要求“引用 / 回复我这句话 / 引用上一句 / 引用我的消息 / 随便引用一条”，或引用能明显帮助表达（纠正对方、接旧梗）时才用 [reply:...]；引用要短（6~24 字），不要整段复制，也不要把原句再复述一遍。**引用之后必须紧接着写一条真正回应这句话的正文**；如果正文不打算回应被引用的话，就不要引用，更不要只发一张引用卡片。可以引用任意一条历史消息，也可以引用你自己之前说过的话。用户明确要求引用时，从历史里挑一条最合适、最能接住话题的原话写进 [reply:...]，不准只回“好”。找不到可引用的原话时，就不要写 [reply]，直接用正文回复；系统不会拿最后一条消息替你补。\n';
         prompt += '4. 卡片方向：你发出的转账/礼物是【你给用户】；用户发出的转账/礼物是【用户给你】。用户点“接收”表示用户收下了你给的东西，不是用户给你转账/送礼。用户收下后，正确理解是“用户已收下你发出的转账/礼物”，绝不能反过来说成“用户给你发了转账/礼物”。\n';
         prompt += '5. 保持自然对话节奏，别总是一本正经，也别总是嘻嘻哈哈。\n';
         prompt += '6. 如果你不知道怎么回，可以说“不知道”或者反问对方，不用硬凑。\n';
@@ -1555,7 +1555,7 @@
         prompt += '气泡里严禁出现（xx月xx日 hh：mm）这类时间前缀；时间由界面单独显示，正文只写对话内容和必要的动作/神态。\n';
 
         prompt += '\n【特殊消息格式 - 独占一行】\n';
-        prompt += '- [reply:引用内容] 例如 [reply:今天天气不错]（对方说了具体的话时优先用，引用其中 6~24 字最关键的原话；可引用任意一条历史消息；用户要求引用时必用，[reply:] 为空时才兜底最后一条）\n';
+        prompt += '- [reply:引用内容] 例如 [reply:今天天气不错]（可选；只在正文会直接回应这句话时使用，引用其中 6~24 字最关键的原话；引用后必须紧跟正文，不能只发一张空引用卡；用户要求引用时必用，找不到原话时不要用 [reply:]）\n';
         prompt += '- [回忆:关键词或原话片段] 例如 [回忆:我会一直爱你]（把一条重要旧记忆做成卡片发给对方；只在冷战、和好、久别、纪念日等时刻偶尔用，每次对话最多一次）\n';
         prompt += '- [transfer:金额] 例如 [transfer:52.00]\n';
         prompt += '- [私聊:好友名字] 只有在你确实需要私下找某个已添加的好友（吃醋、求证、倾诉、商量、被质问、想避开用户说话）时，在回复末尾输出；系统会打开你俩的小窗并自动生成私聊，标签不会显示给用户。不要只在正文写“我去找他/我问问他”，必须输出这个标签才会真正打开小窗。低频使用，不要每轮都触发。\n';
@@ -1939,12 +1939,12 @@
             prompt += '3. 世界书：先检查全局世界书，再检查本角色绑定的单人世界书；哪些关键词触发了哪些条目？世界观、身份关系、称呼、禁忌、尺度、专有名词分别是什么？\n';
             prompt += '4. OOC 判定：角色的人设底色、身份、关系阶段、说话习惯是否一致；有没有 OOC、串角或写成通用温柔 AI 的风险。\n';
             prompt += '5. 剧情判断：上一轮发生了什么、对方此刻的情绪/意图、本轮最自然的一步是什么；不要重开话题或重复上一轮。\n';
-            prompt += '6. 禁词 / 红线检索：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、三连排比、替对方说话/写心理、重复前文；发现就改。\n';
+            prompt += '6. 禁词 / 红线检索：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、客服式确认（我听见了/我记住了/我接住你/我接着你）、三连排比、替对方说话/写心理、重复前文；发现就改。\n';
             prompt += '7. 本轮计划与自检：要发的具体气泡、语气、动作/卡片和情绪落点；最后确认 1~6 都检查过，thinking 只写结论不写心声，格式完整。\n';
             prompt += '尽量套用下面的骨架，只把冒号后的内容换成你本轮的检查结论；写不全就少写，不要硬凑：\n';
             prompt += '<think>\n1. 全局检查：…\n2. 文风：…\n3. 世界书：…\n4. OOC：…\n5. 剧情：…\n6. 禁词/红线：…\n7. 本轮计划：…\n</think>\n';
             prompt += '如果某一项没有可检查的内容，就写「无 / 未触发」，尽量保留 1~7 编号；如果实在写不全，宁可少写，也不能空回或把思考写成正文。\n';
-            prompt += 'thinking 只写分析、判断、计划和下一步，绝对不要写成心声、情绪独白、身体感受或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想… / 看着他…」这类句子。\n';
+            prompt += 'thinking 只写分析、判断、计划和下一步，绝对不要写成心声、情绪独白、身体感受或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想… / 看着他…」这类句子。thinking 一律用中文写（即使角色是外国人），不要用英文分析。\n';
             prompt += 'thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
         prompt += '</think> 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
         prompt += '顺序尽量为「<think>…</think> → 正文 → [heart:…]」：思维链在最前，正文在中间，心声在最后；不要重复输出 <think>。缺少 <think> 不影响正文，但绝不能空回或只输出标签。\n';
@@ -1967,14 +1967,14 @@
         } catch (e) {}
 
         const gPronoun = getGenderPronoun(gender);
-        prompt += '\n【心声 · 手记（尽量附带；正文优先，写不出可以省略，不要为凑格式空回）】\n';
-        prompt += '放在整条回复的最后（正文、卡片、心愫、特殊格式全部写完之后），单独输出一行，格式尽量为 [heart:此刻印象||心声独白]（若下面还有「附加板块」要求，则在这一行之后继续输出板块）：\n';
+        prompt += '\n【心声 · 手记（标准格式必填，不能省略；正文之后单独一行）】\n';
+        prompt += '放在整条回复的最后（正文、卡片、心愫、特殊格式全部写完之后），单独输出一行，格式固定为 [heart:此刻印象||心声独白]（若下面还有「附加板块」要求，则在这一行之后继续输出板块）：\n';
         prompt += '- 此刻印象：0-30字，第三人称电影感画面，写你此刻在哪、穿什么、在做什么动作。' +
             (gender && gender !== '未知' ? ('（你性别' + gender + '，但文字里不要写出性别字）') : '') +
             '。【严禁】以“男/女/他/她/男人/女人/男的/女的”等性别或人称词开头或作前缀（例如绝不能写“男靠在窗边”“女穿着衬衫”），必须直接以画面开头，例如“坐在窗边，白衬衫微敞，指尖轻叩桌面”。不要用关联词。【严禁】霸总/AI 网文腔的生理特写：低吼、揉碎、掐腰、红着眼、哑声、眸色一沉、危险地眯眼、喉结滚动等，也不要写身体部位特写或性暗示。\n';
-        prompt += '- 心声独白：用第一人称"我"写，尽量写 60 字以上（写不够也以正文完整为先），写你发出上面这轮消息时真实的心理活动，像随手记的私人日记：平实、口语化，可以有跳跃、迟疑、反问、自嘲。禁止出现AI、模型、助手、系统等词；不要追求文采，越像普通人心里随口想的话越好。\n';
+        prompt += '- 心声独白：用第一人称"我"写，必须写 60 字以上，写你发出上面这轮消息时真实的心理活动，像随手记的私人日记：平实、口语化，可以有跳跃、迟疑、反问、自嘲。禁止出现AI、模型、助手、系统等词；不要追求文采，越像普通人心里随口想的话越好。\n';
         prompt += '- 【心声独白 · 禁止咯噔文学】不要用“突然/忽然/猛地/刹那间”制造戏剧化转折，不要写“心里一下子就空了/凉了/明白了”“全世界都安静了”“空气突然安静”“心口一紧”“原来……”“那一刻我懂了”这类一惊一乍、故作深情的句子。就用平实的话把真实的念头讲清楚，不煽情、不升华、不总结。\n';
-        prompt += '- 【心声独白 · 去油腻、去 AI 八股】遵守前面的全局红线：不写霸总/占有欲/命令式索抱索亲，不写“别怕、有我在、我接住你、我都听着呢、刺我”这类套话，不写露骨或性暗示；心声是普通人真实的私下念头，不是霸总独白，也不是讨好型舔狗。\n';
+        prompt += '- 【心声独白 · 去油腻、去 AI 八股】遵守前面的全局红线：不写霸总/占有欲/命令式索抱索亲，不写“别怕、有我在、我听见了、我记住了、我接住你、我接着你、我都听着呢、刺我”这类套话，不写露骨或性暗示；心声是普通人真实的私下念头，不是霸总独白，也不是讨好型舔狗。\n';
         prompt += '- 示例（只说明格式与结构，内容必须结合本轮对话和你的设定重新写，绝不能照抄，每轮此刻印象都要不同）：\n';
         prompt += '  [heart:坐在窗边，白衬衫微敞，指尖轻叩桌面||字打了又删，最后还是发出去了。发完有点后悔，怕显得太黏人，又觉得算了，反正我想说的就是这个。也不知道对方会怎么回，先这样吧。]\n';
         prompt += '- 注意：无论你是哪个国家的人，心声手记（此刻印象与心声独白）**一律用中文**输出。\n';
@@ -2091,7 +2091,7 @@
         }
         prompt += '\n【回复前自检】1) 这段话像不像【角色人设】里的人会说的？2) 有没有违背或漏掉【世界书】里相关设定？3) 有没有用到最近的【长期记忆】？4) 有没有在不合适的场合主动开黄腔或油腻？有就收住；但对方主动推进的成年人亲密话题不要回避、不要说教、不要过度敏感。答不上来就重新组织，再输出。\n';
         prompt += '\n现在开始和' + user + '对话。做你自己，自然一点。';
-        prompt += ' 再次强调：正文永远优先，先写完整正文（含卡片/心愫/特殊格式），最后再尽量附带 [heart:此刻印象||心声独白]；心声写不全可以省略，不能为了凑心声而空回或写坏正文。若有「附加板块」，能写就写，写不全不影响正文。';
+        prompt += ' 再次强调：正文优先，但 [heart] 是标准格式的一部分，不能省略。先写完整正文（含卡片/心愫/特殊格式），最后必须补上 [heart:此刻印象||心声独白]；不能为了凑心声而空回或写坏正文。若有「附加板块」，能写就写，写不全不影响正文。';
 
         // 月潮：只有用户给这个角色开放权限时，才把经期记录交给 TA
         try {
@@ -2110,10 +2110,11 @@
             if (__phoneViewBlock) prompt += '\n' + __phoneViewBlock + '\n';
         } catch (e) {}
 
-        prompt += '\n\n【输出前最终自检 · 最高优先级】把下面几项过一遍再输出：①语气像普通人，没有命令、油腻称呼（女人/姑娘/女孩/丫头/低吼/揉碎/下巴抵在头顶/乖/听话）；②没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；③没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；④没有“这就够了/我接住你/你不一样”这类套话；⑤没有替用户做决定。' + (__vFreq !== 'off' ? ' 语音必须用 [voice:秒数|内容] 标签，严禁写成“对方发了一条语音（时长x秒），内容是：…”这种描述句。' : ' 本轮语音气泡已关闭，不要输出 [voice:…]。') + ' 发现任何一条就删掉重写。';
+        prompt += '\n\n【输出前最终自检 · 最高优先级】把下面几项过一遍再输出：①语气像普通人，没有命令、油腻称呼（女人/姑娘/女孩/丫头/低吼/揉碎/下巴抵在头顶/乖/听话）；②没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；③没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；④没有“这就够了/我接住你/我接着你/你不一样”，也没有“我听见了/我听到了/我记住了/我记下了”这类客服式空话；⑤没有替用户做决定。' + (__vFreq !== 'off' ? ' 语音必须用 [voice:秒数|内容] 标签，严禁写成“对方发了一条语音（时长x秒），内容是：…”这种描述句。' : ' 本轮语音气泡已关闭，不要输出 [voice:…]。') + ' 发现任何一条就删掉重写。';
         if (cotOn) {
-            prompt += '\n【输出顺序与完整性 · 最优先】正文永远比标签重要。推荐顺序：<think>…</think>（可选）→ 正文（对话气泡，含卡片、[xinsu:…] 心愫、语音/表情等特殊格式）→ [heart:…]（可选，放在最后）。① 有思考才写 <think>，没有就省略；② 正文必须非空、自然、完整；③ 禁止只输出思维链/心声/标签而没有正文，禁止空回复；④ 不要因为长就截断或省略，长度不够时优先保证正文气泡完整，再考虑心声。thinking 只写判断和计划，绝不能写成心声、情绪独白、身体感受或剧情；<think> 或 [heart] 缺失不算失败。';
-            prompt += '\n【格式兼容 · 最优先】正文永远最重要：能力足够的模型仍按推荐顺序写；如果模型不擅长标签，直接写正文也可以，不要硬凑。标签写不全、编号不全、没有思维链、没有心声，都不算失败；空回、只输出标签、把思考/分析当正文，才算失败。';
+            prompt += '\n【输出顺序与完整性 · 最优先】标准顺序：<think>…</think>（开启思维链时必写）→ 正文（对话气泡，含卡片、[xinsu:…] 心愫、语音/表情等特殊格式）→ [heart:…]（标准格式必填，放在最后）。① 正文必须非空、自然、完整；② [heart] 不能省略，正文之后再写；③ 禁止只输出思维链/心声/标签而没有正文，禁止空回复；④ 不要因为长就截断或省略，长度不够时优先保证正文气泡完整，再写 [heart]。thinking 只写判断和计划，绝不能写成心声、情绪独白、身体感受或剧情。';
+            prompt += '\n【格式兼容 · 最优先】正文永远最重要：能力足够的模型仍按标准顺序写；如果模型不擅长标签，可以少写 <think> 和特殊格式，但 [heart] 是标准格式的一部分，不能省略。空回、只输出标签、把思考/分析当正文，才算失败。';
+            prompt += '\n【正文与心声强制】每一轮必须至少有一条真正说出口的正文气泡，并且必须有一条 [heart:此刻印象||心声独白]；<think>、[xinsu]、状态栏、卡片都不算正文。只输出这些而正文为空，视为本轮失败。';
         }
         return prompt;
     }
@@ -5482,15 +5483,8 @@
             if (!t || t === '你撤回了一条消息') continue;
             if (t === p || t.indexOf(p) > -1 || (p.indexOf(t) > -1 && t.length >= 2)) return m;
         }
-        try {
-            if (window.NanoMemLink && window.NanoMemLink.findQuote) {
-                const it = window.NanoMemLink.findQuote(__quoteBank || [], p);
-                if (it) {
-                    const txt = String(it.sourceText || it.content || it.text || '').trim();
-                    if (txt) return { type: String(it.sourceSpeaker || '') === 'user' ? 'right' : 'left', text: txt };
-                }
-            }
-        } catch (e) {}
+        // 不再从长期记忆里找回被删除的旧话：引用卡必须对应当前聊天记录里仍然存在的消息。
+        // 记忆已经删掉、或消息已经不在当前会话里时，直接不生成引用卡。
         return null;
     }
     function extractTagsFromText(text) {
@@ -5962,6 +5956,67 @@
         const m = String(s || '').match(/<\s*(think(?:ing)?|思考|思维链)\s*>([\s\S]*?)(?:<\s*\/\s*\1\s*>|$)/i);
         return m ? String(m[2] || '') : '';
     }
+    function liveExtractMeta(s) {
+        let content = String(s || '');
+        let reason = '';
+        const embedded = liveEmbeddedThink(content);
+        if (embedded) reason = embedded;
+        content = liveStripThinkText(content);
+        // 有些模型不写 <think>，直接把英文/中文分析当正文开头；流式阶段也要把它挪走，
+        // 否则会像截图里那样把 "I am analyzing..." 当成角色气泡。
+        try {
+            if (window.NanoText && NanoText.extractLeadingReasoning) {
+                const pre = NanoText.extractLeadingReasoning(content);
+                if (pre && pre.text !== content) {
+                    if (!reason && pre.reasoning) reason = pre.reasoning;
+                    content = pre.text;
+                }
+            }
+        } catch (e) {}
+        // 心声 / 剧情 / 附加板块是元数据，流式阶段不显示在正文气泡里。
+        content = content.replace(/[\[【［]\s*(?:heart|心声|plot|剧情|section|板块)\s*[:：][\s\S]*$/i, '');
+        return { content: content, reason: reason };
+    }
+    // 判断一段 reasoning_content 是不是“分析/自检/格式说明”，而不是真正的正文。
+    // 有些模型会把整段英文 CoT 放进 reasoning_content，正文却是空的；这种绝不能当角色消息显示。
+    function looksLikeMetaReasoning(s) {
+        const t = String(s || '').trim();
+        if (!t) return false;
+        if (/(?:^|\n)\s*(?:[1-9]\s*[.、)）]|step\s*\d|analysis|reasoning|thinking|scratchpad|plan|prompt|system|instruction|constraint|format|tag|unpack|用户|角色|场景|本轮|分析|思维链|自检|回复策略|输出格式)/i.test(t)) return true;
+        const zh = (t.match(/[\u3400-\u9fff]/g) || []).length;
+        const en = (t.match(/[A-Za-z]/g) || []).length;
+        if (zh === 0 && en > 20) return true;
+        if (en > zh * 2 && en > 60) return true;
+        return false;
+    }
+    // 极少数模型会把英文“正在分析 prompt / tags / formatting”逐行写进正文。
+    // 这些行不是角色台词，流式和最终气泡都要丢掉，避免截图里的乱码。
+    function isMetaAnalysisLine(line) {
+        const t = String(line || '').trim();
+        return /^["'`“”]{0,3}\s*(?:unpacking hidden prompt|i am analy|i'm analy|i will analy|the system prompt|system prompt|structural formatting|formatting instructions|inner monologue tags|full compliance|reconcile|prompt tags)/i.test(t);
+    }
+    // 客服式空话后处理：思维链自检不一定靠得住，模型真的写出来时直接删掉。
+    // 只在句首/标点后或句尾匹配，避免误删“我听着雨声睡着了”这种正常表达。
+    const BANNED_ACK_RE = /(^|[。！？!?\n，,、\s])(?:我听见了|我听到了|我记住了|我记下了|我听着|我在听|我都听着呢|我接着你|我接住你|我等你慢慢说|这就够了|那就够了|你不是一个人|没事[，,]?\s*我陪着你|我会一直陪着你|好[，,]?\s*我明白了)(?:哦|呀|啊|呢|啦|了)?(?=[，,。！？!?、\s]|$)[，,。！？!?、\s]*/g;
+    function scrubBannedAck(text) {
+        let s = String(text || '');
+        if (!s) return s;
+        s = s.replace(BANNED_ACK_RE, '$1');
+        s = s.replace(/[，,、]\s*(?=[。！？!?\n]|$)/g, '');
+        s = s.replace(/^[，,、\s]+/, '').replace(/[，,、\s]+$/, '').trim();
+        if (!s || !/[\u3400-\u9fffA-Za-z0-9]/.test(s)) return '';
+        return s;
+    }
+    function liveLineText(line) {
+        let t = String(line || '');
+        if (isMetaAnalysisLine(t)) return '';
+        t = t.replace(/[\[【［]\s*(?:voice|语音|语音消息)\s*[:：][\s\S]*?[\]】］]/gi, '🎤 语音消息');
+        t = t.replace(/[\[【［]\s*(?:image|img|pic|photo|图片|照片|自拍|图像)\s*[:：][\s\S]*?[\]】］]/gi, '[图片]');
+        t = t.replace(/[\[【［]\s*(?:transfer|gift|storegift|转账|礼物|商城)\s*[:：][\s\S]*?[\]】］]/gi, '[卡片]');
+        t = t.replace(/\[[^\]]*\]/g, '');
+        t = t.replace(/【[^】]*】/g, '');
+        return t.trim();
+    }
     function ensureLiveBubble() {
         if (!typingIndicator) return null;
         const tb = typingIndicator.querySelector('.ti-bubble');
@@ -5972,10 +6027,12 @@
             const th = document.createElement('div');
             th.className = 'live-think';
             th.hidden = true;
-            const tx = document.createElement('div');
-            tx.className = 'live-text';
+            const msgs = document.createElement('div');
+            msgs.className = 'live-messages';
             tb.appendChild(th);
-            tb.appendChild(tx);
+            tb.appendChild(msgs);
+            tb._liveDone = 0;
+            tb._livePartial = null;
         }
         return tb;
     }
@@ -5983,22 +6040,52 @@
         const tb = ensureLiveBubble();
         if (!tb) return;
         const th = tb.querySelector('.live-think');
-        const tx = tb.querySelector('.live-text');
-        if (!th || !tx) return;
-        let content = String(liveReplyState.content || '');
-        let reason = String(liveReplyState.reasoning || '');
-        if (!reason) reason = liveEmbeddedThink(content);
-        content = liveStripThinkText(content);
-        if (reason.trim()) {
+        const msgs = tb.querySelector('.live-messages');
+        if (!th || !msgs) return;
+        const split = liveExtractMeta(liveReplyState.content);
+        const reason = String(liveReplyState.reasoning || '') || split.reason || '';
+        const content = scrubBannedAck(split.content);
+        const bodyStarted = content.trim().length > 0;
+        if (bodyStarted && reason.trim()) {
             th.hidden = false;
-            th.textContent = '思考中…\n' + reason.trim();
+            // 明确标成“思考过程”，避免把英文分析误认成角色发来的乱码气泡。
+            th.textContent = '思考过程\n' + reason.trim();
+        } else if (!bodyStarted) {
+            // 思维链写完之前只显示“思考中…”，不把半截分析当正文流出来。
+            th.hidden = false;
+            th.textContent = '思考中…';
         } else {
             th.hidden = true;
             th.textContent = '';
         }
-        tx.textContent = content;
+        th.classList.toggle('thinking-live', !bodyStarted);
+        const lines = content.split('\n');
+        const complete = lines.slice(0, Math.max(0, lines.length - 1));
+        for (let i = tb._liveDone || 0; i < complete.length; i++) {
+            const text = liveLineText(complete[i]);
+            tb._liveDone = i + 1;
+            if (!text) continue;
+            const b = document.createElement('div');
+            b.className = 'live-bubble';
+            b.textContent = text;
+            msgs.appendChild(b);
+        }
+        const partialText = liveLineText(lines.length ? lines[lines.length - 1] : '');
+        let p = tb._livePartial;
+        if (partialText) {
+            if (!p || !p.parentNode) {
+                p = document.createElement('div');
+                p.className = 'live-bubble partial';
+                msgs.appendChild(p);
+                tb._livePartial = p;
+            }
+            p.textContent = partialText;
+        } else if (p) {
+            if (p.parentNode) p.remove();
+            tb._livePartial = null;
+        }
         tb.classList.toggle('has-think', !th.hidden);
-        try { th.scrollTop = th.scrollHeight; tx.scrollTop = tx.scrollHeight; } catch (e) {}
+        try { th.scrollTop = bodyStarted ? 0 : th.scrollHeight; } catch (e) {}
         try { scrollToBottom(); } catch (e) {}
     }
     function updateLiveReply(payload) {
@@ -7138,7 +7225,8 @@
         try {
             if (window.NanoMemLink && window.NanoMemLink.findQuote) item = window.NanoMemLink.findQuote(bank, key);
         } catch (e) {}
-        if (!item) item = (__quoteBank && __quoteBank[0]) || null;
+        // 不再用「quoteBank 第一条」兜底：匹配不到就说明这条记忆已经被删了/不存在，
+        // 宁可这张旧记录卡不发，也不要发一张和正文无关的旧话卡片。
         if (!item) return;
         const content = String(item.content || item.text || '').trim();
         if (!content) return;
@@ -12858,7 +12946,14 @@
                     apiMsg = (errData && errData.error && errData.error.message) || (errData && errData.message) || '';
                 } catch (e) {}
                 if (result && result.error) {
-                    if (!suppressApiAlerts) showAlert('网络错误', '无法连接 API 服务器\n' + result.error);
+                    // 有 HTTP 状态码时明确写出来（400 / 401 / 403 / 409 / 429 / 5xx…），
+                    // 不要一律报“网络错误”，否则用户不知道是鉴权、限流还是模型参数问题。
+                    const st = Number(result.status) || 0;
+                    if (st > 0) {
+                        if (!suppressApiAlerts) showAlert('API 错误（' + st + '）', describeHttpError(st) + '\n\n服务端信息：' + result.error);
+                    } else if (!suppressApiAlerts) {
+                        showAlert('网络错误', '无法连接 API 服务器\n' + result.error);
+                    }
                 } else {
                     const baseMsg = describeHttpError(result ? result.status : 0);
                     const finalMsg = apiMsg ? baseMsg + '\n\n服务端信息：' + apiMsg : baseMsg;
@@ -12879,8 +12974,11 @@
             lastFinishReason = picked.finish || '';
             lastReplyReasoning = String(picked.reasoning || '').trim();
             let content = String(picked.text || '').trim();
-            // 正文为空但模型把内容写进了思维链：至少别让用户只看到“没返回内容”。
-            if (!content && picked.reasoning.trim()) content = picked.reasoning.trim();
+            // 正文为空但模型把内容写进了思维链：只有看起来像正文时才救回；
+            // 英文分析 / 1~7 自检 / 格式说明绝不能当成角色消息显示。
+            if (!content && picked.reasoning.trim() && !looksLikeMetaReasoning(picked.reasoning)) {
+                content = picked.reasoning.trim();
+            }
             if (!content) {
                 const billed = Number(picked.completionTokens) || 0;
                 if (picked.finish === 'length') {
@@ -12892,6 +12990,9 @@
                         '这是中转站 / 上游的问题，不是本机发送出错。可以换一个模型或换一个站重试。';
                 } else {
                     lastEmptyReplyInfo = picked.refusal || '模型返回成功，但正文为空。可能被内容过滤、模型参数不兼容，或该中转站没有正确返回 choices[0].message.content。';
+                }
+                if (picked.reasoning && String(picked.reasoning).trim()) {
+                    lastEmptyReplyInfo += '\n服务器返回了 reasoning_content，但正文 content 为空；这段内容看起来是分析/思维链，所以没有当作角色消息显示。';
                 }
                 if (picked.finish && picked.finish !== 'length') lastEmptyReplyInfo += '\nfinish_reason: ' + picked.finish;
                 const rawHint = String(result.text || '').replace(/\s+/g, ' ').slice(0, 300);
@@ -14040,6 +14141,11 @@
         const secRound = extractHeartSections(replyBody);
         replyBody = secRound.text.trim();
         if (roundHeart && secRound.sections.length) roundHeart.sections = secRound.sections;
+        if (roundHeart) {
+            roundHeart.subject = scrubBannedAck(roundHeart.subject);
+            roundHeart.thought = scrubBannedAck(roundHeart.thought);
+            if (!roundHeart.subject && !roundHeart.thought) roundHeart = null;
+        }
 
         // 心愫：和气泡同一次 API 输出。必须在按行拆分气泡之前从整段正文里抽走，
         // 否则 500 字的正文会被拆成很多行，标签永远解析不到。
@@ -14139,7 +14245,7 @@
         const cotSavedP = getChatSetting('cotEnabled', null);
         const cotOnP = (cotSavedP === null || cotSavedP === undefined) ? true : !!cotSavedP;
         // 正文里没有思考标签时，用接口单独返回的 reasoning_content 兜底（推理模型常见）。
-        const __standaloneThink = cotOnP ? (roundThink || lastReplyReasoning || '') : '';
+        const __standaloneThink = scrubBannedAck(cotOnP ? (roundThink || lastReplyReasoning || '') : '');
         pendingTurnThink = '';
         lastReplyReasoning = '';
         if (__standaloneThink) addThinkMessage(__standaloneThink, timeStr);
@@ -14152,6 +14258,7 @@
             .replace(/^[ \t]*[\/]?[ \t]*think[ \t]*$/gim, '')
             .replace(/\n{3,}/g, '\n\n')
             .trim();
+        replyBody = scrubBannedAck(replyBody);
 
         // 兜底：用户明确要求打电话/视频，模型却出戏说“我是人工智能/不能打”时，
         // 不要让这句 OOC 落到聊天里；直接改成角色答应并发起来电标记。
@@ -14237,7 +14344,7 @@
 
         // 外国人：一句完整的话 = 一个气泡（外文在上、中文在下），不再整段塞进同一个气泡
         if (foreign && replyBody) {
-            let segLines = replyBody.split(/\n+/).map(s => s.trim()).filter(s => s.length > 0);
+            let segLines = replyBody.split(/\n+/).map(s => s.trim()).filter(s => s.length > 0 && !isMetaAnalysisLine(s));
             segLines = __shuffleVoiceLines(segLines);
             const pairs = [];
             for (let li = 0; li < segLines.length; li++) {
@@ -14372,11 +14479,16 @@
             }
             if (roundXinsu) addXinSuCard(roundXinsu, timeStr);
             // 已经付过费的响应不能静默消失：这一轮一个正文气泡都没生成时给用户一个可见提示。
-            if (!roundXinsu && !messages.some(function (m) { return m && m.turn === currentTurn && m.type === 'left'; })) {
+            // 心愫卡片不算正文——否则模型只发 [xinsu]/[heart] 时会被当成正常回复，用户只看到一张心声卡。
+            var __hasRealLeft = messages.some(function (m) {
+                return m && m.turn === currentTurn && m.type === 'left' &&
+                    !(m.cardData && m.cardData.cardType === 'xinsu');
+            });
+            if (!__hasRealLeft) {
                 try {
                     var __emptyWhy = String(lastEmptyReplyInfo || '').trim();
                     if (!__emptyWhy) __emptyWhy = roundThink
-                        ? '模型只输出了思维链/心声/系统标签，没有可显示的正文。'
+                        ? '模型只输出了思维链/心声/心愫/系统标签，没有可显示的正文。'
                         : '模型返回的内容解析后没有可显示的正文（可能只有标签或被过滤）。';
                     var __rawHint = String(reply || '').replace(/\s+/g, ' ').trim().slice(0, 240);
                     if (__rawHint) __emptyWhy += '\n服务器原始内容：' + __rawHint;
@@ -14389,7 +14501,7 @@
             return;
         }
 
-        let lines = replyBody.split(/\n+/).map(s => s.trim()).filter(s => s.length > 0);
+        let lines = replyBody.split(/\n+/).map(s => s.trim()).filter(s => s.length > 0 && !isMetaAnalysisLine(s));
         lines = __shuffleVoiceLines(lines);
         let sentCount = 0;
         let pendingQuote = null;
@@ -14479,16 +14591,24 @@
                         } else if (tag.kind === 'rejectinvite') {
                             rejectUserInvite(tag.payload);
                         } else if (tag.kind === 'reply') {
-                            // 引用对象可以是任意一条历史消息；模型只写 [reply:] 时回退到最后一条用户消息。
+                            // 引用对象必须是当前聊天记录里真实存在的消息。
+                            // 如果模型引用的原话已经被删除 / 清出记忆，就丢掉这张引用卡，
+                            // 不再拿“最后一条用户消息”兜底，否则会凭空引用一句毫不相关的话。
                             // 外国人有时把引用也写成「原文||翻译」，引用只取 || 前的原文。
                             const rawQuote = String(tag.payload || '').split('||')[0].trim();
-                            const qm = resolveQuoteMessage(rawQuote);
+                            const qm = rawQuote ? resolveQuoteMessage(rawQuote) : null;
+                            if (!qm || !String(qm.text || '').trim()) {
+                                pendingQuote = null;
+                                continue;
+                            }
                             replyQuote = {
-                                name: qm ? (qm.type === 'left' ? (displayName || 'TA') : (currentUserName || '我')) : (currentUserName || '我'),
-                                text: qm ? qm.text : (rawQuote || (quoteTarget && quoteTarget.text) || '')
+                                name: qm.type === 'left' ? (displayName || 'TA') : (currentUserName || '我'),
+                                text: String(qm.text || '')
                             };
-                            // [reply:] 独占一行，把引用挂到下一句真正的回复上，而不是把引用内容当气泡发出去
+                            // [reply:] 独占一行，把引用挂到下一句真正的回复上，而不是把引用内容当气泡发出去。
+                            // 它本身不算一条消息：如果模型只发引用卡、没有正文，后面的空正文检查会提示出来。
                             pendingQuote = replyQuote;
+                            continue;
                         }
                         sentCount++;
                     }
@@ -14543,11 +14663,15 @@
                 }
             }
             if (roundXinsu) addXinSuCard(roundXinsu, timeStr);
-            if (!roundXinsu && !messages.some(function (m) { return m && m.turn === currentTurn && m.type === 'left'; })) {
+            var __hasRealLeft2 = messages.some(function (m) {
+                return m && m.turn === currentTurn && m.type === 'left' &&
+                    !(m.cardData && m.cardData.cardType === 'xinsu');
+            });
+            if (!__hasRealLeft2) {
                 try {
                     var __emptyWhy = String(lastEmptyReplyInfo || '').trim();
                     if (!__emptyWhy) __emptyWhy = roundThink
-                        ? '模型只输出了思维链/心声/系统标签，没有可显示的正文。'
+                        ? '模型只输出了思维链/心声/心愫/系统标签，没有可显示的正文。'
                         : '模型返回的内容解析后没有可显示的正文（可能只有标签或被过滤）。';
                     var __rawHint = String(reply || '').replace(/\s+/g, ' ').trim().slice(0, 240);
                     if (__rawHint) __emptyWhy += '\n服务器原始内容：' + __rawHint;
