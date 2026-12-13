@@ -11494,10 +11494,11 @@
         const directSend = function () {
             return fetch(payload.url, { method: payload.method, headers: payload.headers, body: payload.body, signal: ctrl ? ctrl.signal : undefined })
                 .then(function (r) {
-                    // 只有开了流式输出、并且真的是 SSE 时才走增量读取；否则保持原来的整段 JSON。
-                    if (r.ok && payloadStreamEnabled(payload) && typeof onDelta === 'function' &&
+                    // 开了流式输出就用增量读取（即使不实时渲染，也能避免中转把正文吞掉）；
+                    // onDelta 为空时只累计、不回调界面。
+                    if (r.ok && payloadStreamEnabled(payload) &&
                         r.body && typeof r.body.getReader === 'function') {
-                        return readChatResponseStream(r, onDelta).then(function (sr) {
+                        return readChatResponseStream(r, typeof onDelta === 'function' ? onDelta : null).then(function (sr) {
                             const st = sr.state;
                             if (!st.content && !st.reasoning) {
                                 // 流里没有任何内容：把错误/空回原因交给上层统一提示。
@@ -12313,10 +12314,12 @@
             // Anthropic 原生流：content_block_delta / message_delta
             if (o && /^content_block_delta$/i.test(String(o.type || ''))) {
                 if (o.delta && typeof o.delta.text === 'string') content += o.delta.text;
+                else if (o.delta && typeof o.delta.thinking === 'string') reasoning += o.delta.thinking;
                 return;
             }
             if (o && /^content_block_start$/i.test(String(o.type || ''))) {
                 if (o.content_block && typeof o.content_block.text === 'string') content += o.content_block.text;
+                else if (o.content_block && typeof o.content_block.thinking === 'string') reasoning += o.content_block.thinking;
                 return;
             }
             if (o && /^message_delta$/i.test(String(o.type || ''))) {
@@ -12325,10 +12328,23 @@
             }
             const ch = (o && o.choices && o.choices[0]) || {};
                 const d = ch.delta || ch.message || {};
-                if (typeof d.content === 'string') content += d.content;
-                else if (Array.isArray(d.content)) content += d.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
+                const addContent = function (v) {
+                    if (typeof v === 'string') content += v;
+                    else if (Array.isArray(v)) content += v.map(function (x) { return typeof x === 'string' ? x : ((x && (x.text || x.content)) || ''); }).join('');
+                    else if (v && typeof v === 'object') content += (v.text || v.content || '');
+                };
+                addContent(d.content);
+                addContent(ch.text);
+                addContent(d.text);
                 if (typeof d.reasoning_content === 'string') reasoning += d.reasoning_content;
+                else if (typeof d.reasoning === 'string') reasoning += d.reasoning;
+                else if (typeof d.thinking === 'string') reasoning += d.thinking;
                 if (ch.finish_reason) finish = ch.finish_reason;
+                if (!ch) {
+                    addContent(o && o.content);
+                    addContent(o && o.text);
+                    if (o && typeof o.output_text === 'string') content += o.output_text;
+                }
                 if (o && o.usage) usage = o.usage;
             });
             // 只要响应是 SSE，就必须在这里返回聚合结果；即使正文为空也不能回落到「整段纯文本」兜底，
@@ -12345,6 +12361,16 @@
                 }).join('');
                 const finish = j.stop_reason === 'max_tokens' ? 'length' : (j.stop_reason || 'stop');
                 return { choices: [{ message: { content: text }, finish_reason: finish }] };
+            }
+            // 少数中转直接返回顶层 content / text / response / output，而不是 choices。
+            if (j && !j.choices) {
+                const text = (typeof j.content === 'string' && j.content) ||
+                    (typeof j.text === 'string' && j.text) ||
+                    (typeof j.response === 'string' && j.response) ||
+                    (typeof j.output === 'string' && j.output) || '';
+                if (text) {
+                    return { choices: [{ message: { content: text, reasoning_content: j.reasoning_content || j.reasoning || '' }, finish_reason: j.stop_reason || j.finish_reason || 'stop' }] };
+                }
             }
             return j;
         } catch (e) {
@@ -12393,14 +12419,28 @@
             st.error = String(typeof em === 'string' ? em : JSON.stringify(em));
             return;
         }
-        // OpenAI 兼容流（delta 或一次性 message 都能处理）
+        // OpenAI 兼容流（delta / message / completion 都能处理）
         const ch = (o.choices && o.choices[0]) || {};
         const d = ch.delta || ch.message || {};
-        if (typeof d.content === 'string') st.content += d.content;
-        else if (Array.isArray(d.content)) st.content += d.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('');
+        const addContent = function (v) {
+            if (typeof v === 'string') st.content += v;
+            else if (Array.isArray(v)) st.content += v.map(function (x) { return typeof x === 'string' ? x : ((x && (x.text || x.content)) || ''); }).join('');
+            else if (v && typeof v === 'object') st.content += (v.text || v.content || '');
+        };
+        addContent(d.content);
+        addContent(ch.text);
+        addContent(d.text);
         if (typeof d.reasoning_content === 'string') st.reasoning += d.reasoning_content;
         else if (typeof d.reasoning === 'string') st.reasoning += d.reasoning;
+        else if (typeof d.thinking === 'string') st.reasoning += d.thinking;
         if (ch.finish_reason) st.finish = String(ch.finish_reason);
+        // 少数中转直接把 content/text 放在顶层，或返回 Responses API 的 output_text。
+        if (!ch) {
+            addContent(o.content);
+            addContent(o.text);
+            if (typeof o.reasoning === 'string') st.reasoning += o.reasoning;
+        }
+        if (typeof o.output_text === 'string') st.content += o.output_text;
     }
 
     function readChatResponseStream(response, onDelta) {
@@ -12974,10 +13014,20 @@
             lastFinishReason = picked.finish || '';
             lastReplyReasoning = String(picked.reasoning || '').trim();
             let content = String(picked.text || '').trim();
-            // 正文为空但模型把内容写进了思维链：只有看起来像正文时才救回；
-            // 英文分析 / 1~7 自检 / 格式说明绝不能当成角色消息显示。
-            if (!content && picked.reasoning.trim() && !looksLikeMetaReasoning(picked.reasoning)) {
-                content = picked.reasoning.trim();
+            // 正文为空但模型把内容写进了 reasoning_content：先把开头的分析/自检段移走，
+            // 剩下真正的正文就救回来；如果整段都是分析才按“空回”处理。
+            // 不能直接用 looksLikeMetaReasoning 一票否决，否则不少模型会被误判成空回。
+            if (!content && picked.reasoning.trim()) {
+                let fallback = String(picked.reasoning || '').trim();
+                try {
+                    if (window.NanoText && NanoText.extractLeadingReasoning) {
+                        const split = NanoText.extractLeadingReasoning(fallback);
+                        if (split && String(split.text || '').trim()) fallback = String(split.text || '').trim();
+                    }
+                } catch (e) {}
+                fallback = fallback.split('\n').filter(function (line) { return !isMetaAnalysisLine(line); }).join('\n').trim();
+                fallback = scrubBannedAck(fallback);
+                if (fallback) content = fallback;
             }
             if (!content) {
                 const billed = Number(picked.completionTokens) || 0;
@@ -15570,7 +15620,8 @@
             sendBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
         }
         try {
-            const result = await sendChatRequest(stored, function (d) { updateLiveReply(d); });
+            // 仍然用流式请求（避免中转把正文吞掉），但不再实时渲染增量，等完整结果再一次性显示。
+            const result = await sendChatRequest(stored);
             if (genCancelled) return;
             if (!result || !result.ok) {
                 if (result && result.aborted) return;
@@ -16467,8 +16518,8 @@
             let __mcpCtx = '';
             try { if (window.NanoMcpChat && window.NanoMcpChat.hasTools()) __mcpCtx = window.NanoMcpChat.toolInstruction(); } catch (e) {}
             try { pushPeekPersona(); } catch (e) {}
-            const __liveDelta = function (d) { updateLiveReply(d); };
-            let reply = await callApi(describeMsgForAI(lastUserMsg) || lastUserMsg.text, __mcpCtx || undefined, { onDelta: __liveDelta });
+            // 流式请求保留，但不把增量交给界面：先显示“正在输入”，完整结果一次性渲染。
+            let reply = await callApi(describeMsgForAI(lastUserMsg) || lastUserMsg.text, __mcpCtx || undefined);
             if (genCancelled) return;
             if (!reply) {
                 if (isNanoChat) addNanoErrorNotice(lastEmptyReplyInfo);
@@ -16478,7 +16529,7 @@
             // char 主动调用 MCP：解析 <tool> 标签 → 执行 → 继续生成最终回复
             if (window.NanoMcpChat && (__mcpCtx || /<\s*(tool|mcp)\s*>/i.test(reply))) {
                 try {
-                    const r = await window.NanoMcpChat.runFromReply(reply, function (ctx) { return callApi('', ctx, { onDelta: __liveDelta }); }, { foreign: isForeignChar() || isCantoneseChar(), nano: isNanoChat });
+                    const r = await window.NanoMcpChat.runFromReply(reply, function (ctx) { return callApi('', ctx); }, { foreign: isForeignChar() || isCantoneseChar(), nano: isNanoChat });
                     if (r) {
                         if (r.text) reply = r.text;
                         if (r.tools && r.tools.length) pendingTurnTools = r.tools;

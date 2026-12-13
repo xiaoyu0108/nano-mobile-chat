@@ -4717,13 +4717,13 @@ async function requestReply(opts) {
     }
     let result;
     // 只允许一次请求：失败就如实报错，不自动重发同一轮（避免用户不知情时重复扣费）。
-    const __liveOnDelta = function (d) { updateOfflineLive(d); };
-    result = await callMainAPI(history, { continue: continueMode, onDelta: __liveOnDelta });
+    // 流式请求保留（避免中转吞正文），但不再实时渲染增量，等完整结果一次性显示。
+    result = await callMainAPI(history, { continue: continueMode });
     let reply = typeof result === 'string' ? result : (result?.reply ?? result?.content ?? result?.message ?? '');
     // 字数兜底：不足目标字数、或被 max_tokens 截断时自动续写补齐。
     // 长番外（例如用户要求 12000 字）不会再在第一屏就停住。
     if (reply) {
-      try { reply = await ensureOfflineLength(reply, history, continueMode, __liveOnDelta); } catch (e) { console.warn('[offline] 字数兜底失败:', e && e.message); }
+      try { reply = await ensureOfflineLength(reply, history, continueMode); } catch (e) { console.warn('[offline] 字数兜底失败:', e && e.message); }
       // 模型仍然提前收尾时明确告诉用户，不要静默返回半截内容。
       try {
         const __need = Math.max(parseInt(settings.wordCount, 10) || 0, lastOfflineWordTarget || 0);
@@ -4954,13 +4954,26 @@ async function readOfflineApiStream(response, onDelta) {
       errMsg = String(typeof em === 'string' ? em : JSON.stringify(em));
       return;
     }
-    // OpenAI 兼容流
+    // OpenAI 兼容流（delta / message / completion / 顶层 content）
     const ch = (o.choices && o.choices[0]) || {};
     const d = ch.delta || ch.message || {};
-    if (typeof d.content === 'string') content += d.content;
-    else if (Array.isArray(d.content)) content += d.content.map(function (x) { return (x && (x.text || x.content)) || (typeof x === 'string' ? x : ''); }).join('');
+    const addContent = function (v) {
+      if (typeof v === 'string') content += v;
+      else if (Array.isArray(v)) content += v.map(function (x) { return typeof x === 'string' ? x : ((x && (x.text || x.content)) || ''); }).join('');
+      else if (v && typeof v === 'object') content += (v.text || v.content || '');
+    };
+    addContent(d.content);
+    addContent(ch.text);
+    addContent(d.text);
     if (typeof d.reasoning_content === 'string') reasoning += d.reasoning_content;
     else if (typeof d.reasoning === 'string') reasoning += d.reasoning;
+    else if (typeof d.thinking === 'string') reasoning += d.thinking;
+    if (!ch) {
+      addContent(o.content);
+      addContent(o.text);
+      if (typeof o.output_text === 'string') content += o.output_text;
+      if (typeof o.reasoning === 'string') reasoning += o.reasoning;
+    }
     if (ch.finish_reason) finish = ch.finish_reason;
   }
   try {
