@@ -224,11 +224,13 @@
         + '.ab-ball.ab-hidden{display:none;}'
         + '.ab-ring{width:66%;height:66%;border-radius:50%;background:#8e8e93;box-shadow:inset 0 2px 4px rgba(255,255,255,.25),inset 0 -2px 4px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;}'
         + '.ab-core{width:72%;height:72%;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;font-size:calc(var(--ab-size) * 0.34);line-height:1;overflow:hidden;}'
-        + '.ab-photo{display:none;position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;border-radius:50%;}'
+        + '.ab-photo{display:none;position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;border-radius:50%;pointer-events:none;-webkit-user-drag:none;user-select:none;}'
         + '.ab-ball.ab-image-mode .ab-ring{display:none;}'
         + '.ab-ball.ab-image-mode .ab-photo{display:block;}'
         + '.ab-ball.ab-image-mode{background:transparent;box-shadow:none;border-radius:0;overflow:visible;}'
         + '.ab-ball.ab-image-mode .ab-photo{object-fit:contain;border-radius:0;filter:drop-shadow(0 6px 12px rgba(0,0,0,.22));}'
+        + '.ab-ball.ab-image-mode.ab-image-circle{background:#2c2c2e;box-shadow:0 6px 16px rgba(0,0,0,.22);border-radius:50%;overflow:hidden;}'
+        + '.ab-ball.ab-image-mode.ab-image-circle .ab-photo{object-fit:cover;border-radius:50%;filter:none;}'
         + '.ab-panel{position:fixed;z-index:2147483001;width:252px;max-width:calc(100vw - 16px);background:rgba(255,255,255,.98);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-radius:18px;box-shadow:0 14px 40px rgba(0,0,0,.2);padding:14px;display:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:#000;max-height:72vh;overflow:auto;box-sizing:border-box;}'
         + '.ab-panel.ab-open{display:block;}'
         + '.ab-tabs{display:flex;gap:4px;background:rgba(120,120,128,.14);border-radius:11px;padding:4px;margin-bottom:14px;}'
@@ -297,7 +299,7 @@
     // ---------- DOM ----------
     var ball = document.createElement('div');
     ball.className = 'ab-ball';
-    ball.innerHTML = '<img class="ab-photo" alt=""><div class="ab-ring"><div class="ab-core" id="abCore"></div></div>';
+        ball.innerHTML = '<img class="ab-photo" alt="" draggable="false"><div class="ab-ring"><div class="ab-core" id="abCore"></div></div>';
     // API 小窗（API / Image / TTS）
     var panel = document.createElement('div');
     panel.className = 'ab-panel ab-panel-api';
@@ -417,7 +419,9 @@
         ball.style.display = hidden ? 'none' : '';
         var dataImage = (typeof s.image === 'string' && s.image.indexOf('data:') === 0) ? s.image : '';
         var hasImage = !!s.image && (!!dataImage || !!window.NanoIDB);
+        var isCutout = s.imageMode === 'cutout';
         ball.classList.toggle('ab-image-mode', hasImage);
+        ball.classList.toggle('ab-image-circle', hasImage && !isCutout);
         photoEl = photoEl || ball.querySelector('.ab-photo');
         if (photoEl) {
             if (dataImage) {
@@ -431,8 +435,9 @@
                     if (url) {
                         photoEl.src = url;
                         ball.classList.add('ab-image-mode');
+                        ball.classList.toggle('ab-image-circle', !isCutout);
                     } else {
-                        ball.classList.remove('ab-image-mode');
+                        ball.classList.remove('ab-image-mode', 'ab-image-circle');
                         photoEl.removeAttribute('src');
                     }
                 });

@@ -8,7 +8,7 @@
     // 全站构建号：只作为版本标记记录，不再据此清空缓存或强制整页 reload。
     // 更新走增量：SW 保留旧缓存，页面先用缓存秒开、后台静默换成新文件；
     // 只有真正改过的 JS/CSS 在改版本号（?v=）后才会重新下载。
-    window.__NANO_BUILD__ = 'nano-2026-11-24-4';
+    window.__NANO_BUILD__ = 'nano-2026-12-13-1';
     (function () {
         try {
             var KEY = 'nano_build';
@@ -2729,7 +2729,7 @@ setTimeout(function () {
                 showOverlayFrame();
                 // 同一个页面且已加载过 → 直接复用（切换更快）；正在后台生成 → 也必须复用（否则中断生成）
                 reuseOrLoadOverlayFrame(url);
-                const ownNavPages = ['chat.html', 'api.html', 'settings.html', 'settings-logs.html', 'gallery.html', 'settings-desktop.html', 'settings-notifications.html', 'settings-prompts.html', 'settings-other.html', 'settings-account.html', 'settings-android.html', 'beautify.html', 'schedule.html', 'travel.html', 'travel-chat.html', 'worldbook.html', 'emoji.html', 'favorite.html', 'offline.html', 'offline-setting.html', 'moments.html', 'groups.html', 'group-setting.html', 'other.html', 'storage.html', 'backup.html', 'cloud-backup.html', 'char-relations.html', 'char-chats.html', 'phone.html', 'ins.html', 'couple-spaces.html', 'halo.html', 'books.html', 'mask.html', 'character.html', 'inner-setting.html', 'nano-setting.html', 'nano-files.html', 'ios-setting.html', 'assistant.html', 'family-card.html', 'wallet.html', 'appstore.html', 'cycle.html', 'fanfic.html', 'fanfic-create.html', 'fanfic-read.html', 'market.html', 'mcp.html', 'heart-setting.html', 'imessage.html', 'memory palace.html', 'app-host.html', 'meet.html', 'mall.html', 'qa.html', 'pomodoro.html', 'nano.html', 'nano-image.html', 'nano-image-settings.html', 'nano-card-template.html', 'xinsu.html'];
+                const ownNavPages = ['chat.html', 'api.html', 'settings.html', 'settings-logs.html', 'gallery.html', 'settings-desktop.html', 'settings-notifications.html', 'settings-prompts.html', 'settings-other.html', 'settings-account.html', 'settings-android.html', 'beautify.html', 'schedule.html', 'travel.html', 'travel-chat.html', 'worldbook.html', 'emoji.html', 'favorite.html', 'offline.html', 'offline-setting.html', 'moments.html', 'groups.html', 'group-setting.html', 'other.html', 'storage.html', 'backup.html', 'cloud-backup.html', 'char-relations.html', 'char-chats.html', 'char-albums.html', 'phone.html', 'ins.html', 'couple-spaces.html', 'halo.html', 'books.html', 'mask.html', 'character.html', 'inner-setting.html', 'nano-setting.html', 'nano-files.html', 'ios-setting.html', 'assistant.html', 'family-card.html', 'wallet.html', 'appstore.html', 'cycle.html', 'fanfic.html', 'fanfic-create.html', 'fanfic-read.html', 'market.html', 'mcp.html', 'heart-setting.html', 'imessage.html', 'memory palace.html', 'app-host.html', 'meet.html', 'mall.html', 'qa.html', 'pomodoro.html', 'nano.html', 'nano-image.html', 'nano-image-settings.html', 'nano-card-template.html', 'xinsu.html'];
                 const hasOwnNav = ownNavPages.indexOf(pageName) !== -1;
                 const noOuterHeader = hasOwnNav || pageName === 'mall.html' || (showBack === false && !(title || ''));
                 if (noOuterHeader) {
@@ -5673,7 +5673,7 @@ setTimeout(function () {
                     lowBattery = !!(b && !b.charging && Number(b.level) <= 0.2);
                 }).catch(function () {});
             } catch (e) {}
-            var PREWARM_BUILD = '20261204a';
+            var PREWARM_BUILD = '20261213a';
             var PREWARM_KEY = 'nano_prewarm_pages_v1';
             var prewarmState = { build: '', pages: {} };
             try {
@@ -5843,7 +5843,7 @@ setTimeout(function () {
     } catch (e) {}
 </script>
     <script src="js/nano-idb.js?v=20261210a"></script>
-    <script src="js/api-float.js?v=20261210a"></script>
+    <script src="js/api-float.js?v=20261213h"></script>
 <script src="js/mem-link.js?v=20261207b"></script>
 <script src="js/aux-memory.js?v=20261029d"></script>
 <script src="js/user-scope.js?v=20261102a"></script>

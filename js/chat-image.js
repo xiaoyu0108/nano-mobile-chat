@@ -227,4 +227,57 @@
             imagePopup.classList.remove('active');
         }
     });
+
+    const imageAlbumPick = document.getElementById('imageAlbumPick');
+    if (imageAlbumPick) imageAlbumPick.addEventListener('click', openAlbumPicker);
+
+    function albumEsc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    async function openAlbumPicker() {
+        if (!window.NanoAlbumStore) { window.__chat.showAlert('提示', '相册存储未加载'); return; }
+        const chatId = (window.__chat && window.__chat.chatId) || '';
+        let items = [];
+        try { items = await window.NanoAlbumStore.listForChar(chatId); } catch (e) { items = []; }
+        const old = document.getElementById('albumPickOverlay');
+        if (old) old.remove();
+        const ov = document.createElement('div');
+        ov.id = 'albumPickOverlay';
+        ov.className = 'album-pick-overlay';
+        const grid = items.length
+            ? items.map(function (it) {
+                const thumb = it.url ? ('<img src="' + albumEsc(it.url) + '" alt="">') : '<span class="album-pick-empty">' + (it.type === 'video' ? '视频' : '实况') + '</span>';
+                const badge = it.type === 'live' ? '<span class="album-pick-badge">LIVE</span>' : (it.type === 'video' ? '<span class="album-pick-badge">视频</span>' : '');
+                return '<button type="button" class="album-pick-item" data-id="' + albumEsc(it.id) + '">' + thumb + badge
+                    + '<span class="album-pick-name">' + albumEsc(it.name || it.group || '未命名照片') + '</span></button>';
+            }).join('')
+            : '<div class="album-pick-empty-tip">相册还是空的，先去「我的 → 相册」添加。</div>';
+        ov.innerHTML = '<div class="album-pick-card">'
+            + '<div class="album-pick-head"><span>从相册选择</span><button type="button" class="album-pick-close" id="albumPickClose">×</button></div>'
+            + '<div class="album-pick-grid">' + grid + '</div></div>';
+        document.body.appendChild(ov);
+        const close = function () { ov.remove(); };
+        ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+        const cb = document.getElementById('albumPickClose');
+        if (cb) cb.onclick = close;
+        ov.querySelectorAll('.album-pick-item').forEach(function (btn) {
+            btn.onclick = function () {
+                const it = items.find(function (x) { return String(x.id) === String(btn.getAttribute('data-id')); });
+                if (!it) return;
+                if ((it.type === 'video' || it.type === 'live') && it.videoUrl) {
+                    selectedMedia = [{ kind: 'video', url: it.videoUrl, poster: it.url || '', duration: it.duration || 0 }];
+                } else if (it.url) {
+                    selectedMedia = [{ kind: 'image', url: it.url }];
+                } else {
+                    window.__chat.showAlert('提示', '这张照片没有可用文件'); return;
+                }
+                setImgTab('file');
+                renderThumbs();
+                close();
+                imageConfirm.click();
+            };
+        });
+    }
 })();

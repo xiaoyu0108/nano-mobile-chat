@@ -29,6 +29,7 @@
     { name: '表情包',   desc: '聊天图片表情素材', key: 'sticker' },
     { name: '角色卡',   desc: '角色卡设定文件', key: 'character' },
     { name: '小组件',   desc: '桌面小组件与代码', key: 'widget' },
+    { name: '状态栏',   desc: 'HTML / CSS / 写什么', key: 'statusbar' },
     { name: '提示词',   desc: '线下 / 线上 / 群聊 / 社交', key: 'prompt' },
     { name: '其他',     desc: '线下文件与 APP HTML', key: 'other' }
   ];
@@ -42,6 +43,7 @@
     sticker: '<svg viewBox="0 0 24 24"><path d="M4 4h16v11l-5 5H4z"/><path d="M15 20v-5h5"/><circle cx="8.5" cy="9.5" r=".8" fill="currentColor" stroke="none"/><circle cx="12" cy="9.5" r=".8" fill="currentColor" stroke="none"/><circle cx="15.5" cy="9.5" r=".8" fill="currentColor" stroke="none"/><path d="M8 13c2 1.5 6 1.5 8 0"/></svg>',
     character: '<svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/><path d="M3 4v4M1 6h4M21 4v4M19 6h4"/></svg>',
     widget: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/></svg>',
+    statusbar: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18"/><path d="M7 13h4M7 16h7"/></svg>',
     prompt: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/><path d="M8 8h8M8 12h5"/></svg>',
     other: '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/><path d="M7.5 5.2 16.5 9.7"/></svg>'
   };
@@ -476,7 +478,7 @@
   var OPEN_IMPORT = {
     online: '线上美化', global: '聊天美化', offline: '线下美化', thought: '心声美化',
     lore: '世界书', sticker: '表情包', character: '角色卡',
-    widget: '桌面小组件', prompt: '提示词'
+    widget: '桌面小组件', statusbar: '状态栏', prompt: '提示词'
   };
 
   function renderDetail(p) {
@@ -502,6 +504,7 @@
       }).join('') + '</div>' : '';
 
     var target = OPEN_IMPORT[p.category] ? ('导入后将写入：<b>' + OPEN_IMPORT[p.category] + '</b>') : '该类资源可下载后自行使用';
+    if (p.category === 'statusbar') target = '导入后将写入：<b>线下设置 → 状态栏</b>（HTML / CSS / 写什么）';
     if (p.category === 'prompt') {
       target = '导入后将写入：<b>提示词 · ' + promptPartName(p.promptPart) + '</b>';
     } else if (p.category === 'other') {
@@ -1538,6 +1541,86 @@
     try { db.close(); } catch (e) {}
     postToShell({ type: 'offlineSettingsChanged' });
   }
+  function marketStatusBarSections(text) {
+    var out = {};
+    var cur = 'name';
+    var heading = /^\s*(?:[#=\-*]{0,3}\s*)?(?:[【\[（(]?\s*(名称|name|HTML|CSS|写什么|生成要求|提示词|prompt|content)\s*[】\]）)]?)\s*[:：]?\s*[#=\-*]{0,3}\s*$/i;
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
+      var m = line.match(heading);
+      if (m) {
+        cur = String(m[1] || '').toLowerCase();
+        if (cur === '写什么' || cur === '生成要求' || cur === '提示词' || cur === 'content') cur = 'prompt';
+        if (cur === '名称') cur = 'name';
+        return;
+      }
+      out[cur] = (out[cur] || '') + line + '\n';
+    });
+    return out;
+  }
+  function parseMarketStatusBarImport(text, fileName) {
+    var raw = String(text || '').replace(/^\uFEFF/, '');
+    var obj = null;
+    try { obj = JSON.parse(raw); } catch (e) {}
+    var list = [];
+    if (obj) {
+      if (Array.isArray(obj)) list = obj;
+      else if (Array.isArray(obj.statusBars)) list = obj.statusBars;
+      else if (obj.html !== undefined || obj.css !== undefined || obj.prompt !== undefined) list = [obj];
+    }
+    if (!list.length) {
+      var sec = marketStatusBarSections(raw);
+      if (sec.html !== undefined || sec.css !== undefined || sec.prompt !== undefined) {
+        list = [{ name: String(sec.name || '').trim() || String(fileName || '').replace(/\.[^.]+$/, ''), html: sec.html || '', css: sec.css || '', prompt: sec.prompt || '' }];
+      } else {
+        var ext = String(fileName || '').toLowerCase().split('.').pop();
+        list = [{
+          name: String(fileName || '集市状态栏').replace(/\.[^.]+$/, ''),
+          html: ext === 'html' ? raw : '',
+          css: ext === 'css' ? raw : '',
+          prompt: (ext === 'html' || ext === 'css') ? '' : raw
+        }];
+      }
+    }
+    return list.map(function (b) {
+      return {
+        name: String((b && (b.name || b.title)) || '集市状态栏').trim() || '集市状态栏',
+        html: String((b && b.html) || ''),
+        css: String((b && b.css) || ''),
+        prompt: String((b && (b.prompt || b.content || b.write || b.writeWhat)) || ''),
+        collapsed: !!(b && b.collapsed === true),
+        pos: (b && b.pos) || 'after',
+        enabled: !(b && b.enabled === false)
+      };
+    }).filter(function (b) { return b.name || b.html || b.css || b.prompt; });
+  }
+  async function importStatusBar(file, post) {
+    var text = await dataURLToText(file.data);
+    var arr = parseMarketStatusBarImport(text, String((post && post.title) || file.name || '集市状态栏'));
+    if (!arr.length) throw new Error('没有可导入的状态栏');
+    var db = await openMeetSettingsDB();
+    var rec = await meetGet(db, 'settings', 'main_settings') || {
+      id: 'main_settings', style: '', cot: '', wordCount: '', person: 'auto', predictUser: 'forbid',
+      customCSS: '', bgImage: '', autoSummary: true, memThreshold: 5, nsfw: false, maxTokens: '',
+      timeAware: true, builtinBody: false, statusBars: []
+    };
+    if (!Array.isArray(rec.statusBars)) rec.statusBars = [];
+    arr.forEach(function (b) {
+      rec.statusBars.push({
+        id: 'sb_' + Date.now() + '_' + rand(4),
+        name: b.name,
+        html: b.html,
+        css: b.css,
+        prompt: b.prompt,
+        collapsed: b.collapsed,
+        pos: b.pos,
+        enabled: b.enabled
+      });
+    });
+    await meetPut(db, 'settings', rec);
+    try { db.close(); } catch (e) {}
+    postToShell({ type: 'offlineSettingsChanged' });
+    postToShell({ type: 'marketResourceImported', category: 'statusbar' });
+  }
   function importAppHtml(file, post) {
     return dataURLToText(file.data).then(function (html) {
       var m = String(html).match(/<script[^>]*id=["']nano-manifest["'][^>]*>([\s\S]*?)<\/script>/i);
@@ -1588,6 +1671,7 @@
     sticker: importEmoji,
     character: importCharacter,
     widget: importWidget,
+    statusbar: importStatusBar,
     prompt: importPrompt
   };
 

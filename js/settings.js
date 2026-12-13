@@ -428,6 +428,7 @@ const APP_ICONS = {
     if (bp) {
       bp.style.width = (settings.size || 52) + 'px';
       bp.style.height = (settings.size || 52) + 'px';
+      bp.classList.toggle('ball-cutout', settings.imageMode === 'cutout');
       if (!settings.image) {
         bp.innerHTML = '<i class="ball-core"></i>';
       } else if (typeof settings.image === 'string' && settings.image.indexOf('data:') === 0) {
@@ -441,7 +442,7 @@ const APP_ICONS = {
       }
     }
     var bs = $('ballStyleValue');
-    if (bs) bs.textContent = settings.image ? '自定义图片' : '经典样式';
+    if (bs) bs.textContent = settings.image ? (settings.imageMode === 'cutout' ? '自定义抠图' : '自定义圆形图片') : '经典样式';
     var brs = $('ballResetStyle');
     if (brs) brs.style.display = settings.image ? '' : 'none';
     refreshStorage();
@@ -1511,29 +1512,51 @@ const APP_ICONS = {
       writeBall(s);
       toast('悬浮球位置已重置');
     });
+    var ballUploadMode = 'circle';
     on('ballStyleRow', 'click', function () {
-      var f = $('ballFile');
-      if (f) f.click();
+      var box = $('ballStyleChoices');
+      if (box) box.hidden = !box.hidden;
+    });
+    on('ballModeCircle', 'click', function () {
+      ballUploadMode = 'circle';
+      var box = $('ballStyleChoices'); if (box) box.hidden = true;
+      var f = $('ballFile'); if (f) f.click();
+    });
+    on('ballModeCutout', 'click', function () {
+      ballUploadMode = 'cutout';
+      var box = $('ballStyleChoices'); if (box) box.hidden = true;
+      var f = $('ballFile'); if (f) f.click();
     });
     on('ballFile', 'change', function (e) {
       var f = e.target.files && e.target.files[0];
       if (!f) return;
-      resizeImage(f, 240, 'image/png').then(function (url) {
-        if (window.NanoIDB) {
-          window.NanoIDB.set('nanoApiBallImage', url).then(function (ok) {
-            var s = readBall();
-            s.image = ok ? true : url;
-            writeBall(s);
-            renderValues();
-            toast(ok ? '悬浮球样式已更新' : '图片保存失败：本地存储空间不足');
-          });
-        } else {
+      var mode = ballUploadMode === 'cutout' ? 'cutout' : 'circle';
+      var work = null;
+      if (mode === 'circle' && window.NanoAvatarCrop) {
+        work = window.NanoAvatarCrop.open(f, { outputSize: 240, aspect: 1, quality: 0.95, format: 'image/png', title: '裁剪悬浮球' });
+      } else {
+        work = resizeImage(f, 240, 'image/png');
+      }
+      Promise.resolve(work).then(function (url) {
+        if (!url) return;
+        function saveLocal() {
           var s = readBall();
           s.image = url;
+          s.imageMode = mode;
           writeBall(s);
           renderValues();
           toast('悬浮球样式已更新');
         }
+        if (window.NanoIDB) {
+          window.NanoIDB.set('nanoApiBallImage', url).then(function (ok) {
+            var s = readBall();
+            s.image = ok ? true : url;
+            s.imageMode = mode;
+            writeBall(s);
+            renderValues();
+            toast(ok ? '悬浮球样式已更新' : '图片保存失败：本地存储空间不足');
+          });
+        } else saveLocal();
       }).catch(function () { toast('图片处理失败'); });
       e.target.value = '';
     });
@@ -1541,6 +1564,7 @@ const APP_ICONS = {
       try { if (window.NanoIDB) window.NanoIDB.del('nanoApiBallImage'); } catch (e) {}
       var s = readBall();
       delete s.image;
+      delete s.imageMode;
       writeBall(s);
       renderValues();
       toast('已恢复经典样式');

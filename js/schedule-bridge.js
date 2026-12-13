@@ -608,14 +608,15 @@
     var fn = typeof proceed === 'function' ? proceed : function () {};
     opts = opts || {};
     refreshContext(opts).then(function () {
-      // 只有「开启了时间感知 + 确实排了日程」的角色才弹作息 / 忙碌窗。
-      if (!cache.data || !Array.isArray(cache.data.events) || !cache.data.events.length) { fn(); return; }
+      // 没排日程也要按人设 / 当地时间推断：该睡就弹「正在睡觉」，
+      // 不能因为没建日程就永远不弹。排了日程则用日程事件优先。
       var st = statusNow(cache.data, opts, cache.wallNow);
       if (st.kind === 'sleep' && sleepingNow(cache.data, opts)) {
-        showScheduleModal('sleep', fn, cache.data);
+        showScheduleModal('sleep', fn, cache.data || { settings: { name: opts.charName || cache.charName }, events: [] });
         return;
       }
-      if (st.kind === 'busy' && busyNow(cache.data, opts)) {
+      // 「正在忙」只在真的排了日程时弹；没日程只弹睡觉，避免工作时间被频繁打扰。
+      if (st.kind === 'busy' && cache.data && Array.isArray(cache.data.events) && cache.data.events.length && busyNow(cache.data, opts)) {
         showScheduleModal('busy', fn, cache.data);
         return;
       }

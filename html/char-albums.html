@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<script defer src="../js/nano-runtime.js?v=20261213f"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>相册</title>
+<link rel="stylesheet" href="../css/char-albums.css?v=20261213f">
+<script defer src="../js/appearance.js?v=20261205b"></script>
+<script defer src="../js/album-store.js?v=20261213h"></script>
+</head>
+<body>
+<div class="album-page">
+  <header class="album-header">
+    <button id="albumBack" class="album-header-back" aria-label="返回">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="album-header-title">相册</div>
+    <button id="albumEdit" class="album-icon-btn" title="编辑分组" aria-label="编辑">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+    </button>
+    <button id="albumAdd" class="album-add-btn" title="添加照片" aria-label="添加">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </header>
+
+  <main class="album-main">
+    <div class="album-hero">
+      <div class="album-hero-title">给角色建一本真实相册</div>
+      <div class="album-hero-desc">公用相册所有角色都能发；角色专属相册只给指定的 ta。聊天时角色会按描述挑选最合适的一张，对方要照片时一定会从相册里发。</div>
+    </div>
+
+    <div class="album-toolbar">
+      <div class="album-tabs">
+        <button class="album-tab active" data-scope="all">全部</button>
+        <button class="album-tab" data-scope="public">公用</button>
+        <button class="album-tab" data-scope="char">角色专属</button>
+      </div>
+      <select id="albumCharSelect" class="album-select" hidden></select>
+    </div>
+    <div class="album-groupbar" id="albumGroups"></div>
+    <div class="album-edit-panel" id="albumEditPanel" hidden>
+      <div class="album-edit-head">
+        <div class="album-edit-title">分组管理</div>
+        <div class="album-edit-actions">
+          <button id="albumImportBtn" class="album-text-btn" type="button">导入</button>
+          <button id="albumExport" class="album-text-btn" type="button">导出全部</button>
+        </div>
+      </div>
+      <div class="album-edit-groups" id="albumEditGroups"></div>
+    </div>
+    <div class="album-grid" id="albumGrid">
+      <div class="album-empty">还没有照片。点右上角「＋」添加第一张。</div>
+    </div>
+  </main>
+</div>
+
+<div class="album-modal" id="albumModal">
+  <div class="album-modal-card">
+    <div class="album-modal-head">
+      <div class="album-modal-title" id="albumModalTitle">添加照片</div>
+      <button class="album-modal-close" id="albumModalClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="album-form">
+      <div class="album-field-row">
+        <label class="album-field">
+          <span>范围</span>
+          <select id="albumScope">
+            <option value="public">公用 · 所有角色</option>
+            <option value="char">角色专属</option>
+          </select>
+        </label>
+        <label class="album-field" id="albumCharField" hidden>
+          <span>角色</span>
+          <select id="albumChar"></select>
+        </label>
+      </div>
+      <label class="album-field">
+        <span>类型</span>
+        <select id="albumType">
+          <option value="image">图片</option>
+          <option value="live">实况照片</option>
+          <option value="video">视频</option>
+        </select>
+      </label>
+
+      <label class="album-file" id="albumFileLabel">
+        <input type="file" id="albumFile" accept="image/*,video/*" hidden>
+        <span class="album-file-icon">＋</span>
+        <span class="album-file-text">选择图片 / 视频</span>
+      </label>
+      <div class="album-preview" id="albumPreview" hidden>
+        <img id="albumPreviewImg" alt="预览">
+        <video id="albumPreviewVideo" controls playsinline hidden></video>
+      </div>
+
+      <label class="album-field" id="albumLiveVideoField" hidden>
+        <span>实况动态（可选）</span>
+        <input type="file" id="albumLiveVideo" accept="video/*">
+        <small>选一段短视频作为实况的动态部分；不选就是静态实况封面。</small>
+      </label>
+
+      <label class="album-field">
+        <span>名称</span>
+        <input id="albumName" maxlength="40" placeholder="例如：雨天窗边的咖啡">
+      </label>
+      <label class="album-field">
+        <span>分组</span>
+        <input id="albumGroup" maxlength="24" list="albumGroupList" placeholder="例如：日常 / 约会 / 自拍">
+        <datalist id="albumGroupList"></datalist>
+      </label>
+      <label class="album-field">
+        <span>画面描述（角色靠这个决定什么时候发）</span>
+        <textarea id="albumDesc" maxlength="240" rows="3" placeholder="例如：他坐在窗边，白色毛衣，手里捧着一杯热咖啡，窗外在下雨"></textarea>
+      </label>
+      <div class="album-form-actions">
+        <button id="albumDelete" class="album-danger" type="button" hidden>删除</button>
+        <div class="album-form-space"></div>
+        <button id="albumCancel" class="album-secondary" type="button">取消</button>
+        <button id="albumSave" class="album-primary" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="album-modal" id="albumGroupModal">
+  <div class="album-modal-card">
+    <div class="album-modal-head">
+      <div class="album-modal-title" id="albumGroupModalTitle">编辑分组</div>
+      <button class="album-modal-close" id="albumGroupClose" type="button">×</button>
+    </div>
+    <div class="album-form">
+      <label class="album-field">
+        <span>分组名</span>
+        <input id="albumGroupName" maxlength="24" placeholder="例如：日常 / 约会 / 自拍">
+      </label>
+      <label class="album-field">
+        <span>绑定范围</span>
+        <select id="albumGroupScope">
+          <option value="public">公用 · 所有角色</option>
+          <option value="char">指定角色</option>
+        </select>
+      </label>
+      <label class="album-field" id="albumGroupCharField" hidden>
+        <span>绑定角色</span>
+        <select id="albumGroupChar"></select>
+      </label>
+      <div class="album-form-actions">
+        <button id="albumGroupDelete" class="album-danger" type="button">删除分组</button>
+        <button id="albumGroupExport" class="album-secondary" type="button">导出分组</button>
+        <div class="album-form-space"></div>
+        <button id="albumGroupCancel" class="album-secondary" type="button">取消</button>
+        <button id="albumGroupSave" class="album-primary" type="button">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="album-lightbox" id="albumLightbox">
+  <button class="album-lightbox-close" id="albumLightboxClose" type="button">×</button>
+  <img id="albumLightboxImg" alt="">
+  <video id="albumLightboxVideo" controls playsinline hidden></video>
+  <div class="album-lightbox-cap" id="albumLightboxCap"></div>
+</div>
+
+<input type="file" id="albumImportFile" accept="application/json,.json" hidden>
+<div class="album-toast" id="albumToast"></div>
+
+<script defer src="../js/char-albums.js?v=20261213f"></script>
+</body>
+</html>

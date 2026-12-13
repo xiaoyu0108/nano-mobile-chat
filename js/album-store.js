@@ -1,0 +1,211 @@
+// ============================================================
+// album-store.js — 角色相册共享存储（聊天页 / 相册页共用）
+// 照片、实况、视频都存 IndexedDB；聊天时按角色范围 + 描述挑选。
+// ============================================================
+(function () {
+  'use strict';
+  if (window.NanoAlbumStore) return;
+
+  const DB_NAME = 'nano_album_db';
+  const DB_VER = 1;
+  const STORE = 'items';
+
+  function openDb() {
+    return new Promise(function (resolve, reject) {
+      try {
+        const req = indexedDB.open(DB_NAME, DB_VER);
+        req.onupgradeneeded = function (e) {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(STORE)) {
+            db.createObjectStore(STORE, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = function (e) { resolve(e.target.result); };
+        req.onerror = function () { reject(req.error); };
+      } catch (e) { reject(e); }
+    });
+  }
+
+  function withStore(mode, fn) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        try {
+          const tx = db.transaction(STORE, mode);
+          const store = tx.objectStore(STORE);
+          const out = fn(store);
+          tx.oncomplete = function () { db.close(); resolve(out); };
+          tx.onerror = function () { db.close(); reject(tx.error); };
+        } catch (e) { try { db.close(); } catch (e2) {} reject(e); }
+      });
+    });
+  }
+
+  function reqPromise(req) {
+    return new Promise(function (resolve, reject) {
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  function uid() {
+    return 'alb_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function cleanType(t) {
+    const v = String(t || '').toLowerCase();
+    return (v === 'live' || v === 'video') ? v : 'image';
+  }
+
+  function normalize(item) {
+    if (!item || typeof item !== 'object') return null;
+    const url = String(item.url || '');
+    const videoUrl = String(item.videoUrl || '');
+    if (!url && !videoUrl) return null;
+    return {
+      id: String(item.id || uid()),
+      scope: item.scope === 'char' ? 'char' : 'public',
+      charId: item.scope === 'char' ? String(item.charId || '') : '',
+      charName: item.scope === 'char' ? String(item.charName || '') : '',
+      group: String(item.group || '').trim().slice(0, 30),
+      name: String(item.name || '').trim().slice(0, 60),
+      desc: String(item.desc || '').trim().slice(0, 300),
+      type: cleanType(item.type),
+      url: url,
+      videoUrl: videoUrl,
+      duration: Math.max(0, Number(item.duration) || 0),
+      createdAt: Number(item.createdAt) || Date.now(),
+      updatedAt: Number(item.updatedAt) || Date.now()
+    };
+  }
+
+  function getAll() {
+    return withStore('readonly', function (store) {
+      return reqPromise(store.getAll());
+    }).then(function (list) {
+      return (list || []).map(normalize).filter(Boolean);
+    }).catch(function () { return []; });
+  }
+
+  function getById(id) {
+    const key = String(id || '');
+    if (!key) return Promise.resolve(null);
+    return withStore('readonly', function (store) {
+      return reqPromise(store.get(key));
+    }).then(function (item) { return normalize(item); }).catch(function () { return null; });
+  }
+
+  function put(item) {
+    const obj = normalize(item);
+    if (!obj) return Promise.reject(new Error('缺少图片数据'));
+    obj.updatedAt = Date.now();
+    return withStore('readwrite', function (store) {
+      store.put(obj);
+      return obj;
+    }).then(function () { return obj; });
+  }
+
+  function remove(id) {
+    return withStore('readwrite', function (store) {
+      store.delete(String(id || ''));
+      return true;
+    }).catch(function () { return false; });
+  }
+
+  function listForChar(charId) {
+    const cid = String(charId || '');
+    return getAll().then(function (list) {
+      return list.filter(function (it) {
+        return it.scope === 'public' || (it.scope === 'char' && cid && String(it.charId) === cid);
+      });
+    });
+  }
+
+  function typeLabel(t) {
+    return t === 'live' ? '实况' : (t === 'video' ? '视频' : '图片');
+  }
+
+  function promptBlock(items, charName) {
+    const list = (items || []).filter(function (it) { return it && (it.url || it.videoUrl); }).slice(0, 60);
+    if (!list.length) return '';
+    const lines = list.map(function (it) {
+      const desc = it.desc ? ('｜' + it.desc.slice(0, 100)) : '';
+      const grp = it.group ? ('｜' + it.group) : '';
+      const avatarTag = /头像/.test(String(it.name || '') + String(it.group || '') + String(it.desc || '')) ? '｜可作头像' : '';
+      return '- [album:' + it.id + '] ' + (it.name || '未命名照片') + grp + '｜' + typeLabel(it.type) + avatarTag + desc;
+    });
+    return '【真实相册 · 优先于生成图】\n'
+      + (charName ? ('你是「' + charName + '」，你有一本自己的相册，里面是真实照片/实况/视频。\n') : '你有一本相册，里面是真实照片/实况/视频。\n')
+      + '需要发照片/自拍/视频时，先从下面选一条最符合当前对话和画面描述的，单独一行输出 [album:ID]；不要编造 ID，也不要用 [image:] 描述代替。\n'
+      + '对方明确要照片/自拍/看看你/发视频时，本轮必须发一条相册内容，不能只口头说“发了”。描述越贴合，越优先选。\n'
+      + '标了「可作头像」的相册项：你可以写 [头像:相册|ID] 换成自己的头像；想邀请用户一起换情头，写 [情头:相册|ID] 把照片发给 TA（只会发邀请，不会擅自改用户头像，用户点了才会换）。用户说换回去时输出 [头像:还原]。\n'
+      + lines.join('\n');
+  }
+
+  function textOf(it) {
+    return [it.name, it.group, it.desc, typeLabel(it.type)].join(' ').toLowerCase();
+  }
+
+  function pickForChar(charId, opts) {
+    opts = opts || {};
+    return listForChar(charId).then(function (list) {
+      if (!list.length) return null;
+      const exclude = new Set((opts.excludeIds || []).map(String));
+      let pool = list.filter(function (it) { return !exclude.has(String(it.id)); });
+      if (!pool.length) pool = list;
+      const q = String(opts.query || '').trim().toLowerCase();
+      if (!q) return pool[Math.floor(Math.random() * pool.length)];
+      const tokens = q.split(/[\s,，。.!！?？、;；:：()（）\[\]【】]+/).filter(function (x) { return x.length >= 2; });
+      for (let len = 4; len >= 2; len--) {
+        for (let i = 0; i + len <= q.length; i++) {
+          const t = q.slice(i, i + len);
+          if (/^[\u3400-\u9fff]+$/.test(t) && tokens.indexOf(t) < 0) tokens.push(t);
+        }
+      }
+      const scored = pool.map(function (it) {
+        const text = textOf(it);
+        let score = 0;
+        tokens.forEach(function (t) { if (t && text.indexOf(t) >= 0) score += t.length; });
+        if (opts.preferType && it.type === opts.preferType) score += 2;
+        return { it: it, score: score + Math.random() };
+      }).sort(function (a, b) { return b.score - a.score; });
+      return scored.length ? scored[0].it : null;
+    }).catch(function () { return null; });
+  }
+
+  function exportAll() {
+    return getAll().then(function (items) {
+      return { app: 'nano-album', version: 1, exportedAt: new Date().toISOString(), items: items };
+    });
+  }
+
+  function importData(data) {
+    let items = [];
+    if (Array.isArray(data)) items = data;
+    else if (data && Array.isArray(data.items)) items = data.items;
+    else if (data && data.app === 'nano-album' && Array.isArray(data.items)) items = data.items;
+    if (!items.length) return Promise.reject(new Error('没有可导入的相册数据'));
+    let ok = 0;
+    return items.reduce(function (p, raw) {
+      return p.then(function () {
+        const obj = normalize(raw);
+        if (!obj) return;
+        if (!raw.id) obj.id = uid();
+        return put(obj).then(function () { ok++; }).catch(function () {});
+      });
+    }, Promise.resolve()).then(function () { return ok; });
+  }
+
+  window.NanoAlbumStore = {
+    uid: uid,
+    getAll: getAll,
+    getById: getById,
+    put: put,
+    remove: remove,
+    listForChar: listForChar,
+    promptBlock: promptBlock,
+    pickForChar: pickForChar,
+    exportAll: exportAll,
+    importData: importData,
+    typeLabel: typeLabel
+  };
+})();

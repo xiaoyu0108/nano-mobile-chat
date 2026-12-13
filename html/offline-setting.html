@@ -256,12 +256,16 @@
       <button class="sheet-btn primary" id="builtinBodyClone" type="button" style="width:100%;margin-top:8px">以此新建一条自定义状态栏</button>
       <div style="font-size:11px;color:var(--sub);margin-top:6px;line-height:1.5">新建后出现在下方列表，可改名字与生成要求；CSS 会随 HTML 一起放进这条状态栏，只作用它自己。</div>
     </details>
-    <div style="display:flex;gap:8px">
+    <div style="display:flex;gap:8px;align-items:center">
       <button class="sheet-btn primary" id="statusBarAddBtn" type="button" style="flex:1">+ 新增状态栏</button>
-      <button class="sheet-btn" id="statusBarExport" type="button">导出</button>
-      <button class="sheet-btn" id="statusBarImport" type="button">导入</button>
+      <button class="sheet-btn" id="statusBarExport" type="button" title="导出状态栏" aria-label="导出状态栏" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="width:19px;height:19px"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+      </button>
+      <button class="sheet-btn" id="statusBarImport" type="button" title="导入状态栏" aria-label="导入状态栏" style="width:44px;padding:0;display:flex;align-items:center;justify-content:center">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="width:19px;height:19px"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>
+      </button>
     </div>
-    <input type="file" id="statusBarFile" accept=".json,.txt" style="display:none">
+    <input type="file" id="statusBarFile" accept=".json,.txt,.md,.html,.css,application/json,text/plain" style="display:none">
     <div id="statusBarList" style="display:flex;flex-direction:column;gap:8px;margin-top:12px"></div>
   </div>
   <div class="sheet-section">
@@ -363,7 +367,7 @@
 <script defer src="../js/nano-prompts.js?v=20261213b"></script>
 <script defer src="../js/offline-styles.js?v=20261210b"></script>
 <script defer src="../js/chat-clear.js?v=20261204a"></script>
-<script defer src="../js/offline-setting.js?v=20261211b"></script>
+<script defer src="../js/offline-setting.js?v=20261213e"></script>
 <script defer src="../js/avatar-frame.js?v=20261111b"></script>
 <script defer src="../js/api-float.js?v=20261210a"></script>
 <script defer src="../js/account.js?v=20261208a"></script>

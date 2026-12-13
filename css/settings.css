@@ -440,6 +440,15 @@ label.row:active {
   object-fit: cover;
   display: block;
 }
+.ball-preview.ball-cutout {
+  background: transparent;
+  box-shadow: none;
+}
+.ball-preview.ball-cutout img {
+  object-fit: contain;
+  border-radius: 0;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .22));
+}
 
 .nudge {
   display: flex;

@@ -60,7 +60,8 @@ const CHAR_STORE = 'characters';
 function openCharDB() {
   return new Promise(function (resolve, reject) {
     try {
-      const req = indexedDB.open(CHAR_DB, 1);
+      // 不锁死版本号：角色库可能被其它页面升级过，固定 version=1 会打不开。
+      const req = indexedDB.open(CHAR_DB);
       req.onupgradeneeded = function (e) {
         const db = e.target.result;
         if (!db.objectStoreNames.contains(CHAR_STORE)) {
@@ -179,6 +180,98 @@ let userProfile = {
   id: null, name: '你的昵称', handle: '@yourname', bio: '', setting: '',
   avatarColor: 'me', avatarImage: null, verified: false
 };
+let insAltAccounts = [];
+let activeInsAltId = '';
+let charInsProfiles = {};
+function currentInsAccount() {
+  if (activeInsAltId) {
+    const a = insAltAccounts.find(x => x && String(x.id) === String(activeInsAltId));
+    if (a) return a;
+  }
+  return {
+    id: 'main', name: userProfile.name, handle: userProfile.handle || '',
+    bio: userProfile.bio || '', setting: userProfile.setting || '',
+    avatarColor: userProfile.avatarColor || 'me', avatarImage: userProfile.avatarImage || null,
+    knownCharIds: [], isAlt: false
+  };
+}
+function insMeName() { return currentInsAccount().name; }
+function insMeAvatar() { return currentInsAccount().avatarImage || ''; }
+function insIsMinePost(p) {
+  if (!p) return false;
+  if (p.accountId) return String(p.accountId) === String(activeInsAltId || 'main');
+  return normName(p.user) === normName(userProfile.name);
+}
+function insIsMyName(n) {
+  if (normName(n) === normName(userProfile.name)) return true;
+  return insAltAccounts.some(a => a && normName(a.name) === normName(n));
+}
+function insAltByName(n) {
+  return insAltAccounts.find(a => a && normName(a.name) === normName(n)) || null;
+}
+function insCharNetName(name) {
+  const p = charInsProfiles[name];
+  return (p && p.nickname) ? p.nickname : name;
+}
+function insDisplayName(name) {
+  const c = currentUserChars.find(function (x) { return x && normName(x.name) === normName(name); });
+  return c ? insCharNetName(c.name) : name;
+}
+function insCharBio(name, setting) {
+  const p = charInsProfiles[name];
+  if (p && p.bio) return p.bio;
+  return shortSignature(setting || '') || '这个人很神秘。';
+}
+function insCharHandle(name) {
+  const p = charInsProfiles[name];
+  if (p && p.handle) return p.handle;
+  return '@' + String(name || '').toLowerCase().replace(/\s+/g, '');
+}
+function settleInsCharProfileTags(text, charName) {
+  let out = String(text || '');
+  let changed = false;
+  out = out.replace(/\[(?:INS昵称|ins昵称|网名)\s*[:：]\s*([^\]\n]{1,20})\]/gi, function (_, v) {
+    charInsProfiles[charName] = Object.assign({}, charInsProfiles[charName] || {}, { nickname: String(v || '').trim() });
+    changed = true;
+    return '';
+  });
+  out = out.replace(/\[(?:INSID|INS账号|ins号|INS号)\s*[:：]\s*([^\]\n]{1,30})\]/gi, function (_, v) {
+    let h = String(v || '').trim();
+    if (h && h.charAt(0) !== '@') h = '@' + h;
+    charInsProfiles[charName] = Object.assign({}, charInsProfiles[charName] || {}, { handle: h });
+    changed = true;
+    return '';
+  });
+  out = out.replace(/\[(?:INS签名|ins签名|个签|签名)\s*[:：]\s*([^\]\n]{1,60})\]/gi, function (_, v) {
+    charInsProfiles[charName] = Object.assign({}, charInsProfiles[charName] || {}, { bio: String(v || '').trim() });
+    changed = true;
+    return '';
+  });
+  if (changed) {
+    try { saveInsChatState(); } catch (e) {}
+    try { if (charProfileName === charName) renderCharProfileView(); } catch (e) {}
+  }
+  return out.trim();
+}
+function editInsCharProfile(name) {
+  const p = charInsProfiles[name] || {};
+  const nn = window.prompt('TA 在 INS 的网名', p.nickname || name);
+  if (nn === null) return;
+  const hd = window.prompt('TA 在 INS 的 ID（@...）', p.handle || ('@' + String(name || '').toLowerCase().replace(/\s+/g, '')));
+  if (hd === null) return;
+  const bio = window.prompt('TA 在 INS 的个性签名', p.bio || '');
+  if (bio === null) return;
+  let handle = String(hd || '').trim();
+  if (handle && handle.charAt(0) !== '@') handle = '@' + handle;
+  charInsProfiles[name] = Object.assign({}, p, {
+    nickname: String(nn || '').trim() || name,
+    handle: handle,
+    bio: String(bio || '').trim()
+  });
+  saveInsChatState();
+  if (charProfileName === name) renderCharProfileView();
+  showToast('TA 的 INS 资料已更新');
+}
 
 let currentUserChars = [];
 let charAvatarMap = {};
@@ -194,6 +287,7 @@ let pendingAvatarColor = 'me';
 let pendingAvatarImage = null;
 let tagsImage = [];
 let tagsText = [];
+let publishMedia = [];
 let detailFrom = 'home';
 let currentTag = '';
 let recommendTags = ['设计灵感', '摄影', '生活碎片', '极简空间', '咖啡时间', '旅行记录'];
@@ -649,14 +743,16 @@ window.__nanoInternalBack = function () {
 
 // ==================== 头像 HTML ====================
 function avatarHTML(name, sizeClass, extraStyle, linkable) {
-  const isMe = name === userProfile.name;
-  const colorKey = isMe ? (userProfile.avatarColor || 'me') : colorFor(name);
+  const alt = insAltByName(name);
+  const isMe = !!alt || name === userProfile.name;
+  const colorKey = alt ? (alt.avatarColor || 'me') : (isMe ? (userProfile.avatarColor || 'me') : colorFor(name));
   const cls = 'letter-avatar ' + colorKey + ' ' + (sizeClass || '') + (linkable ? ' avatar-link' : '');
   const style = extraStyle || '';
   const linkAttr = linkable ? ` data-profile="${escapeHtml(name)}"` : '';
+  const meImg = alt ? alt.avatarImage : (isMe ? userProfile.avatarImage : '');
 
-  if (isMe && userProfile.avatarImage) {
-    return `<div class="${cls}"${linkAttr} style="background-image:url('${userProfile.avatarImage}');background-size:cover;background-position:center;color:transparent;${style}">${letterOf(name)}</div>`;
+  if (meImg) {
+    return `<div class="${cls}"${linkAttr} style="background-image:url('${meImg}');background-size:cover;background-position:center;color:transparent;${style}">${letterOf(name)}</div>`;
   }
   if (!isMe && charAvatarMap[name]) {
     return `<div class="${cls}"${linkAttr} style="background-image:url('${charAvatarMap[name]}');background-size:cover;background-position:center;color:transparent;${style}">${letterOf(name)}</div>`;
@@ -677,10 +773,110 @@ function likesLineHTML(p) {
   return '<div class="likes">' + (count ? (count.toLocaleString() + ' 个赞') : '还没有赞') + '</div>';
 }
 
+function normalizePostMedia(p) {
+  const out = [];
+  const list = Array.isArray(p && p.images) ? p.images : [];
+  list.forEach(function (m) {
+    if (!m) return;
+    if (typeof m === 'string') out.push({ kind: 'image', url: m });
+    else if (m.url || m.videoUrl) out.push({
+      kind: (m.kind === 'live' || m.kind === 'video') ? m.kind : 'image',
+      url: String(m.url || ''),
+      videoUrl: String(m.videoUrl || ''),
+      duration: Number(m.duration) || 0,
+      textImage: !!m.textImage
+    });
+  });
+  if (!out.length && p && p.image) out.push({ kind: 'image', url: p.image });
+  return out;
+}
+function mediaBadge(m) {
+  if (m.kind === 'live') return '<span class="pm-badge live">LIVE</span>';
+  if (m.kind === 'video') return '<span class="pm-badge">视频</span>';
+  if (m.textImage) return '<span class="pm-badge">文字图</span>';
+  return '';
+}
+function postMediaHTML(p, media) {
+  const list = media || normalizePostMedia(p);
+  if (!list.length) return '';
+  const cells = list.map(function (m, i) {
+    const thumb = m.kind === 'video' ? (m.url || '') : m.url;
+    return '<div class="post-media-cell" onclick="event.stopPropagation();openInsImageViewer(' + p.id + ',' + i + ')">'
+      + '<img src="' + String(thumb || '').replace(/"/g, '&quot;') + '" alt="" onerror="insImgFallback(this)">'
+      + mediaBadge(m)
+      + '</div>';
+  }).join('');
+  return '<div class="post-media-grid' + (list.length === 1 ? ' single' : '') + '">' + cells + '</div>';
+}
+function pollHTML(p) {
+  if (!p || !p.poll || !Array.isArray(p.poll.options) || !p.poll.options.length) return '';
+  const total = p.poll.options.reduce(function (n, o) { return n + (Array.isArray(o.votes) ? o.votes.length : 0); }, 0);
+  const me = normName(insMeName());
+  const rows = p.poll.options.map(function (o, i) {
+    const count = Array.isArray(o.votes) ? o.votes.length : 0;
+    const pct = total ? Math.round(count * 100 / total) : 0;
+    const voted = Array.isArray(o.votes) && o.votes.some(function (n) { return normName(n) === me; });
+    return '<button class="poll-option' + (voted ? ' voted' : '') + '" onclick="event.stopPropagation();pollVote(' + p.id + ',' + i + ')">'
+      + '<span class="poll-fill" style="width:' + pct + '%"></span>'
+      + '<span class="poll-text">' + escapeHtml(o.text || '') + (voted ? ' ✓' : '') + '</span>'
+      + '<span class="poll-count">' + count + ' · ' + pct + '%</span></button>';
+  }).join('');
+  return '<div class="post-poll" onclick="event.stopPropagation()">'
+    + '<div class="poll-question">投票：' + escapeHtml(p.poll.question || '') + '</div>'
+    + rows + '<div class="poll-total">' + total + ' 人参与</div></div>';
+}
+function chainHTML(p) {
+  if (!p || !p.chain || !p.chain.title) return '';
+  const entries = Array.isArray(p.chain.entries) ? p.chain.entries : [];
+  const me = normName(insMeName());
+  const joined = entries.some(function (e) { return normName(e.name) === me; });
+  const rows = entries.length
+    ? entries.map(function (e, i) { return '<li><b>' + escapeHtml(e.name) + '</b>' + (e.text ? ('：' + escapeHtml(e.text)) : '') + '</li>'; }).join('')
+    : '<li class="chain-empty">还没有人接龙</li>';
+  return '<div class="post-chain" onclick="event.stopPropagation()">'
+    + '<div class="chain-title">接龙：' + escapeHtml(p.chain.title) + '</div>'
+    + '<ol>' + rows + '</ol>'
+    + '<button class="chain-join' + (joined ? ' joined' : '') + '" onclick="chainJoin(' + p.id + ')"' + (joined ? ' disabled' : '') + '>'
+    + (joined ? '已接龙' : '我要接龙') + '</button></div>';
+}
+function postExtrasHTML(p) { return pollHTML(p) + chainHTML(p); }
+
+function pollVote(postId, index) {
+  const p = posts.find(function (x) { return String(x.id) === String(postId); });
+  if (!p || !p.poll || !p.poll.options[index]) return;
+  const me = userProfile.name;
+  const mk = normName(me);
+  const was = (p.poll.options[index].votes || []).some(function (n) { return normName(n) === mk; });
+  p.poll.options.forEach(function (o) {
+    if (!Array.isArray(o.votes)) o.votes = [];
+    o.votes = o.votes.filter(function (n) { return normName(n) !== mk; });
+  });
+  if (!was) p.poll.options[index].votes.push(me);
+  saveInsChatState();
+  renderFeed();
+  if (currentPost && String(currentPost.id) === String(p.id)) renderDetail();
+  showToast(was ? '已取消投票' : '投票成功');
+}
+function chainJoin(postId) {
+  const p = posts.find(function (x) { return String(x.id) === String(postId); });
+  if (!p || !p.chain) return;
+  if (!Array.isArray(p.chain.entries)) p.chain.entries = [];
+  const me = userProfile.name;
+  if (p.chain.entries.some(function (e) { return normName(e.name) === normName(me); })) { showToast('你已经接龙了'); return; }
+  let text = '';
+  try { text = window.prompt('接龙内容（可留空）', '我参与') || ''; } catch (e) {}
+  p.chain.entries.push({ name: me, text: text, at: Date.now() });
+  saveInsChatState();
+  renderFeed();
+  if (currentPost && String(currentPost.id) === String(p.id)) renderDetail();
+  showToast('已接龙');
+}
+
 function postInnerHTML(p) {
-  if (p.image) {
+  const __media = normalizePostMedia(p);
+  if (__media.length) {
     return `
-      <img class="post-media" src="${p.image}" data-fb="${escapeHtml((p.title || p.body || '记录').slice(0, 40))}" onerror="insImgFallback(this)" onclick="event.stopPropagation();openInsImageViewer(${p.id})">
+      ${postMediaHTML(p, __media)}
       ${p.title ? `<div class="post-img-title">${p.title}</div>` : ''}
       <div class="post-body">
         <div class="actions">
@@ -690,8 +886,9 @@ function postInnerHTML(p) {
           <button class="right" onclick="savePost(this,${p.id})"><svg class="icon action-icon ${savedPosts.includes(p.id) ? 'fill' : ''}" viewBox="0 0 24 24"><path d="M6 4h12v17l-6-3.5L6 21z"/></svg></button>
         </div>
         ${likesLineHTML(p)}
-        ${p.body ? `<div class="caption"><b>${p.user}</b> ${p.body}</div>` : ''}
+        ${p.body ? `<div class="caption"><b>${escapeHtml(insDisplayName(p.user))}</b> ${p.body}</div>` : ''}
         ${renderTagsHTML(p.tags)}
+        ${postExtrasHTML(p)}
         <div class="comments" onclick="openDetail(${p.id},'home')">查看全部 ${p.comments.length} 条评论</div>
         <div class="time">刚刚</div>
       </div>
@@ -702,6 +899,7 @@ function postInnerHTML(p) {
       ${p.title ? `<div class="post-text-title">${p.title}</div>` : ''}
       ${p.body ? `<div class="post-text-body">${p.body}</div>` : ''}
       ${renderTagsHTML(p.tags)}
+      ${postExtrasHTML(p)}
     </div>
     <div class="post-body">
       <div class="actions">
@@ -720,6 +918,8 @@ function postInnerHTML(p) {
 // ==================== 图片大图查看器 ====================
 let insViewPostId = '';
 let insViewPrompt = '';
+let insViewMedia = [];
+let insViewIndex = 0;
 function insPostById(id) {
   return posts.find(function (p) { return p && String(p.id) === String(id); }) || null;
 }
@@ -727,20 +927,58 @@ function insPromptForPost(p) {
   const saved = String((p && (p.genPrompt || p.imagePrompt)) || '').trim();
   return saved || buildPostImagePrompt(p || {});
 }
-function openInsImageViewer(id) {
-  const p = insPostById(id);
-  if (!p || !p.image) return;
+function renderInsViewer() {
+  const p = insPostById(insViewPostId);
   const viewer = document.getElementById('insImageViewer');
   const img = document.getElementById('insIvImg');
-  if (!viewer || !img) return;
-  insViewPostId = p.id;
+  const vid = document.getElementById('insIvVideo');
+  if (!p || !viewer || !img || !vid || !insViewMedia.length) return;
+  const m = insViewMedia[Math.max(0, Math.min(insViewIndex, insViewMedia.length - 1))] || insViewMedia[0];
+  try { vid.pause(); vid.removeAttribute('src'); } catch (e) {}
+  const isVideo = (m.kind === 'video' || m.kind === 'live') && !!m.videoUrl;
+  if (isVideo) {
+    img.hidden = true; vid.hidden = false;
+    vid.src = m.videoUrl;
+    if (m.url) vid.poster = m.url;
+    try { vid.play().catch(function () {}); } catch (e) {}
+  } else {
+    vid.hidden = true; img.hidden = false;
+    img.src = m.url;
+  }
+  const count = document.getElementById('insIvCount');
+  if (count) count.textContent = (insViewIndex + 1) + ' / ' + insViewMedia.length;
+  const nav = document.getElementById('insIvNav');
+  if (nav) nav.style.display = insViewMedia.length > 1 ? 'flex' : 'none';
+  const generated = !!(p.genPrompt || (!p.images && p.image));
+  const viewBtn = document.getElementById('insIvView');
+  const rerollBtn = document.getElementById('insIvReroll');
+  if (viewBtn) viewBtn.style.display = generated ? '' : 'none';
+  if (rerollBtn) rerollBtn.style.display = generated ? '' : 'none';
+  try { if (window.NanoSaveImage && m.url) window.NanoSaveImage.warm(m.url); } catch (e) {}
   insViewPrompt = insPromptForPost(p);
-  img.src = p.image;
-  try { if (window.NanoSaveImage) window.NanoSaveImage.warm(p.image); } catch (e) {}
+}
+function openInsImageViewer(id, index) {
+  const p = insPostById(id);
+  if (!p) return;
+  const media = normalizePostMedia(p);
+  if (!media.length) return;
+  const viewer = document.getElementById('insImageViewer');
+  if (!viewer) return;
+  insViewPostId = p.id;
+  insViewMedia = media;
+  insViewIndex = Math.max(0, Math.min(Number(index) || 0, media.length - 1));
+  renderInsViewer();
   viewer.classList.add('show');
+}
+function insViewerStep(delta) {
+  if (!insViewMedia.length) return;
+  insViewIndex = (insViewIndex + delta + insViewMedia.length) % insViewMedia.length;
+  renderInsViewer();
 }
 function closeInsImageViewer() {
   const viewer = document.getElementById('insImageViewer');
+  const vid = document.getElementById('insIvVideo');
+  if (vid) { try { vid.pause(); vid.removeAttribute('src'); } catch (e) {} }
   if (viewer) viewer.classList.remove('show');
   closeInsIvSheet();
 }
@@ -769,10 +1007,19 @@ async function rerollInsImage() {
     const opts = author ? { charId: String(author.id || author.name), char: author } : null;
     const url = await generateInsImage(prompt, opts);
     if (!url) throw new Error('生图接口没有返回图片');
-    p.image = url;
+    if (Array.isArray(p.images) && p.images.length) {
+      const idx = Math.max(0, Math.min(insViewIndex, p.images.length - 1));
+      const old = (typeof p.images[idx] === 'object' && p.images[idx]) ? p.images[idx] : {};
+      p.images[idx] = Object.assign({}, old, { kind: 'image', url: url, videoUrl: '', textImage: false });
+      p.image = (typeof p.images[0] === 'string') ? p.images[0] : (p.images[0] && p.images[0].url) || url;
+      insViewMedia = normalizePostMedia(p);
+    } else {
+      p.image = url;
+      insViewMedia = [{ kind: 'image', url: url }];
+    }
     p.genPrompt = prompt;
-    const img = document.getElementById('insIvImg');
-    if (img) img.src = url;
+    if (insViewMedia[insViewIndex]) insViewMedia[insViewIndex].url = url;
+    renderInsViewer();
     insViewPrompt = prompt;
     saveInsChatState();
     try { renderFeed(); } catch (e) {}
@@ -786,7 +1033,18 @@ async function rerollInsImage() {
 }
 async function downloadInsViewerImage() {
   const p = insPostById(insViewPostId);
-  const src = p && p.image;
+  const m = insViewMedia[insViewIndex] || null;
+  if (m && (m.kind === 'video' || m.kind === 'live') && m.videoUrl) {
+    try {
+      const a = document.createElement('a');
+      a.href = m.videoUrl;
+      a.download = 'ins-media-' + Date.now() + '.mp4';
+      document.body.appendChild(a); a.click(); a.remove();
+      showToast('已开始保存');
+      return;
+    } catch (e) {}
+  }
+  const src = (m && m.url) || (p && p.image);
   if (!src) return;
   // iOS：打开大图时已预热 File，这里同步调用系统分享半屏，不会跳全屏页退出 Nano。
   if (window.NanoSaveImage) {
@@ -842,6 +1100,8 @@ async function downloadInsViewerImage() {
   on('insIvView', openInsIvSheet);
   on('insIvReroll', openInsIvSheet);
   on('insIvDownload', downloadInsViewerImage);
+  on('insIvPrev', function () { insViewerStep(-1); });
+  on('insIvNext', function () { insViewerStep(1); });
   on('insIvSheetClose', closeInsIvSheet);
   on('insIvCancel', closeInsIvSheet);
   on('insIvGo', rerollInsImage);
@@ -857,7 +1117,7 @@ function renderFeed() {
       <div class="post-head">
         ${avatarHTML(p.user, '', '', true)}
         <div class="user-meta" onclick="openDetail(${p.id},'home')">
-          <div class="username">${p.user}</div>
+          <div class="username">${escapeHtml(insDisplayName(p.user))}</div>
           <div class="location">${p.location}</div>
         </div>
         <button class="more" onclick="event.stopPropagation();openMenu(${p.id})" aria-label="更多"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
@@ -880,13 +1140,14 @@ function renderDetail() {
   const input = document.getElementById('commentInput');
   const btn = document.getElementById('commentSendBtn');
   const cmEl = document.getElementById('commentAvatarLetter');
-  if (userProfile.avatarImage) {
+  const __acc = currentInsAccount();
+  if (__acc.avatarImage) {
     cmEl.textContent = ''; cmEl.className = 'letter-avatar';
-    cmEl.style.backgroundImage = `url('${userProfile.avatarImage}')`;
+    cmEl.style.backgroundImage = `url('${__acc.avatarImage}')`;
     cmEl.style.backgroundSize = 'cover'; cmEl.style.backgroundPosition = 'center';
   } else {
-    cmEl.textContent = letterOf(userProfile.name);
-    cmEl.className = 'letter-avatar ' + (userProfile.avatarColor || 'me');
+    cmEl.textContent = letterOf(__acc.name || userProfile.name);
+    cmEl.className = 'letter-avatar ' + (__acc.avatarColor || 'me');
     cmEl.style.backgroundImage = '';
   }
   if (replyTargetReply) { input.placeholder = '回复 ' + replyTargetReply.user + '…'; btn.textContent = '回复'; }
@@ -903,7 +1164,7 @@ function renderDetail() {
           <div class="reply">
             ${avatarHTML(r.user, 'sm', '', true)}
             <div style="flex:1">
-              <div class="comment-user">${r.user}</div>
+              <div class="comment-user">${escapeHtml(insDisplayName(r.user))}</div>
               <div class="comment-text">${formatCommentText(r.text)}</div>
               <div class="comment-meta"><span>刚刚</span><button class="reply-btn" onclick="setReplyToReply(${c.id},${ri})">回复</button></div>
             </div>
@@ -912,7 +1173,7 @@ function renderDetail() {
       return `<div class="comment">
         ${avatarHTML(c.user, '', '', true)}
         <div class="comment-main">
-          <div class="comment-user">${c.user}</div>
+          <div class="comment-user">${escapeHtml(insDisplayName(c.user))}</div>
           <div class="comment-text">${formatCommentText(c.text)}</div>
           <div class="comment-meta"><span>刚刚</span><button class="reply-btn" onclick="setReply(${c.id})">回复</button></div>
           ${repliesHTML}
@@ -928,7 +1189,7 @@ function renderDetail() {
       <div class="post-head">
         ${avatarHTML(p.user, '', '', true)}
         <div class="user-meta">
-          <div class="username">${p.user}</div>
+          <div class="username">${escapeHtml(insDisplayName(p.user))}</div>
           <div class="location">${p.location}</div>
         </div>
       </div>
@@ -965,14 +1226,15 @@ function sendComment() {
   const input = document.getElementById('commentInput');
   const text = input.value.trim();
   if (!text) { showToast('请输入内容'); return; }
+  const meName = insMeName();
   if (replyTargetReply && replyTargetReply._commentId !== undefined) {
     const c = currentPost.comments.find(x => x.id === replyTargetReply._commentId);
-    if (c && c.replies) c.replies.push({ user: userProfile.name, text: '回复 ' + replyTargetReply.user + '：' + text });
+    if (c && c.replies) c.replies.push({ user: meName, text: '回复 ' + replyTargetReply.user + '：' + text });
   } else if (replyTarget) {
     if (!replyTarget.replies) replyTarget.replies = [];
-    replyTarget.replies.push({ user: userProfile.name, text: '回复 ' + replyTarget.user + '：' + text });
+    replyTarget.replies.push({ user: meName, text: '回复 ' + replyTarget.user + '：' + text });
   } else {
-    currentPost.comments.push({ id: Date.now(), user: userProfile.name, text: text, replies: [] });
+    currentPost.comments.push({ id: Date.now(), user: meName, text: text, replies: [] });
   }
   replyTarget = null; replyTargetReply = null;
   saveInsChatState();
@@ -993,7 +1255,7 @@ async function refreshComments() {
     const allChars = getSelectableChars();
     // 评论只围绕这条动态的作者生成 NPC：charA 的世界书人物不能出现在 charB 的评论区。
     const authorChar = allChars.find(c => c && normName(c.name) === normName(post.user)) || null;
-    const isUserAuthor = normName(post.user) === normName(userProfile.name);
+    const isUserAuthor = insIsMinePost(post);
     const scope = authorChar ? ('char_' + String(authorChar.id || authorChar.name))
       : (isUserAuthor ? 'user' : ('post_' + normName(post.user)));
     const bound = authorChar ? [authorChar] : (isUserAuthor ? allChars : []);
@@ -1024,26 +1286,6 @@ async function refreshComments() {
     insBusy.comments = false;
     hideLoading();
   }
-}
-
-// 用户发完 Ins 后，后台自动让绑定角色 + 熟人 NPC 来评论/点赞，不用手动点刷新。
-async function autoCommentOnUserPost(post) {
-  if (!post) return 0;
-  try {
-    const allChars = getSelectableChars();
-    const bound = allChars.slice();
-    const npcs = pickRandom(generateContextNPCs('user'), 5);
-    const strangers = pickRandom(strangerRosterList('user'), 5);
-    const socialContext = await loadUserPostSocialContext(bound);
-    const n = await generateCommentsForPost(post, bound, npcs, strangers, 8, socialContext);
-    if (n > 0) {
-      saveInsChatState();
-      renderFeed();
-      if (currentPost && String(currentPost.id) === String(post.id)) renderDetail();
-      showToast('角色和好友来评论了');
-    }
-    return n;
-  } catch (e) { return 0; }
 }
 
 function toggleLike(btn) {
@@ -1081,14 +1323,47 @@ function deletePost() {
 function openShare(postId) {
   sharePostId = postId;
   shareTab = 'msg';
+  updateShareTabs();
   renderShareList();
   document.getElementById('shareModal').classList.add('show');
 }
 
-function switchShareTab() { /* 仅保留私信，兼容旧调用 */ }
+function updateShareTabs() {
+  document.querySelectorAll('.share-tab').forEach(function (b) {
+    b.classList.toggle('active', b.getAttribute('data-share-tab') === shareTab);
+  });
+  const title = document.getElementById('shareTitle');
+  if (title) title.textContent = shareTab === 'chat' ? '分享到线上聊天' : '分享到私信';
+}
+
+function switchShareTab(tab) {
+  shareTab = tab === 'chat' ? 'chat' : 'msg';
+  updateShareTabs();
+  renderShareList();
+}
 
 function renderShareList() {
   const wrap = document.getElementById('shareList');
+  if (!wrap) return;
+  if (shareTab === 'chat') {
+    wrap.innerHTML = '<div class="tag-empty" style="padding:30px 0">正在读取角色库…</div>';
+    getCharacters().then(function (list) {
+      const chars = (list || []).filter(function (c) { return c && c.name && !c.nanoAssistant; });
+      if (!chars.length) {
+        wrap.innerHTML = '<div class="tag-empty" style="padding:30px 0">角色库里还没有角色</div>';
+        return;
+      }
+      wrap.innerHTML = chars.map(function (c) {
+        const id = String(c.id || '').replace(/'/g, '&#39;');
+        const name = String(c.name || '').replace(/'/g, '&#39;');
+        return '<div class="share-row" onclick="shareToChat(\'' + id + '\',\'' + name + '\')">'
+          + avatarHTML(c.name, '', 'width:44px;height:44px;font-size:18px')
+          + '<div class="info"><div class="name">' + escapeHtml(c.name) + '</div><div class="sub">发送到线上聊天</div></div>'
+          + '<span class="send-ic">发送</span></div>';
+      }).join('');
+    });
+    return;
+  }
   const list = friends.concat(strangers);
   if (!list.length) {
     wrap.innerHTML = '<div class="tag-empty" style="padding:30px 0">暂无可分享的好友</div>';
@@ -1105,21 +1380,66 @@ function renderShareList() {
     </div>`).join('');
 }
 
+function shareToChat(charId, charName) {
+  const p = posts.find(function (x) { return String(x.id) === String(sharePostId); }) || posts[0];
+  if (!p) return;
+  const comments = [];
+  (p.comments || []).slice(-40).forEach(function (c) {
+    if (!c) return;
+    comments.push({ user: c.user || '', text: c.text || '', toUser: '' });
+    (c.replies || []).slice(-5).forEach(function (r) {
+      if (r) comments.push({ user: r.user || '', text: r.text || '', toUser: c.user || '' });
+    });
+  });
+  const media = normalizePostMedia(p).map(function (m) { return m.kind || 'image'; });
+  const card = {
+    cardType: 'insPost',
+    postId: p.id,
+    user: p.user || '',
+    title: p.title || '',
+    body: p.body || '',
+    tags: (p.tags || []).slice(0, 8),
+    comments: comments.slice(0, 40),
+    media: media.slice(0, 12),
+    poll: p.poll ? { question: p.poll.question || '', options: (p.poll.options || []).map(function (o) { return { text: o.text || '', votes: (o.votes || []).length }; }) } : null,
+    chain: p.chain ? { title: p.chain.title || '', entries: (p.chain.entries || []).slice(-20).map(function (e) { return { name: e.name || '', text: e.text || '' }; }) } : null,
+    at: Date.now()
+  };
+  let q = {};
+  try { q = JSON.parse(localStorage.getItem('nano_pending_ins_cards') || '{}') || {}; } catch (e) { q = {}; }
+  const key = String(charId);
+  if (!Array.isArray(q[key])) q[key] = [];
+  q[key].push({ card: card, ts: Date.now() });
+  try { localStorage.setItem('nano_pending_ins_cards', JSON.stringify(q)); } catch (e) {}
+  closeModal('shareModal');
+  closeModal('menuModal');
+  showToast('已分享到和 ' + (charName || '角色') + ' 的线上聊天');
+}
+
 function doShare(chatId, name) {
   closeModal('shareModal');
   closeModal('menuModal');
   const p = posts.find(x => x.id === sharePostId) || posts[0];
+  const shareComments = [];
+  (p.comments || []).slice(-40).forEach(function (c) {
+    if (!c) return;
+    shareComments.push({ user: c.user || '', text: c.text || '' });
+    (c.replies || []).slice(-5).forEach(function (r) { if (r) shareComments.push({ user: r.user || '', text: r.text || '' }); });
+  });
   const shareMsg = {
     from: 'out', type: 'post', postId: p.id, postUser: p.user,
     postTitle: p.title || '', postBody: p.body || '',
-    postImage: p.image || null, postTags: p.tags || []
+    postImage: p.image || null, postTags: p.tags || [],
+    postComments: shareComments.slice(0, 40),
+    postMedia: normalizePostMedia(p).map(function (m) { return m.kind || 'image'; }).slice(0, 12),
+    postPoll: p.poll || null,
+    postChain: p.chain || null
   };
   if (!chatHistories[chatId]) chatHistories[chatId] = [];
   chatHistories[chatId].push(shareMsg);
 
   saveInsChatState();
-  setTimeout(() => { requestChatReply(chatId); }, 700);
-
+  // 分享只负责把帖子卡片发过去，不再自动调用 API 让 TA 立刻回复。
   showToast('已分享到 ' + name + ' 的私信');
   const u = friends.concat(strangers).find(x => x.id === chatId);
   if (u) openChat(chatId, u.name, u.handle, u.verified, strangers.some(s => s.id === chatId) ? 'stranger' : 'friend');
@@ -1154,7 +1474,7 @@ function renderDiscover() {
     return `<div class="discover-card" onclick="openDetail(${p.id},'discover')">
       ${thumb}
       <div class="dc-info">
-        <div class="dc-user">${p.user} · ${p.location || ''}</div>
+        <div class="dc-user">${escapeHtml(insDisplayName(p.user))} · ${p.location || ''}</div>
         <div class="dc-title">${p.title || '无标题'}</div>
         <div class="dc-body">${(p.body || '').slice(0, 60)}</div>
       </div>
@@ -1979,6 +2299,110 @@ function parseCommentLines(raw) {
   return out.filter(c => c.user && c.text);
 }
 
+function splitInsReplySections(raw) {
+  const out = { comments: [], votes: [], chain: [], dms: [] };
+  let cur = 'comments';
+  const header = /^\s*(?:[#=\-*]{0,3}\s*)?(?:[【\[]?\s*(投票互动|投票|poll|接龙互动|接龙|私信互动|私信|dm)\s*[】\]]?)\s*[:：]?\s*[#=\-*]{0,3}\s*$/i;
+  const inline = /^\s*(?:[【\[]?\s*(投票互动|投票|poll|接龙互动|接龙|私信互动|私信|dm)\s*[】\]]?)\s*[:：]\s*(.+)$/i;
+  String(raw || '').replace(/```[a-zA-Z]*/g, '').replace(/\r/g, '').split('\n').forEach(function (line) {
+    const m = line.match(header);
+    if (m) {
+      const k = String(m[1] || '').toLowerCase();
+      cur = (k === '投票' || k === '投票互动' || k === 'poll') ? 'votes'
+        : ((k === '接龙' || k === '接龙互动') ? 'chain' : 'dms');
+      return;
+    }
+    const im = line.match(inline);
+    if (im) {
+      const k = String(im[1] || '').toLowerCase();
+      const dest = (k === '投票' || k === '投票互动' || k === 'poll') ? 'votes'
+        : ((k === '接龙' || k === '接龙互动') ? 'chain' : 'dms');
+      if (String(im[2] || '').trim()) out[dest].push(String(im[2]).trim());
+      return;
+    }
+    if (cur === 'comments') out.comments.push(line);
+    else if (String(line || '').trim()) out[cur].push(String(line).trim());
+  });
+  return { commentText: out.comments.join('\n'), votes: out.votes, chain: out.chain, dms: out.dms };
+}
+
+function insContactByName(name) {
+  const n = normName(name);
+  return friends.concat(strangers).find(function (c) { return c && normName(c.name) === n; }) || null;
+}
+
+function applyInsReplyExtras(post, extras, pool) {
+  const voted = [];
+  const joined = [];
+  const dmContacts = [];
+  const allowed = new Set();
+  (pool || []).forEach(function (n) { if (n) allowed.add(normName(n)); });
+  (post.comments || []).forEach(function (c) { if (c && c.user) allowed.add(normName(c.user)); });
+  let altKnown = null;
+  if (post.accountIsAlt) {
+    const alt = insAltAccounts.find(function (a) { return String(a.id) === String(post.accountId); });
+    altKnown = new Set((post.accountKnownCharIds || (alt && alt.knownCharIds) || []).map(function (x) {
+      const c = getSelectableChars().find(function (y) { return String(y.id) === String(x) || String(y.name) === String(x); });
+      return normName(c ? c.name : x);
+    }));
+  }
+  const okayName = function (n) {
+    if (!n || insIsMyName(n)) return false;
+    if (altKnown && !altKnown.has(normName(n))) return false;
+    return allowed.has(normName(n)) || !!insContactByName(n);
+  };
+  if (post.poll && Array.isArray(post.poll.options)) {
+    (extras.votes || []).slice(0, 3).forEach(function (line) {
+      const parts = String(line).split(/[|｜]/);
+      const name = String(parts[0] || '').trim();
+      const opt = String(parts.slice(1).join('|') || '').trim();
+      if (!okayName(name) || !opt) return;
+      let idx = post.poll.options.findIndex(function (o) { return String(o && o.text || '').trim() === opt; });
+      if (idx < 0 && /^\d+$/.test(opt)) idx = Number(opt) - 1;
+      if (idx < 0 || idx >= post.poll.options.length) return;
+      const o = post.poll.options[idx];
+      if (!Array.isArray(o.votes)) o.votes = [];
+      if (!o.votes.some(function (v) { return normName(v) === normName(name); })) {
+        o.votes.push(name);
+        voted.push(name);
+      }
+    });
+  }
+  if (post.chain) {
+    if (!Array.isArray(post.chain.entries)) post.chain.entries = [];
+    (extras.chain || []).slice(0, 2).forEach(function (line) {
+      const parts = String(line).split(/[|｜]/);
+      const name = String(parts[0] || '').trim();
+      const text = String(parts.slice(1).join('|') || '').trim();
+      if (!okayName(name)) return;
+      if (post.chain.entries.some(function (e) { return normName(e.name) === normName(name); })) return;
+      post.chain.entries.push({ name: name, text: text || '我也来', at: Date.now() });
+      joined.push(name);
+    });
+  }
+  (extras.dms || []).slice(0, 2).forEach(function (line) {
+    const parts = String(line).split(/[|｜]/);
+    const name = String(parts[0] || '').trim();
+    const text = String(parts.slice(1).join('|') || '').trim();
+    if (!okayName(name) || !text) return;
+    const contact = insContactByName(name);
+    if (!contact) return;
+    if (!chatHistories[contact.id]) chatHistories[contact.id] = [];
+    chatHistories[contact.id].push({ from: 'in', type: 'text', text: text });
+    contact.preview = text;
+    contact.time = '刚刚';
+    dmContacts.push(contact);
+  });
+  if (voted.length || joined.length || dmContacts.length) {
+    try { saveInsChatState(); } catch (e) {}
+    try { renderDMList(); } catch (e) {}
+    try {
+      if (currentChatUser && dmContacts.some(function (c) { return String(c.id) === String(currentChatUser.id); })) renderChatBody();
+    } catch (e) {}
+  }
+  return { voted: voted, joined: joined, dms: dmContacts };
+}
+
 function filterCommentList(list, authorName, allowedNames, existingNames) {
   const allowedList = [];
   (allowedNames || []).forEach(n => {
@@ -2282,9 +2706,27 @@ function sanitizeCharInteractionsIns() {
 }
 
 async function generateCommentsForPost(post, bound, npcs, strangers, limit, socialContext) {
+  // 小号只让绑定的 char 互动；被「提醒谁看」选中的 char 必须加入。
+  const __must = Array.isArray(post.mustChars) ? post.mustChars : [];
+  const __mustIds = new Set(__must.map(function (m) { return String((m && (m.id || m.name)) || ''); }));
+  const __postAlt = post.accountIsAlt
+    ? (insAltAccounts.find(function (a) { return String(a.id) === String(post.accountId); }) || currentInsAccount())
+    : null;
+  if (__postAlt) {
+    const __known = new Set((__postAlt.knownCharIds || []).map(String));
+    const __all = getSelectableChars();
+    bound = __all.filter(function (c) {
+      const id = String(c.id || c.name);
+      return __known.has(id) || __known.has(String(c.name)) || __mustIds.has(id) || __mustIds.has(String(c.name));
+    });
+    // 小号帖只让「认识这个小号」的 char 互动，不掺 NPC / 陌生网友。
+    npcs = [];
+    strangers = [];
+  }
   const pool = buildCommenterPool(post, bound, npcs, strangers);
   if (!pool.length) return 0;
-  const canInvent = pool.filter(n => normName(n) !== normName(post.user) && normName(n) !== normName(userProfile.name)).length < 3;
+  let canInvent = pool.filter(n => normName(n) !== normName(post.user) && !insIsMyName(n)).length < 3;
+  if (__postAlt) canInvent = false;
   const persona = buildPersonaBlock((bound || []).concat(npcs || []).concat(strangers || []));
   const existing = (post.comments || []).slice(-30).map(formatCommentLine).join('\n');
   const existingNames = postParticipantNames(post);
@@ -2295,23 +2737,33 @@ async function generateCommentsForPost(post, bound, npcs, strangers, limit, soci
   const userCommentLines = pendingUser.map((c, i) =>
     'U' + (i + 1) + '｜' + (c.target ? ('用户 回复 ' + c.target) : '用户评论') + '：' + c.text);
   const userTargets = pendingUser.map(c => c.target)
-    .filter((n, i, arr) => n && normName(n) !== normName(userProfile.name) && arr.indexOf(n) === i);
-  const system = '你是一个真实的人类，请同时扮演多个角色以及平台上的普通网友，在社交平台评论区自然地聊天。严格贴合各自人设、关系与世界书，保持活人感，绝不 OOC，禁止 AI 腔、解释和出戏。这是公开平台，评论可以来自熟人也可以来自陌生人：熟人更随意、更亲近；陌生人更直接、更爱玩梗或质疑，而且陌生网友大多用网名/账号名，不必表现得很熟。评论要短、口语、碎片化，像随手打字：可以玩梗、只回一句、只发一个表情或问一个具体细节；不要长评、客套话和升华总结；也不要每条都用同一个梗、同一种句式或复述同一句话。绝不能替用户发言；只有评论区里真正发过评论的人才能被回复。所有角色均为成年人。' + GLOBAL_PLATFORM_NOTE + DIVERSE_PLATFORM_NOTE + ADULT_PLATFORM_NOTE;
-  const userMsg = userPersonaBlock() + '\n\n' + persona +
+    .filter((n, i, arr) => n && !insIsMyName(n) && arr.indexOf(n) === i);
+  let system = '你是一个真实的人类，请同时扮演多个角色以及平台上的普通网友，在社交平台评论区自然地聊天。严格贴合各自人设、关系与世界书，保持活人感，绝不 OOC，禁止 AI 腔、解释和出戏。这是公开平台，评论可以来自熟人也可以来自陌生人：熟人更随意、更亲近；陌生人更直接、更爱玩梗或质疑，而且陌生网友大多用网名/账号名，不必表现得很熟。评论要短、口语、碎片化，像随手打字：可以玩梗、只回一句、只发一个表情或问一个具体细节；不要长评、客套话和升华总结；也不要每条都用同一个梗、同一种句式或复述同一句话。绝不能替用户发言；只有评论区里真正发过评论的人才能被回复。所有角色均为成年人。' + GLOBAL_PLATFORM_NOTE + DIVERSE_PLATFORM_NOTE + ADULT_PLATFORM_NOTE;
+  let userMsg = userPersonaBlock() + '\n\n' + persona +
     '\n\n【本帖子可以出现的评论者】\n' + pool.map(n => '· ' + n).join('\n') +
     (canInvent ? '\n名单不足时，你可以为作者现场虚构 2~4 个与 TA 可能认识的 NPC 或陌生网友名字（真实姓名或网名），但绝不能使用用户本人或其它已选角色。' : '') +
     (socialContext ? ('\n\n【世界书 / 长期记忆 / 最近聊天里真实出现过的熟人与 NPC】\n' + socialContext + '\n请优先让其中与用户或角色真实认识的具体人物来评论（名字原样使用），不要把他们写成陌生人；没有合适的人时再虚构。') : '') +
     '\n\n【这条帖子（所有评论必须紧扣它的具体内容，禁止跑题）】\n作者：' + post.user +
     '\n标题：' + (post.title || '（无标题）') + '\n正文：' + (post.body || '（无正文）') +
+    (function () {
+      const media = normalizePostMedia(post);
+      if (!media.length) return '';
+      const types = media.map(function (m) { return m.kind === 'live' ? '实况照片' : (m.kind === 'video' ? '视频' : '图片'); });
+      return '\n媒体：' + types.join('、') + '（共 ' + media.length + ' 项；配图会随消息一起给你，评论可以自然提到画面细节，但不要编造看不清的东西）';
+    })() +
+    (post.poll ? ('\n投票：' + post.poll.question + '（选项：' + post.poll.options.map(function (o) { return o.text; }).join(' / ') + '）') : '') +
+    (post.chain ? ('\n接龙：' + post.chain.title + (post.chain.entries && post.chain.entries.length ? ('（已接龙：' + post.chain.entries.map(function (e) { return e.name; }).join('、') + '）') : '（还没人接龙）')) : '') +
     ((post.tags && post.tags.length) ? ('\n话题：' + post.tags.map(t => '#' + t).join(' ')) : '') +
     (existing ? ('\n【已有评论（初始回复人，可继续回帖）】\n' + existing) : '') +
     (newPool.length ? ('\n【还没出现过的新回复人】\n' + newPool.map(n => '· ' + n).join('\n')) : '') +
     (hasUserComment ? ('\n【待回复的用户评论（必须逐条、一对一回复）】\n' + userCommentLines.filter(Boolean).join('\n') +
       (userTargets.length ? ('\n用户刚才回复了「' + userTargets.join('、') + '」，被回复的人必须回复用户。') : '')) : '') +
-    '\n\n请生成 7~10 条新的评论互动（数量要够，不要只写两三条；既要回复已有评论，也要有新的人加入）：\n' +
+    '\n\n请生成 10 条左右（8~12 条）新的评论互动（数量要够，不要只写两三条；既要回复已有评论，也要有新的人加入）：\n' +
     '- 每条评论都要针对上面帖子的标题/正文/话题来写，可以引用其中的具体词、细节或观点，绝对不要跑题；\n' +
-    '- 除作者本人外，至少 4 条评论必须来自 NPC/陌生网友，不能只有作者一个人说话；\n' +
-    ((normName(post.user) === normName(userProfile.name))
+    (__postAlt
+      ? '- 除作者本人外，评论只能来自上面「知道小号的 char」，不要 NPC/陌生网友，也不要不知道小号的 char；\n'
+      : '- 除作者本人外，至少 4 条评论必须来自 NPC/陌生网友，不能只有作者一个人说话；\n') +
+    ((post.accountIsAlt || insIsMinePost(post))
       ? '- 绝对不能以用户身份（发帖人）发表评论；用户已经发过的评论保留，让角色/NPC/网友去回应它；\n'
       : '- 必须包含发帖人「' + post.user + '」的评论，作者要回应评论区；\n') +
     (existingNames.length ? '- 必须包含「初始回复人」（上面已有评论里出现过的人）继续回帖；\n' : '') +
@@ -2319,25 +2771,67 @@ async function generateCommentsForPost(post, bound, npcs, strangers, limit, soci
     (hasUserComment ? ('- 下面有 ' + pendingUser.length + ' 条待回复的用户评论：必须逐条各生成 1 条回复（U1、U2……一条都不能漏），禁止只回第一条，禁止把多条回复合并到同一条评论下面，也不要只在同一条评论下面连写几句；\n' +
       '- 回复对象统一写「' + (userProfile.name || '用户') + '」，但内容必须分别针对对应的那条用户评论；按 U1→U2→… 的顺序输出这些回复；作者和其他网友也可以回复用户/互相接话；\n') : '') +
     '- 回复对象必须是这条帖子评论区里真正发过评论的人；作者本人在评论区没留言时，绝对不能写「回复作者」；不要回复只点赞的人；\n' +
-    ((normName(post.user) === normName(userProfile.name))
+    ((post.accountIsAlt || insIsMinePost(post))
       ? '- 角色可以评论用户；但 char 绝对不能回复、点名或评论另一个 char；NPC 可以评论任何参与者；\n'
       : '- 这条帖子的作者是角色或 NPC：评论区只能出现 NPC/陌生网友和作者本人；其它 char 一个都不许出现；作者本人可以回复评论区里真正发过言的人（用户/NPC/陌生网友）；\n') +
     '- 陌生网友用网名/账号名，语气更像公开平台路人，不要写成很熟的私聊；熟人可以更随意亲近；NPC/陌生网友之间也可以互相回复；\n' +
     '- 评论者优先从上面的名字里选，名字原样使用；名单不足时可按上面的说明虚构 NPC/网友名字；严禁以用户身份发言；\n' +
     '- 每条不超过 25 字，口语化，像真人。\n\n' +
-    '严格按下面格式输出（不要编号、不要解释）：\n评论者|回复对象|内容\n（不是回复别人时第二段留空，写成「评论者||内容」）';
-  const raw = await callChatApi([{ role: 'system', content: system }, { role: 'user', content: userMsg }], 'sub');
-  let parsed = filterInsKnownReplies(filterCommentList(parseCommentLines(raw), post.user, pool, existingNames), post, bound, npcs, strangers);
-  if (!parsed.length && !insHasUserComment(post)) return 0;
+    '严格按下面格式输出（不要编号、不要解释）：\n评论者|回复对象|内容\n（不是回复别人时第二段留空，写成「评论者||内容」）\n\n'
+    + '在全部评论之后，可选追加下面这些互动段落；没有的段落直接省略（这些不算评论条数）：\n'
+    + (post.poll ? '===投票互动===\n角色名|选项原文字（最多 3 条；必须是评论者名单里的人）\n' : '')
+    + (post.chain ? '===接龙互动===\n角色名|接龙内容（最多 2 条；必须是评论者名单里的人）\n' : '')
+    + '===私信===\n角色名|私信内容（1~2 条；必须基于这条最新帖子，写给发帖人；小号帖只能让认识小号的 char 发）';
+  const __acc = __postAlt || currentInsAccount();
+  const __allChars = getSelectableChars();
+  const __knownNames = (__acc.knownCharIds || []).map(function (id) {
+    const c = __allChars.find(function (x) { return String(x.id) === String(id) || String(x.name) === String(id); });
+    return c ? c.name : '';
+  }).filter(Boolean);
+  if (__postAlt) {
+    userMsg += '\n\n【账号身份 · 用户的小号】\n这是用户的小号「' + (__acc.name || post.user) + '」，不是大号。小号人设：' + String(__acc.setting || __acc.bio || '（无）').slice(0, 300) + '\n'
+      + '知道这个小号的 char：' + (__knownNames.join('、') || '（无）') + '。\n'
+      + '知道小号的 char 评论时要意识到“这可能是用户本人”，但用户不一定知道你知道；可以试探、意味深长、暗中接话，不要当众拆穿，除非剧情需要。\n'
+      + '不知道小号的 char 只把 TA 当普通网友，不许认出是用户，也不要用平时叫用户的称呼。\n'
+      + '同一个 char 不能同时用大号身份和小号身份评论；小号帖下只让知道小号的 char 出现。\n';
+  } else {
+    userMsg += '\n\n【账号身份】这是用户的大号「' + userProfile.name + '」，char 按平时和用户的关系评论。\n';
+  }
+  if (__must.length) {
+    userMsg += '【必须互动】以下 char 必须至少评论一条，不能被忽略：' + __must.map(function (m) { return m.name || m.id; }).join('、') + '。\n';
+  }
+  const __acctId = String(post.accountId || 'main');
+  const __prevPosts = posts.filter(function (p) { return p && p.id !== post.id && String(p.accountId || 'main') === __acctId; }).slice(-3);
+  if (__prevPosts.length) {
+    userMsg += '【同一账号最近发过的帖子（避免割裂）】\n' + __prevPosts.map(function (p) {
+      return '· ' + (p.title || '（无标题）') + '：' + String(p.body || '').slice(0, 80);
+    }).join('\n') + '\n可以自然衔接之前提过的事，但不要重复复述。\n';
+  }
+  // 一次评论 API 同时生成：约 10 条评论 + 可选的投票/接龙互动 + 1~2 条私信。
+  // 不额外补调用、不本地 mock；失败就交给上层提示失败。
+  const __allMedia = normalizePostMedia(post).filter(function (m) { return !!m.url; });
+  const __baseMessages = [{ role: 'system', content: system }];
+  let raw = '';
+  if (__allMedia.length) {
+    const __content = [{ type: 'text', text: userMsg + '\n\n（帖子配图已全部附在后面，请逐张结合画面内容评论。）' }]
+      .concat(__allMedia.map(function (m) { return { type: 'image_url', image_url: { url: m.url } }; }));
+    raw = await callChatApi(__baseMessages.concat([{ role: 'user', content: __content }]), 'sub');
+  } else {
+    raw = await callChatApi(__baseMessages.concat([{ role: 'user', content: userMsg }]), 'sub');
+  }
+  if (!raw) throw new Error('评论生成没有返回内容');
+  const __sections = splitInsReplySections(raw);
+  let parsed = filterInsKnownReplies(filterCommentList(parseCommentLines(__sections.commentText), post.user, pool, existingNames), post, bound, npcs, strangers);
+  // 不做本地补评论：评论/投票/接龙/私信全部来自这一次 API 返回。
+  const __extraApplied = applyInsReplyExtras(post, __sections, pool);
+  if (!parsed.length && !insHasUserComment(post) && !__extraApplied.voted.length && !__extraApplied.joined.length && !__extraApplied.dms.length) return 0;
   const cap = Math.max(0, limit == null ? 10 : limit);
   // 截断时优先保留「回复用户」的条目，避免多条用户评论的回复被条数上限裁掉。
   const uk = normName(userProfile.name);
   const toUserReplies = parsed.filter(c => c && normName(c.toUser || '') === uk);
   const restParsed = parsed.filter(c => !(c && normName(c.toUser || '') === uk));
   parsed = restParsed.slice(0, Math.max(0, cap - toUserReplies.length)).concat(toUserReplies);
-  // 每一条待回复的用户评论都必须有回应；缺哪条就补哪条。
-  parsed = await ensureInsUserReplies(post, parsed, pool, persona, pendingUser);
-  if (!parsed.length) return 0;
+  if (!parsed.length && !__extraApplied.dms.length) return 0;
   appendInteractions(post, parsed, (npcs || []).concat(strangers || []), pendingUser);
   // 用户发的帖子：所有绑定角色都应该来点赞/捧场，不能只有陌生人评论。
   try {
@@ -3034,7 +3528,7 @@ function renderProfileGrid() {
     return `<div class="text-thumb" onclick="openDetail(${p.id},'${from}')">${(p.title || p.body || '').slice(0, 40)}</div>`;
   };
   if (profileTab === 'posts') {
-    const myPosts = posts.filter(p => p.user === userProfile.name);
+    const myPosts = posts.filter(insIsMinePost);
     grid.innerHTML = myPosts.length ? myPosts.map(p => renderThumb(p, 'profile')).join('') : '<div class="profile-empty">还没有发布帖子</div>';
     document.getElementById('statPosts').textContent = myPosts.length;
   } else {
@@ -3053,6 +3547,7 @@ function switchProfileTab(tab) {
 // ==================== 我的主页 · 更多（生图设置 / 清空内容） ====================
 function openProfileMenu() {
   loadImageSettings();
+  try { renderAccountList(); } catch (e) {}
   const setChecked = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
   setChecked('pmImgEnabled', insImageSettings.enabled);
   setChecked('pmNpcImg', insImageSettings.npc);
@@ -3145,22 +3640,24 @@ function renderCharProfileView() {
   if (!name) return;
   const avWrap = document.getElementById('charProfileAvatarWrap');
   if (avWrap) avWrap.innerHTML = charProfileAvatarHTML(name);
+  const displayName = insCharNetName(name);
   const nameEl = document.getElementById('charProfileName');
-  if (nameEl) nameEl.textContent = name;
+  if (nameEl) nameEl.textContent = displayName;
   const char = currentUserChars.find(c => normName(c.name) === normName(name)) ||
     findNpcByName(generateContextNPCs(), name) ||
     findStrangerByName(name) || {};
   const bioEl = document.getElementById('charProfileBio');
   if (bioEl) {
-    const sig = shortSignature(char.setting || char.bio || '') || '这个人很神秘。';
-    bioEl.innerHTML = '<b>' + escapeHtml(name) + '</b><br>' + escapeHtml(sig);
+    const sig = insCharBio(name, char.setting || char.bio);
+    bioEl.innerHTML = '<b>' + escapeHtml(displayName) + '</b><br><span class="char-ins-handle">' + escapeHtml(insCharHandle(name)) + '</span><br>' + escapeHtml(sig);
   }
   const act = document.getElementById('charProfileActions');
   if (act) {
     const followed = followedUsers.some(u => normName(u) === normName(name));
     act.innerHTML =
       '<button class="cp-btn cp-follow' + (followed ? ' followed' : '') + '" data-follow="' + escapeHtml(name) + '">' + (followed ? '已关注' : '关注') + '</button>' +
-      '<button class="cp-btn cp-msg" data-dm="' + escapeHtml(name) + '">私信</button>';
+      '<button class="cp-btn cp-msg" data-dm="' + escapeHtml(name) + '">私信</button>' +
+      '<button class="cp-btn cp-edit-ins" onclick="editInsCharProfile(decodeURIComponent(\'' + encodeURIComponent(String(name)) + '\'))">改 INS 资料</button>';
   }
   const myPosts = posts.filter(p => p.user === name);
   const stat = document.getElementById('charStatPosts');
@@ -3257,7 +3754,147 @@ function updateEditPreview() {
   }
 }
 
+let editingAltId = '';
+let pendingAltAvatar = null;
+
+function renderAccountList() {
+  const box = document.getElementById('pmAccountList');
+  if (!box) return;
+  const accs = [{ id: '', name: userProfile.name || '我', handle: userProfile.handle || '@me', isAlt: false }]
+    .concat(insAltAccounts.map(function (a) { return Object.assign({}, a, { isAlt: true }); }));
+  box.innerHTML = accs.map(function (a) {
+    const active = String(activeInsAltId || '') === String(a.id || '');
+    return '<div class="pm-account-row' + (active ? ' active' : '') + '">'
+      + '<div class="pm-account-meta"><b>' + escapeHtml(a.name || '未命名') + '</b><span>' + escapeHtml(a.handle || '') + (a.isAlt ? ' · 小号' : ' · 大号') + '</span></div>'
+      + (a.isAlt ? '<button type="button" class="pm-account-btn" onclick="openAltModal(\'' + escapeHtml(String(a.id)) + '\')">编辑</button>' : '')
+      + '<button type="button" class="pm-account-btn' + (active ? ' on' : '') + '" onclick="switchInsAccount(\'' + escapeHtml(String(a.id || '')) + '\')">' + (active ? '当前' : '切换') + '</button>'
+      + '</div>';
+  }).join('');
+}
+
+function switchInsAccount(id) {
+  activeInsAltId = String(id || '');
+  if (activeInsAltId && !insAltAccounts.some(a => String(a.id) === activeInsAltId)) activeInsAltId = '';
+  saveInsChatState();
+  refreshUserUI();
+  renderFeed();
+  renderProfileGrid();
+  renderStories();
+  try { renderMustCharList(); } catch (e) {}
+  closeModal('profileMenuModal');
+  showToast(activeInsAltId ? ('已切换到小号「' + currentInsAccount().name + '」') : '已切回大号');
+}
+
+function renderAltKnownChars(selected) {
+  const box = document.getElementById('altKnownChars');
+  if (!box) return;
+  const chars = getSelectableChars();
+  const set = new Set((selected || []).map(String));
+  if (!chars.length) { box.innerHTML = '<div class="must-char-empty">角色库里还没有角色</div>'; return; }
+  box.innerHTML = chars.map(function (c) {
+    const id = String(c.id || c.name);
+    return '<label class="alt-known-row"><input type="checkbox" value="' + escapeHtml(id) + '" data-name="' + escapeHtml(c.name) + '"' + (set.has(id) || set.has(String(c.name)) ? ' checked' : '') + '><span>' + escapeHtml(c.name) + '</span></label>';
+  }).join('');
+}
+
+function triggerAltAvatarUpload() { const f = document.getElementById('altAvatarInput'); if (f) f.click(); }
+function onAltAvatarPicked(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = function (ev) {
+    let url = String(ev.target.result || '');
+    Promise.resolve(shrinkDataURL(url, 240, 0.88)).then(function (shrunk) {
+      pendingAltAvatar = shrunk || url;
+      const pv = document.getElementById('altAvatarPreview');
+      if (pv) {
+        pv.textContent = '';
+        pv.style.backgroundImage = "url('" + pendingAltAvatar + "')";
+        pv.style.backgroundSize = 'cover';
+        pv.style.backgroundPosition = 'center';
+      }
+    }).catch(function () { pendingAltAvatar = url; });
+  };
+  rd.readAsDataURL(file);
+  e.target.value = '';
+}
+
+function openAltModal(id) {
+  editingAltId = String(id || '');
+  const acc = insAltAccounts.find(a => String(a.id) === editingAltId) || null;
+  pendingAltAvatar = acc ? (acc.avatarImage || null) : null;
+  const title = document.getElementById('altModalTitle');
+  if (title) title.textContent = acc ? '编辑小号' : '新建小号';
+  const set = (id2, v) => { const el = document.getElementById(id2); if (el) el.value = v || ''; };
+  set('altName', acc ? acc.name : '');
+  set('altHandle', acc ? acc.handle : '');
+  set('altBio', acc ? acc.bio : '');
+  set('altPersona', acc ? acc.setting : '');
+  const pv = document.getElementById('altAvatarPreview');
+  if (pv) {
+    pv.textContent = '';
+    pv.style.backgroundImage = pendingAltAvatar ? "url('" + pendingAltAvatar + "')" : '';
+    pv.style.backgroundSize = 'cover';
+    pv.style.backgroundPosition = 'center';
+    if (!pendingAltAvatar) pv.textContent = (acc && acc.name ? acc.name.charAt(0) : '你');
+  }
+  const del = document.getElementById('altDeleteBtn');
+  if (del) del.style.display = acc ? '' : 'none';
+  renderAltKnownChars(acc ? (acc.knownCharIds || []) : []);
+  document.getElementById('altModal').classList.add('show');
+}
+function closeAltModal() {
+  const m = document.getElementById('altModal');
+  if (m) m.classList.remove('show');
+  editingAltId = '';
+  pendingAltAvatar = null;
+}
+function saveAltAccount() {
+  const name = (document.getElementById('altName').value || '').trim();
+  if (!name) { showToast('请给小号起一个昵称'); return; }
+  const handle = (document.getElementById('altHandle').value || '').trim() || ('@' + name.toLowerCase().replace(/\s+/g, ''));
+  const bio = (document.getElementById('altBio').value || '').trim();
+  const setting = (document.getElementById('altPersona').value || '').trim();
+  const known = Array.from(document.querySelectorAll('#altKnownChars input:checked')).map(function (i) { return i.value; });
+  let acc = insAltAccounts.find(a => String(a.id) === editingAltId);
+  if (!acc) {
+    acc = { id: 'alt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5), avatarColor: 'me' };
+    insAltAccounts.push(acc);
+  }
+  acc.name = name;
+  acc.handle = handle.startsWith('@') ? handle : ('@' + handle);
+  acc.bio = bio;
+  acc.setting = setting;
+  acc.avatarImage = pendingAltAvatar || '';
+  acc.knownCharIds = known;
+  activeInsAltId = acc.id;
+  saveInsChatState();
+  closeAltModal();
+  refreshUserUI();
+  renderFeed();
+  renderProfileGrid();
+  renderStories();
+  try { renderMustCharList(); } catch (e) {}
+  showToast('小号已保存并切换');
+}
+function deleteAltAccount() {
+  if (!editingAltId) return;
+  const acc = insAltAccounts.find(a => String(a.id) === editingAltId);
+  if (!acc) return;
+  if (!confirm('删除小号「' + acc.name + '」？')) return;
+  insAltAccounts = insAltAccounts.filter(a => String(a.id) !== editingAltId);
+  if (String(activeInsAltId) === String(editingAltId)) activeInsAltId = '';
+  saveInsChatState();
+  closeAltModal();
+  refreshUserUI();
+  renderFeed();
+  renderProfileGrid();
+  renderStories();
+  showToast('小号已删除');
+}
+
 function openEditProfile() {
+  if (activeInsAltId) { openAltModal(activeInsAltId); return; }
   pendingAvatarColor = userProfile.avatarColor || 'me';
   pendingAvatarImage = userProfile.avatarImage;
   document.getElementById('editName').value = userProfile.name;
@@ -3292,7 +3929,10 @@ function writeBackToMask() {
 
 document.getElementById('editName').addEventListener('input', updateEditPreview);
 
-function triggerAvatarUpload() { document.getElementById('avatarUploadInput').click(); }
+function triggerAvatarUpload() {
+  if (activeInsAltId) { openAltModal(activeInsAltId); return; }
+  document.getElementById('avatarUploadInput').click();
+}
 
 function onAvatarPicked(e) {
   const f = e.target.files[0]; if (!f) return;
@@ -3307,19 +3947,21 @@ function onAvatarPicked(e) {
 }
 
 function refreshUserUI() {
-  const l = letterOf(userProfile.name);
-  const opt = COLOR_OPTIONS.find(o => o.key === userProfile.avatarColor) || COLOR_OPTIONS[0];
+  const acc = currentInsAccount();
+  const l = letterOf(acc.name || userProfile.name);
+  const opt = COLOR_OPTIONS.find(o => o.key === (acc.avatarColor || userProfile.avatarColor)) || COLOR_OPTIONS[0];
   ['profileAvatarLetter', 'navAvatarLetter', 'commentAvatarLetter', 'storyAvatar'].forEach(id => {
     const el = document.getElementById(id); if (!el) return;
-    if (userProfile.avatarImage) {
-      el.textContent = ''; el.style.backgroundImage = `url('${userProfile.avatarImage}')`;
+    if (acc.avatarImage) {
+      el.textContent = ''; el.style.backgroundImage = `url('${acc.avatarImage}')`;
       el.style.backgroundSize = 'cover'; el.style.backgroundPosition = 'center';
     } else {
       el.textContent = l; el.style.backgroundImage = ''; el.style.background = opt.style; el.style.color = '#fff';
     }
   });
-  const sig = userProfile.bio || '这个人很懒，还没有写签名。';
-  document.getElementById('profileBio').innerHTML = '<b>' + escapeHtml(userProfile.name) + '</b><br>' + escapeHtml(sig).replace(/\n/g, '<br>');
+  const sig = acc.bio || '这个人很懒，还没有写签名。';
+  const pb = document.getElementById('profileBio');
+  if (pb) pb.innerHTML = '<b>' + escapeHtml(acc.name || userProfile.name) + '</b>' + (acc.isAlt ? ' <span class="alt-tag">小号</span>' : '') + '<br>' + escapeHtml(sig).replace(/\n/g, '<br>');
   renderProfileGrid(); renderFeed();
 }
 
@@ -3331,19 +3973,129 @@ function switchPublishTab(tab) {
   document.getElementById('paneText').classList.toggle('active', tab === 'text');
 }
 
-function previewImage(e) {
-  const f = e.target.files[0]; if (!f) return;
-  const img = document.getElementById('preview');
-  img.removeAttribute('src');
-  const reader = new FileReader();
-  reader.onload = async function (ev) {
-    let d = String(ev.target.result || '');
-    try { d = await shrinkDataURL(d, 1440, 0.85); } catch (err) {}
-    img.src = d; img.style.display = 'block';
-    document.getElementById('mediaPick').style.display = 'none';
-  };
-  reader.onerror = function () { showToast('图片读取失败，请换一张'); };
-  reader.readAsDataURL(f);
+function insIsVideo(file) {
+  return /^video\//i.test(file.type || '') || /\.(mp4|mov|m4v|webm|ogv|avi|mkv|3gp)$/i.test(file.name || '');
+}
+function insReadFile(file) {
+  return new Promise(function (resolve, reject) {
+    const reader = new FileReader();
+    reader.onload = function (ev) { resolve(String(ev.target.result || '')); };
+    reader.onerror = function () { reject(new Error('读取文件失败')); };
+    reader.readAsDataURL(file);
+  });
+}
+function insReadVideoMeta(file) {
+  return new Promise(function (resolve) {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    let done = false, timer = null;
+    function cleanup() {
+      try { video.removeAttribute('src'); video.load(); } catch (e) {}
+      try { if (video.parentNode) video.parentNode.removeChild(video); } catch (e) {}
+      try { URL.revokeObjectURL(url); } catch (e) {}
+    }
+    function finish(poster, duration) {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      cleanup();
+      resolve({ poster: poster || '', duration: duration || 0 });
+    }
+    try {
+      video.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+      document.body.appendChild(video);
+    } catch (e) {}
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+    video.onloadedmetadata = function () {
+      const dur = isFinite(video.duration) ? video.duration : 0;
+      try { video.currentTime = Math.min(0.3, Math.max(0, dur / 2)); } catch (e) { finish('', dur); }
+    };
+    video.onseeked = function () {
+      try {
+        const w = video.videoWidth || 320;
+        const h = video.videoHeight || 240;
+        const scale = Math.min(1, 720 / Math.max(w, h));
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(w * scale));
+        cv.height = Math.max(1, Math.round(h * scale));
+        cv.getContext('2d').drawImage(video, 0, 0, cv.width, cv.height);
+        finish(cv.toDataURL('image/jpeg', 0.84), isFinite(video.duration) ? video.duration : 0);
+      } catch (e) { finish('', isFinite(video.duration) ? video.duration : 0); }
+    };
+    video.onerror = function () { finish('', 0); };
+    timer = setTimeout(function () { finish('', isFinite(video.duration) ? video.duration : 0); }, 5000);
+    video.src = url;
+    try { video.load(); } catch (e) {}
+  });
+}
+
+function renderPublishMedia() {
+  const box = document.getElementById('publishMediaGrid');
+  if (!box) return;
+  box.innerHTML = publishMedia.map(function (m, i) {
+    const badge = m.kind === 'live' ? 'LIVE' : (m.kind === 'video' ? '视频' : (m.kind === 'text' ? '文字图' : ''));
+    const src = m.kind === 'video' ? (m.poster || '') : m.url;
+    return '<div class="publish-media-cell">'
+      + '<img src="' + String(src || '').replace(/"/g, '&quot;') + '" alt="">'
+      + (badge ? '<span class="pm-badge">' + badge + '</span>' : '')
+      + '<button type="button" class="pm-del" onclick="removePublishMedia(' + i + ')">×</button>'
+      + (m.kind !== 'text' ? '<select class="pm-type" onchange="setPublishMediaType(' + i + ', this.value)">'
+        + '<option value="image"' + (m.kind === 'image' ? ' selected' : '') + '>图片</option>'
+        + '<option value="live"' + (m.kind === 'live' ? ' selected' : '') + '>实况</option>'
+        + '<option value="video"' + (m.kind === 'video' ? ' selected' : '') + '>视频</option>'
+        + '</select>' : '')
+      + '</div>';
+  }).join('');
+  const pick = document.getElementById('mediaPick');
+  if (pick) pick.style.display = publishMedia.length ? 'none' : 'flex';
+}
+function removePublishMedia(i) {
+  publishMedia.splice(i, 1);
+  renderPublishMedia();
+}
+function setPublishMediaType(i, kind) {
+  if (!publishMedia[i]) return;
+  publishMedia[i].kind = (kind === 'live' || kind === 'video') ? kind : 'image';
+  renderPublishMedia();
+}
+async function previewImage(e) {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  for (const f of files) {
+    try {
+      if (insIsVideo(f)) {
+        if (f.size > 25 * 1024 * 1024) { showToast('视频超过 25MB，已跳过'); continue; }
+        const data = await insReadFile(f);
+        const meta = await insReadVideoMeta(f);
+        publishMedia.push({ kind: 'video', url: meta.poster || '', poster: meta.poster || '', videoUrl: data, duration: meta.duration || 0 });
+      } else {
+        let d = await insReadFile(f);
+        try { d = await shrinkDataURL(d, 1440, 0.85); } catch (err) {}
+        publishMedia.push({ kind: 'image', url: d });
+      }
+    } catch (err) { showToast('文件读取失败，已跳过'); }
+  }
+  e.target.value = '';
+  renderPublishMedia();
+}
+
+function togglePublishExtra(kind, on) {
+  const box = document.getElementById(kind === 'poll' ? 'pollFields' : 'chainFields');
+  if (box) box.hidden = !on;
+  if (kind === 'poll' && on && !document.querySelectorAll('#pollOptions input').length) {
+    addPollOption(); addPollOption();
+  }
+}
+function addPollOption() {
+  const box = document.getElementById('pollOptions');
+  if (!box || box.querySelectorAll('input').length >= 8) return;
+  const row = document.createElement('div');
+  row.className = 'poll-option-row';
+  row.innerHTML = '<input maxlength="40" placeholder="选项 ' + (box.querySelectorAll('input').length + 1) + '">'
+    + '<button type="button" class="poll-option-del" onclick="this.parentNode.remove()">×</button>';
+  box.appendChild(row);
 }
 
 function handleTagKey(e, which) {
@@ -3372,37 +4124,103 @@ function renderTags(which) {
   });
 }
 
+function allowedCharsForAccount() {
+  const all = getSelectableChars();
+  if (!activeInsAltId) return all;
+  const acc = currentInsAccount();
+  const ids = new Set((acc.knownCharIds || []).map(String));
+  return all.filter(function (c) { return ids.has(String(c.id)) || ids.has(String(c.name)); });
+}
+function renderMustCharList() {
+  const box = document.getElementById('mustCharList');
+  if (!box) return;
+  const chars = allowedCharsForAccount();
+  if (!chars.length) {
+    box.innerHTML = '<div class="must-char-empty">' + (activeInsAltId ? '这个小号还没有绑定认识的角色' : '角色库里还没有角色') + '</div>';
+    return;
+  }
+  const av = function (c) {
+    const src = charAvatarMap[c.name] || (c.avatar && String(c.avatar).length > 20 ? c.avatar : '');
+    return src ? '<span class="must-char-avatar" style="background-image:url(\'' + String(src).replace(/'/g, '%27') + '\')"></span>' : '<span class="must-char-avatar">' + escapeHtml(letterOf(c.name)) + '</span>';
+  };
+  box.innerHTML = chars.map(function (c) {
+    return '<label class="must-char-row"><input type="checkbox" value="' + escapeHtml(String(c.id || c.name)) + '" data-name="' + escapeHtml(c.name) + '">' + av(c) + '<span>' + escapeHtml(c.name) + '</span></label>';
+  }).join('');
+}
+function collectPublishExtras() {
+  const extras = {};
+  const pollToggle = document.getElementById('pollToggle');
+  if (pollToggle && pollToggle.checked) {
+    const q = (document.getElementById('pollQuestion').value || '').trim();
+    const opts = Array.from(document.querySelectorAll('#pollOptions input'))
+      .map(function (i) { return String(i.value || '').trim(); })
+      .filter(Boolean).slice(0, 8);
+    if (q && opts.length >= 2) extras.poll = { question: q, options: opts.map(function (t) { return { text: t, votes: [] }; }) };
+    else if (q || opts.length) { showToast('投票至少需要主题和 2 个选项'); return null; }
+  }
+  const chainToggle = document.getElementById('chainToggle');
+  if (chainToggle && chainToggle.checked) {
+    const title = (document.getElementById('chainTitle').value || '').trim();
+    if (title) extras.chain = { title: title, entries: [] };
+  }
+  const must = Array.from(document.querySelectorAll('#mustCharList input:checked')).map(function (i) {
+    return { id: i.value, name: i.getAttribute('data-name') || i.value };
+  });
+  if (must.length) extras.mustChars = must;
+  return extras;
+}
+function resetPublishExtras() {
+  const pollToggle = document.getElementById('pollToggle');
+  const chainToggle = document.getElementById('chainToggle');
+  if (pollToggle) { pollToggle.checked = false; togglePublishExtra('poll', false); }
+  if (chainToggle) { chainToggle.checked = false; togglePublishExtra('chain', false); }
+  const q = document.getElementById('pollQuestion'); if (q) q.value = '';
+  const opts = document.getElementById('pollOptions'); if (opts) opts.innerHTML = '';
+  const ct = document.getElementById('chainTitle'); if (ct) ct.value = '';
+  document.querySelectorAll('#mustCharList input:checked').forEach(function (i) { i.checked = false; });
+}
+
 function publishPost(type) {
+  const extras = collectPublishExtras();
+  if (extras === null) return;
   if (type === 'text') {
     const title = document.getElementById('textTitle').value.trim();
     const body = document.getElementById('textBody').value.trim();
     if (!title && !body) { showToast('请填写标题或正文'); return; }
-    const newPost = { id: Date.now(), user: userProfile.name, location: '我的位置', image: null, likes: 0, title: title, body: body, tags: tagsText.slice(), comments: [] };
+    const __acc = currentInsAccount();
+    const newPost = Object.assign({ id: Date.now(), user: __acc.name || userProfile.name, accountId: activeInsAltId || 'main', accountIsAlt: !!activeInsAltId, accountAvatar: __acc.avatarImage || '', accountKnownCharIds: (__acc.knownCharIds || []).slice(), location: '我的位置', image: null, images: [], likes: 0, title: title, body: body, tags: tagsText.slice(), comments: [] }, extras);
     posts.unshift(newPost);
     saveInsChatState();
     renderFeed(); profileTab = 'posts'; switchProfileTab('posts');
     document.getElementById('textTitle').value = ''; document.getElementById('textBody').value = '';
     tagsText = []; renderTags('text');
+    resetPublishExtras();
     showToast('发布成功！');
-    setTimeout(() => { autoCommentOnUserPost(newPost); }, 450);
+    // 不擅自调用 API：评论由用户点「刷新评论」时再生成。
     setTimeout(() => go('home'), 400);
   } else {
     const title = document.getElementById('postTitle').value.trim();
     const text = document.getElementById('postText').value.trim();
-    const fileInput = document.getElementById('mediaInput');
-    const previewImg = document.getElementById('preview');
-    if (!fileInput.files.length && !previewImg.src) { showToast('请选择图片或生成文字图'); return; }
-    if (fileInput.files.length && !previewImg.src) { showToast('图片还在读取中，请稍候…'); return; }
-    const newPost = { id: Date.now(), user: userProfile.name, location: '我的位置', image: previewImg.src, likes: 0, title: title, body: text, tags: tagsImage.slice(), comments: [] };
+    if (!publishMedia.length) { showToast('请选择图片 / 视频 / 实况'); return; }
+    const images = publishMedia.map(function (m) {
+      return { kind: m.kind, url: m.url || '', videoUrl: m.videoUrl || '', duration: m.duration || 0, textImage: !!m.textImage };
+    });
+    const __acc = currentInsAccount();
+    const newPost = Object.assign({
+      id: Date.now(), user: __acc.name || userProfile.name, accountId: activeInsAltId || 'main', accountIsAlt: !!activeInsAltId, accountAvatar: __acc.avatarImage || '', accountKnownCharIds: (__acc.knownCharIds || []).slice(), location: '我的位置',
+      image: (images[0] && images[0].url) || null, images: images,
+      likes: 0, title: title, body: text, tags: tagsImage.slice(), comments: []
+    }, extras);
     posts.unshift(newPost);
     saveInsChatState();
     renderFeed(); profileTab = 'posts'; switchProfileTab('posts');
     document.getElementById('postTitle').value = ''; document.getElementById('postText').value = '';
-    document.getElementById('preview').style.display = 'none'; document.getElementById('preview').src = '';
-    document.getElementById('mediaPick').style.display = 'flex'; fileInput.value = '';
+    publishMedia = []; renderPublishMedia();
+    const mi = document.getElementById('mediaInput'); if (mi) mi.value = '';
     tagsImage = []; renderTags('image');
+    resetPublishExtras();
     showToast('发布成功！');
-    setTimeout(() => { autoCommentOnUserPost(newPost); }, 450);
+    // 不擅自调用 API：评论由用户点「刷新评论」时再生成。
     setTimeout(() => go('home'), 400);
   }
 }
@@ -3412,10 +4230,8 @@ function useTextImagePost() {
   const title = document.getElementById('postTitle').value.trim();
   const text = document.getElementById('postText').value.trim();
   if (!title && !text) { showToast('请先填写标题或正文'); return; }
-  const img = document.getElementById('preview');
-  img.src = makeTextImage(title ? (title + ' ' + text).trim() : text);
-  img.style.display = 'block';
-  document.getElementById('mediaPick').style.display = 'none';
+  publishMedia.push({ kind: 'text', textImage: true, url: makeTextImage(title ? (title + ' ' + text).trim() : text) });
+  renderPublishMedia();
   showToast('已生成文字图');
 }
 
@@ -3455,7 +4271,7 @@ function renderTagResult() {
       <div class="post-head">
         ${avatarHTML(p.user, '', '', true)}
         <div class="user-meta" onclick="openDetail(${p.id},'tag')">
-          <div class="username">${p.user}</div>
+          <div class="username">${escapeHtml(insDisplayName(p.user))}</div>
           <div class="location">${p.location}</div>
         </div>
         <button class="more" onclick="event.stopPropagation();openMenu(${p.id})" aria-label="更多"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
@@ -3868,18 +4684,11 @@ function renderChatBody() {
     if (m.sticker && m.sticker.url) {
       inner = `<div class="msg-sticker"><img src="${m.sticker.url}" alt="${escapeHtml(m.sticker.name || '表情包')}"></div>`;
     } else if (m.type === 'post') {
-      let media = m.postImage
-        ? `<img src="${m.postImage}">`
-        : `<div style="aspect-ratio:1;background:linear-gradient(135deg,#3897f0,#a343d4);display:flex;align-items:center;justify-content:center;color:#fff;font-family:Georgia,serif;font-weight:700;font-size:14px;padding:16px;text-align:center">${(m.postTitle || m.postBody || '').slice(0, 40)}</div>`;
-      inner = `<div class="shared-post-card">
-        ${media}
-        <div class="spc-body">
-          <div class="spc-user">@${m.postUser}</div>
-          ${m.postTitle ? `<div class="spc-title">${m.postTitle}</div>` : ''}
-          ${m.postBody ? `<div class="spc-text">${m.postBody}</div>` : ''}
-          ${m.postTags && m.postTags.length ? `<div class="spc-tag">${m.postTags.map(t => '#' + t).join(' ')}</div>` : ''}
-        </div>
-      </div>`;
+      // 卡片只展示帖子标题 + 正文；评论/投票/接龙仍保存在消息里，一起交给角色读取。
+      inner = `<div class="shared-post-card"><div class="spc-body">
+        ${m.postTitle ? `<div class="spc-title">${escapeHtml(m.postTitle)}</div>` : ''}
+        ${m.postBody ? `<div class="spc-text">${escapeHtml(m.postBody)}</div>` : ''}
+      </div></div>`;
     } else {
       inner = `<div class="msg ${isOut ? 'out' : 'in'}">${m.text}</div>`;
     }
@@ -4190,7 +4999,15 @@ function getChatUserInfo(chatId) {
 function chatHistoryContent(m) {
   if (m.sticker) return '[表情包]';
   if (m.type === 'post') {
-    return '[对方分享了帖子] 作者：' + (m.postUser || '') + '；标题：' + (m.postTitle || '（无）') + '；正文：' + (m.postBody || '（无）');
+    const cs = (m.postComments || []).slice(-30).map(function (c) {
+      return (c.user || '网友') + '：' + (c.text || '');
+    }).join('\n');
+    const poll = m.postPoll ? ('\n投票：' + (m.postPoll.question || '') + '（' + (m.postPoll.options || []).map(function (o) { return o.text || ''; }).join(' / ') + '）') : '';
+    const chain = m.postChain ? ('\n接龙：' + (m.postChain.title || '') + (m.postChain.entries && m.postChain.entries.length ? ('（' + m.postChain.entries.map(function (e) { return e.name || ''; }).join('、') + '）') : '')) : '';
+    const media = Array.isArray(m.postMedia) && m.postMedia.length ? ('\n媒体：' + m.postMedia.join('、')) : '';
+    return '[对方分享了帖子] 作者：' + (m.postUser || '') + '；标题：' + (m.postTitle || '（无）') + '；正文：' + (m.postBody || '（无）')
+      + media + poll + chain + (cs ? ('\n评论区：\n' + cs) : '\n评论区：暂无评论')
+      + '\n（卡片上只显示标题和正文，但你必须读过上面的评论区内容，回应时可以自然提到评论。）';
   }
   return m.text || '';
 }
@@ -4237,7 +5054,8 @@ async function generateChatReply(id, info) {
     `你正在扮演「${u.name}」${gender ? '（' + gender + '）' : ''}，TA 是成年人。\n` +
     (setting ? ('角色设定（虚构，如含敏感词请自然改写、不要复述）：\n' + setting + '\n') : '') +
     (userPersonaBlock() ? (userPersonaBlock() + '\n') : '') +
-    `你正在和「${userProfile.name}」私信聊天。请像真人发微信一样回复：可以一次发 1~3 条短消息，每条独占一行（每行会显示成一条独立消息）；口语化、自然，不要引号、不要旁白。如果对方分享了帖子，要读懂帖子内容并自然回应。`;
+    `你正在和「${userProfile.name}」私信聊天。请像真人发微信一样回复：可以一次发 1~3 条短消息，每条独占一行（每行会显示成一条独立消息）；口语化、自然，不要引号、不要旁白。如果对方分享了帖子，要读懂帖子内容并自然回应。\n` +
+    `你还可以用 [INS昵称:新网名] / [INSID:@新ID] / [INS签名:新个签] 改自己在 INS 的网名、ID 和个签（独占一行，很少用；一般用网名，不实名上网；改完要自然提一句）。`;
 
   // 与线上私聊共用记忆库 / 世界书：贴人设、不失忆
   try {
@@ -4281,7 +5099,9 @@ async function generateChatReply(id, info) {
   const reply = await callMainApi([{ role: 'system', content: sys }].concat(history));
   const refused = detectProviderRefusal(reply);
   if (refused) throw new Error(refused);
-  await deliverIncoming(id, (reply || '').trim() || '……');
+  let replyText = (reply || '').trim() || '……';
+  replyText = settleInsCharProfileTags(replyText, u.name);
+  await deliverIncoming(id, replyText);
   // 写回共享长期记忆：Instagram 私信也会被线上私聊 / Halo / iMessage 记住
   // 外语先翻译成简体中文，再提炼成 1~3 条记忆，不照抄原文。
   try {
@@ -4482,17 +5302,33 @@ function insStatePayload(stripLargeImages) {
   const list = (posts || []).slice(0, 120);
   const outPosts = stripLargeImages
     ? list.map(function (p) {
-        if (p && p.image && String(p.image).length > 60000) {
-          // 不能直接改原对象，否则页面上的生成图会一起消失
-          return Object.assign({}, p, { image: null });
+        if (!p) return p;
+        const clone = Object.assign({}, p);
+        if (clone.image && String(clone.image).length > 60000) clone.image = null;
+        if (Array.isArray(clone.images)) {
+          clone.images = clone.images.map(function (m) {
+            if (typeof m === 'string') return m.length > 60000 ? null : m;
+            const obj = Object.assign({}, m);
+            if (obj.url && String(obj.url).length > 60000) obj.url = '';
+            if (obj.videoUrl && String(obj.videoUrl).length > 60000) obj.videoUrl = '';
+            return obj;
+          });
         }
-        return p;
+        return clone;
       })
     : list;
+  const outAlts = stripLargeImages
+    ? insAltAccounts.map(function (a) {
+        const c = Object.assign({}, a);
+        if (c.avatarImage && String(c.avatarImage).length > 60000) c.avatarImage = '';
+        return c;
+      })
+    : insAltAccounts;
   return {
     friends: friends, strangers: strangers, chatHistories: chatHistories,
     pending: insPendingReplies, followed: followedUsers, savedPosts: savedPosts,
-    posts: outPosts
+    posts: outPosts,
+    altAccounts: outAlts, activeAltId: activeInsAltId, charInsProfiles: charInsProfiles
   };
 }
 
@@ -4571,6 +5407,10 @@ async function loadInsData() {
     if (Array.isArray(savedState.followed)) followedUsers = savedState.followed.slice();
     if (Array.isArray(savedState.savedPosts)) savedPosts = savedState.savedPosts.slice();
     insPendingReplies = (savedState.pending && typeof savedState.pending === 'object') ? savedState.pending : {};
+    if (Array.isArray(savedState.altAccounts)) insAltAccounts = savedState.altAccounts.slice();
+    activeInsAltId = savedState.activeAltId || '';
+    if (savedState.charInsProfiles && typeof savedState.charInsProfiles === 'object') charInsProfiles = savedState.charInsProfiles;
+    if (activeInsAltId && !insAltAccounts.some(a => String(a.id) === String(activeInsAltId))) activeInsAltId = '';
   }
   posts = (savedState && Array.isArray(savedState.posts)) ? savedState.posts : [];
 
@@ -4582,6 +5422,7 @@ async function loadInsData() {
   renderDMList();
   renderRecommendTags();
   renderDiscover();
+  try { renderMustCharList(); } catch (e) {}
 
   // 头像和角色库并行读，读完再补一次 UI。
   const avatarPromise = mask ? getMaskAvatar(mask.id).catch(function () { return null; }) : Promise.resolve(null);
@@ -4610,6 +5451,7 @@ async function loadInsData() {
     currentUserChars = allChars;
   }
   buildContactsFromChars(currentUserChars);
+  try { renderMustCharList(); } catch (e) {}
 
   if (savedState) {
     if (savedFriends.length) {
@@ -4710,6 +5552,7 @@ window.deletePost = deletePost;
 window.sharePost = sharePost;
 window.openShare = openShare;
 window.switchShareTab = switchShareTab;
+window.shareToChat = shareToChat;
 window.doShare = doShare;
 window.toggleLike = toggleLike;
 window.savePost = savePost;
@@ -4723,6 +5566,12 @@ window.clearContent = clearContent;
 window.toggleTagManage = toggleTagManage;
 window.deleteTag = deleteTag;
 window.useTextImagePost = useTextImagePost;
+window.removePublishMedia = removePublishMedia;
+window.setPublishMediaType = setPublishMediaType;
+window.togglePublishExtra = togglePublishExtra;
+window.addPollOption = addPollOption;
+window.pollVote = pollVote;
+window.chainJoin = chainJoin;
 window.openEditProfile = openEditProfile;
 window.closeEditProfile = closeEditProfile;
 window.saveEditProfile = saveEditProfile;

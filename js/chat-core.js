@@ -137,7 +137,8 @@
     function applyUserAvatarOverride() {
         try {
             const k = 'chat_setting_userAvatar_' + chatId;
-            if (localStorage.getItem(k)) localStorage.removeItem(k);
+            const v = localStorage.getItem(k);
+            if (v) currentUserAvatar = v;
         } catch (e) {}
     }
     applyUserAvatarOverride();
@@ -187,14 +188,17 @@
             const maskId = cu ? cu.id : (currentUser ? currentUser.id : '');
             if (!maskId) return;
             getMaskAvatarFromDB(maskId).then(function (dataUrl) {
-                if (!dataUrl || String(dataUrl).trim() === '') return;
-                currentUserAvatar = dataUrl;
+                if (dataUrl && String(dataUrl).trim() !== '') currentUserAvatar = dataUrl;
+                // 聊天内由用户自己确认过「用这张当情头」时，优先显示聊天覆盖，不改人设头像。
+                applyUserAvatarOverride();
+                const shown = currentUserAvatar || dataUrl;
+                if (!shown) return;
                 try {
                     const avs = messageContainer.querySelectorAll('.message-avatar[data-side="right"]');
                     avs.forEach(function (av) {
                         let im = av.querySelector('img');
                         if (!im) { av.textContent = ''; im = document.createElement('img'); im.alt = ''; av.appendChild(im); }
-                        if (im.src !== dataUrl) im.src = dataUrl;
+                        if (im.src !== shown) im.src = shown;
                     });
                 } catch (e) {}
             });
@@ -1600,12 +1604,17 @@
         prompt += '- [外卖:食品|店铺|价格|备注] 你给对方点一份外卖，例如 [外卖:麻辣烫|杨国福|28|多加辣]；有对方点给你、待你确认的外卖时，用 [外卖:确认] 收下，不想收就用 [外卖:拒绝] 拒收。\n';
         prompt += '- [跑腿:物品或任务|取货/购买地|价格|送达地址/备注] 同城跑腿：帮对方取东西、买东西、送东西，例如 [跑腿:取一份文件|公司前台|20|送到她家楼下]；对方也可以用外卖卡片给你下跑腿单。\n';
         prompt += '- [定位:地点] 把你当前的位置发给对方，例如 [定位:长沙·五一广场]。\n';
-        prompt += '- [头像:用户照片] 把对方最近发来的照片设成你自己的头像（会裁成方形）；想只取一部分可以写 [头像:用户照片|上方]（可填 上方/下方/左半/右半/中心），也可以写 [头像:我的头像] 用对方当前头像。只在氛围合适、你真想换头像时才偶尔用。\n';
+        prompt += '- [头像:用户照片] 把对方最近发来的照片设成你自己的头像（会裁成方形）；想只取一部分可以写 [头像:用户照片|上方]（可填 上方/下方/左半/右半/中心），也可以写 [头像:我的头像] 用对方当前头像。只在氛围合适、你真想换头像时才偶尔用。换完头像后，正文里要自然提一句让用户去看（例如“宝宝，看我新头像！好可爱吧？”），不要只换不说。\n';
         prompt += '- 对方明确说“用这张当头像 / 换成这个头像 / 你喜欢就用”时，直接执行 [头像:用户照片]，不要只口头答应；这是对方主动给你的照片，不需要过度犹豫。\n';
         prompt += '- [情侣头像:用户照片] 你想换一个有点情侣感的头像时，从对方最近发来的照片里随机截取一块，换成你自己的头像，例如 [情侣头像:用户照片]。这只改你自己的头像；【绝对禁止】修改、覆盖或替用户更换 TA 的头像——用户的头像是用户自己的，任何情况下都不要碰。仅关系亲密、你也愿意时偶尔用。\n';
+        prompt += '- 相册里标了「可作头像」的项，可以写 [头像:相册|ID] 换成自己的头像；想邀请用户一起换情头，写 [情头:相册|ID] 把照片发给用户。系统只会发邀请，只有用户点「设为情头」才会换 TA 的头像，你绝不能擅自改。发完要自然问一句“要不要一起换”，不要只发图不说话。\n';
+        prompt += '- 用户说“换回去 / 恢复原来的头像”时，输出 [头像:还原]；系统会把你和用户都恢复到换之前。\n';
         prompt += '- [纪念日:标题|YYYY-MM-DD|每年] 你主动记下一个对你们重要的日子（真的想记时才用，别频繁）。例如 [纪念日:第一次见面|2024-05-20|每年]；不重复的写 [纪念日:一起看日出|2025-06-01]。记下后对方在情侣空间能看到。\n';
         prompt += '- [微信号:新号] 你偶尔任性地把自己的微信号改成新的（独占一行，很少用、别频繁），例如 [微信号:chenyu_0713]。改完对方在角色资料里能看到你的新微信号。\n';
-        prompt += '- [网名:新网名] 你可以给自己设一个网名，也可以偶尔换掉它（独占一行，例如 [网名:夜航船]）。换网名要符合你此刻的心情或人设，频率很低，不要每轮都改，也不要在吵架时拿它当逃避。\n';
+        prompt += '- [网名:新网名] 你可以给自己设一个网名，也可以换掉它（独占一行，例如 [网名:夜航船]）。想换心情、被对方叫到名字、关系推进、或想用新身份逗对方时，可以主动换一次；一段时间最多一次，不要每轮都改，也不要在吵架时拿它当逃避。换完你自己知道，聊天顶部会显示给用户看，但角色库里的真名不变。换完要在正文里自然告诉用户你的新网名，例如“以后叫我夜航船”，不要只改不说。\n';
+        if (!isNanoChat && Math.random() < 0.12) {
+            prompt += '【本轮小动作 · 可选】如果你此刻的情绪/场景合适，可以顺手给自己换一个新网名（单独一行 [网名:新网名]）；不换也没关系。\n';
+        }
         prompt += '- [继续拉黑]（等同于 [拉黑我]）只有当用户做了让你非常生气、越界或伤到你的事——例如小号/马甲身份被对方笃定地识破并反复追问、你觉得没法再聊下去时——你决定关闭线上聊天（拉黑 TA）时才用，独占一行；平时绝对不要乱用。被拉黑后对方线上发来的消息会显示“已拒收”，你也可以稍后再决定是否 [加回我]。\n';
         prompt += '- [加回我] 当你决定把之前被你拉黑的用户重新加回线上聊天时使用，独占一行。\n';
         prompt += '用户可能会用你的亲属卡（亲密付）消费，系统会给你一条提示；你可以偶尔自然地提一句（比如"你刚是不是刷了我的卡"），但不要每一笔都追问或计较。\n';
@@ -2664,6 +2673,13 @@
                             altFirst: msg.cardData.altFirst, recName: msg.cardData.recName, recSetting: msg.cardData.recSetting, recAvatar: msg.cardData.recAvatar, recNationality: msg.cardData.recNationality, recGender: msg.cardData.recGender, recLanguage: msg.cardData.recLanguage, recFromId: msg.cardData.recFromId,
                             title: msg.cardData.title,
                             sub: msg.cardData.sub,
+                            postId: msg.cardData.postId,
+                            body: String(msg.cardData.body || '').slice(0, 2000),
+                            tags: (Array.isArray(msg.cardData.tags) ? msg.cardData.tags.slice(0, 8) : null),
+                            comments: (Array.isArray(msg.cardData.comments) ? msg.cardData.comments.slice(0, 60).map(function (c) { return { user: String((c && c.user) || '').slice(0, 40), text: String((c && c.text) || '').slice(0, 500), toUser: String((c && c.toUser) || '').slice(0, 40) }; }) : null),
+                            media: (Array.isArray(msg.cardData.media) ? msg.cardData.media.slice(0, 12) : null),
+                            poll: msg.cardData.poll || null,
+                            chain: msg.cardData.chain || null,
                             items: (Array.isArray(msg.cardData.items) ? msg.cardData.items.slice(0, 30).map(function (it) { return { who: String((it && it.who) || '').slice(0, 40), text: String((it && it.text) || '').slice(0, 300), time: String((it && it.time) || '').slice(0, 20) }; }) : null),
                             count: msg.cardData.count,
                             thought: String(msg.cardData.thought || '').slice(0, 600),
@@ -2715,7 +2731,12 @@
                             emojiName: msg.imageData.emojiName,
                             isEmoji: msg.imageData.isEmoji || false,
                             video: msg.imageData.video || false,
-                            duration: msg.imageData.duration || 0
+                            duration: msg.imageData.duration || 0,
+                            avatarOffer: msg.imageData.avatarOffer ? {
+                                status: msg.imageData.avatarOffer.status || 'pending',
+                                prevCharAvatar: (typeof msg.imageData.avatarOffer.prevCharAvatar === 'string' && msg.imageData.avatarOffer.prevCharAvatar.indexOf('data:') !== 0) ? msg.imageData.avatarOffer.prevCharAvatar : null,
+                                prevUserAvatar: (typeof msg.imageData.avatarOffer.prevUserAvatar === 'string' && msg.imageData.avatarOffer.prevUserAvatar.indexOf('data:') !== 0) ? msg.imageData.avatarOffer.prevUserAvatar : null
+                            } : null
                         } : null,
                         linkPreview: msg.linkPreview ? {
                             url: msg.linkPreview.url,
@@ -2747,7 +2768,7 @@
                             isImage: msg.isImage || false,
                             isCard: msg.isCard || false,
                             isVoice: msg.isVoice || false,
-                            cardData: msg.cardData ? { cardType: msg.cardData.cardType, missed: msg.cardData.missed, claimed: msg.cardData.claimed, status: msg.cardData.status, response: msg.cardData.response, amount: msg.cardData.amount, issuer: msg.cardData.issuer, holder: msg.cardData.holder, familyId: msg.cardData.familyId, limit: msg.cardData.limit, food: msg.cardData.food, shop: msg.cardData.shop, price: msg.cardData.price, note: msg.cardData.note, place: msg.cardData.place, lat: msg.cardData.lat, lng: msg.cardData.lng, distance: msg.cardData.distance, eta: msg.cardData.eta, paidBy: msg.cardData.paidBy, action: msg.cardData.action, altName: msg.cardData.altName, altSetting: msg.cardData.altSetting, altFirst: msg.cardData.altFirst, recName: msg.cardData.recName, friendId: msg.cardData.friendId, friendName: msg.cardData.friendName, friendGender: msg.cardData.friendGender, friendAvatar: (typeof msg.cardData.friendAvatar === "string" && msg.cardData.friendAvatar.indexOf("data:") !== 0) ? msg.cardData.friendAvatar : "", recSetting: msg.cardData.recSetting, recAvatar: msg.cardData.recAvatar, recNationality: msg.cardData.recNationality, recGender: msg.cardData.recGender, recLanguage: msg.cardData.recLanguage, recFromId: msg.cardData.recFromId, title: msg.cardData.title, sub: msg.cardData.sub, items: (Array.isArray(msg.cardData.items) ? msg.cardData.items.slice(0, 30).map(function (it) { return { who: String((it && it.who) || '').slice(0, 40), text: String((it && it.text) || '').slice(0, 300), time: String((it && it.time) || '').slice(0, 20) }; }) : null), count: msg.cardData.count, thought: String(msg.cardData.thought || '').slice(0, 600), thoughtZh: String(msg.cardData.thoughtZh || '').slice(0, 600), caption: String(msg.cardData.caption || '').slice(0, 200), tripId: msg.cardData.tripId, travelKind: msg.cardData.travelKind, days: msg.cardData.days, ticketNo: msg.cardData.ticketNo, fromName: msg.cardData.fromName, secretRecordId: msg.cardData.secretRecordId, secretAt: msg.cardData.secretAt, secretLines: (Array.isArray(msg.cardData.secretLines) ? msg.cardData.secretLines.slice(0, 20).map(function(l){return {who:l.who,name:String(l.name||'').slice(0,40),text:String(l.text||'').slice(0,800),translation:String(l.translation||'').slice(0,800)};}) : null), footer: msg.cardData.footer, storyId: msg.cardData.storyId, excerpt: msg.cardData.excerpt, content: msg.cardData.content, genres: msg.cardData.genres, chapters: msg.cardData.chapters, ending: msg.cardData.ending, callId: msg.cardData.callId, video: msg.cardData.video, duration: msg.cardData.duration, direction: msg.cardData.direction, toName: msg.cardData.toName, systemNotice: msg.cardData.systemNotice, familyCardId: msg.cardData.familyCardId, familyCardChatId: msg.cardData.familyCardChatId, familyCardName: msg.cardData.familyCardName, familyLimit: msg.cardData.familyLimit, familySpent: msg.cardData.familySpent, nanoError: msg.cardData.nanoError, coupleKind: msg.cardData.coupleKind, coupleSummary: msg.cardData.coupleSummary, coupleDetail: msg.cardData.coupleDetail, shareId: msg.cardData.shareId, eventId: msg.cardData.eventId, date: msg.cardData.date, start: msg.cardData.start, end: msg.cardData.end, mood: msg.cardData.mood, img: (typeof msg.cardData.img === 'string' && msg.cardData.img.indexOf('data:') !== 0) ? msg.cardData.img : null } : null,
+                            cardData: msg.cardData ? { cardType: msg.cardData.cardType, missed: msg.cardData.missed, claimed: msg.cardData.claimed, status: msg.cardData.status, response: msg.cardData.response, amount: msg.cardData.amount, issuer: msg.cardData.issuer, holder: msg.cardData.holder, familyId: msg.cardData.familyId, limit: msg.cardData.limit, food: msg.cardData.food, shop: msg.cardData.shop, price: msg.cardData.price, note: msg.cardData.note, place: msg.cardData.place, lat: msg.cardData.lat, lng: msg.cardData.lng, distance: msg.cardData.distance, eta: msg.cardData.eta, paidBy: msg.cardData.paidBy, action: msg.cardData.action, altName: msg.cardData.altName, altSetting: msg.cardData.altSetting, altFirst: msg.cardData.altFirst, recName: msg.cardData.recName, friendId: msg.cardData.friendId, friendName: msg.cardData.friendName, friendGender: msg.cardData.friendGender, friendAvatar: (typeof msg.cardData.friendAvatar === "string" && msg.cardData.friendAvatar.indexOf("data:") !== 0) ? msg.cardData.friendAvatar : "", recSetting: msg.cardData.recSetting, recAvatar: msg.cardData.recAvatar, recNationality: msg.cardData.recNationality, recGender: msg.cardData.recGender, recLanguage: msg.cardData.recLanguage, recFromId: msg.cardData.recFromId, title: msg.cardData.title, sub: msg.cardData.sub, postId: msg.cardData.postId, body: String(msg.cardData.body || '').slice(0, 2000), tags: (Array.isArray(msg.cardData.tags) ? msg.cardData.tags.slice(0, 8) : null), comments: (Array.isArray(msg.cardData.comments) ? msg.cardData.comments.slice(0, 60).map(function (c) { return { user: String((c && c.user) || '').slice(0, 40), text: String((c && c.text) || '').slice(0, 500), toUser: String((c && c.toUser) || '').slice(0, 40) }; }) : null), media: (Array.isArray(msg.cardData.media) ? msg.cardData.media.slice(0, 12) : null), poll: msg.cardData.poll || null, chain: msg.cardData.chain || null, items: (Array.isArray(msg.cardData.items) ? msg.cardData.items.slice(0, 30).map(function (it) { return { who: String((it && it.who) || '').slice(0, 40), text: String((it && it.text) || '').slice(0, 300), time: String((it && it.time) || '').slice(0, 20) }; }) : null), count: msg.cardData.count, thought: String(msg.cardData.thought || '').slice(0, 600), thoughtZh: String(msg.cardData.thoughtZh || '').slice(0, 600), caption: String(msg.cardData.caption || '').slice(0, 200), tripId: msg.cardData.tripId, travelKind: msg.cardData.travelKind, days: msg.cardData.days, ticketNo: msg.cardData.ticketNo, fromName: msg.cardData.fromName, secretRecordId: msg.cardData.secretRecordId, secretAt: msg.cardData.secretAt, secretLines: (Array.isArray(msg.cardData.secretLines) ? msg.cardData.secretLines.slice(0, 20).map(function(l){return {who:l.who,name:String(l.name||'').slice(0,40),text:String(l.text||'').slice(0,800),translation:String(l.translation||'').slice(0,800)};}) : null), footer: msg.cardData.footer, storyId: msg.cardData.storyId, excerpt: msg.cardData.excerpt, content: msg.cardData.content, genres: msg.cardData.genres, chapters: msg.cardData.chapters, ending: msg.cardData.ending, callId: msg.cardData.callId, video: msg.cardData.video, duration: msg.cardData.duration, direction: msg.cardData.direction, toName: msg.cardData.toName, systemNotice: msg.cardData.systemNotice, familyCardId: msg.cardData.familyCardId, familyCardChatId: msg.cardData.familyCardChatId, familyCardName: msg.cardData.familyCardName, familyLimit: msg.cardData.familyLimit, familySpent: msg.cardData.familySpent, nanoError: msg.cardData.nanoError, coupleKind: msg.cardData.coupleKind, coupleSummary: msg.cardData.coupleSummary, coupleDetail: msg.cardData.coupleDetail, shareId: msg.cardData.shareId, eventId: msg.cardData.eventId, date: msg.cardData.date, start: msg.cardData.start, end: msg.cardData.end, mood: msg.cardData.mood, img: (typeof msg.cardData.img === 'string' && msg.cardData.img.indexOf('data:') !== 0) ? msg.cardData.img : null } : null,
                             voiceData: msg.voiceData ? { duration: msg.voiceData.duration, ttsText: msg.voiceData.ttsText || '' } : null,
                             transcript: msg.transcript || null,
                             translation: msg.translation || null,
@@ -3481,6 +3502,7 @@
                     if (cd.cardType === 'transfer') content = '[转账: ' + (cd.amount || '') + ']';
                     else if (cd.cardType === 'gift') content = '[礼物: ' + (cd.title || '') + ']';
                     else if (cd.cardType === 'call') content = '[通话] ' + (cd.missed ? '未接来电' : cd.duration || '');
+                    else if (cd.cardType === 'insPost') content = '[论坛帖子] ' + (cd.title || '') + '：' + String(cd.body || '').slice(0, 200) + '（' + ((cd.comments || []).length) + ' 条评论）';
                 }
                 if (m.isImage) content = (m.imageData && m.imageData.video ? '[视频] ' : '[图片] ') + ((m.imageData && m.imageData.desc) || '');
                 if (m.isVoice) content = '[语音] ' + ((m.voiceData && m.voiceData.duration) || 3) + '秒';
@@ -4666,6 +4688,14 @@
             }
             return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + title + '</div><div class="card-sub">' + (summary || '来自情侣空间的分享') + '</div></div></div>' +
                 '<div class="card-hint">' + footerText + '</div>';
+        } else if (cardData.cardType === 'insPost') {
+            const escI = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]; }); };
+            const title = escI(cardData.title || '（无标题帖子）');
+            const body = escI(String(cardData.body || '').slice(0, 500));
+            const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 12.5h8M8 16h5"/></svg>';
+            // 卡片只展示标题 + 正文；评论/投票/接龙仍在 cardData 里，会完整交给角色读取。
+            return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + title + '</div></div></div>'
+                + (body ? '<div class="card-note">' + body + (String(cardData.body || '').length > 500 ? '…' : '') + '</div>' : '');
         } else if (cardData.cardType === 'fanfic') {
             const esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (m) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]; }); };
             const title = esc(cardData.title || '同人文');
@@ -4765,6 +4795,7 @@
             if (cardData.cardType === 'travelShare') return '旅途分享 · ' + (cardData.place || cardData.title || '');
             if (cardData.cardType === 'memoryRecall') return '一条旧记录 · ' + (cardData.text || cardData.sub || cardData.title || '');
             if (cardData.cardType === 'forwardBundle') return '转发聊天记录 · ' + (cardData.count || 0) + ' 条';
+            if (cardData.cardType === 'insPost') return '论坛帖子 · ' + (cardData.title || cardData.user || '分享');
             if (cardData.cardType === 'friendSent') return '好友名片 · ' + (cardData.friendName || '好友');
             if (cardData.cardType === 'friendRec') return '好友推荐 · ' + (cardData.recName || '朋友');
             return cardData.sub || '一条卡片消息';
@@ -5229,6 +5260,24 @@
                 idb.innerHTML = '<div class="idb-inner"><span class="idb-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#3c4a58" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-5 5-3-3-5 5"/></svg></span><span class="idb-text">' + ((imageData && imageData.desc) || '一张照片') + '</span></div>';
                 content.appendChild(idb);
             }
+            if (imageData && imageData.avatarOffer) {
+                const offer = imageData.avatarOffer;
+                const bar = document.createElement('div');
+                bar.className = 'avatar-offer-bar';
+                if (offer.status === 'accepted') {
+                    bar.innerHTML = '<span class="avatar-offer-done">已设为情头</span><button type="button" class="avatar-offer-btn" data-act="revert">换回上次</button>';
+                } else {
+                    bar.innerHTML = '<button type="button" class="avatar-offer-btn primary" data-act="accept">设为情头</button><button type="button" class="avatar-offer-btn" data-act="revert">换回上次</button>';
+                }
+                bar.querySelectorAll('button[data-act]').forEach(function (b) {
+                    b.addEventListener('click', function (ev) {
+                        ev.stopPropagation();
+                        if (b.getAttribute('data-act') === 'accept') acceptAvatarOffer(rowId);
+                        else revertAvatarOffer(rowId);
+                    });
+                });
+                content.appendChild(bar);
+            }
         } else {
             // 用户发分享链接时：卡片已经承载标题/正文/配图，气泡里不再重复显示
             // 原始链接和「复制打开抖音/淘宝」这类分享尾巴（原链接直接消失）。
@@ -5463,6 +5512,7 @@
             if (m.cardData.cardType === 'couple') return m.cardData.title || '情侣空间分享';
             if (m.cardData.cardType === 'memoryRecall') return m.cardData.text || m.cardData.sub || '一条旧记录';
             if (m.cardData.cardType === 'forwardBundle') return '转发聊天记录 · ' + (m.cardData.count || 0) + ' 条';
+            if (m.cardData.cardType === 'insPost') return '论坛帖子 · ' + (m.cardData.title || m.cardData.user || '分享');
             if (m.cardData.cardType === 'friendSent') return '好友名片 · ' + (m.cardData.friendName || '好友');
             return m.cardData.sub || '卡片消息';
         }
@@ -5490,10 +5540,10 @@
     function extractTagsFromText(text) {
         text = String(text == null ? '' : text).replace(/\[reply\s*\]/gi, '[reply:]');
         // 兼容全角括号 / 全角冒号：Claude、Gemini 偶尔会写成【voice：8|…】或 [语音：8|…]
-        text = text.replace(/[【［]\s*(voice|语音|语音消息|transfer|gift|call|heart|心声|xinsu|心愫|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*[:：]\s*([^】］]*?)\s*[】］]/gi, function (m, k, v) {
+        text = text.replace(/[【［]\s*(voice|语音|语音消息|transfer|gift|call|heart|心声|xinsu|心愫|image|img|pic|photo|图像|album|albumphoto|相册|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*[:：]\s*([^】］]*?)\s*[】］]/gi, function (m, k, v) {
             return '[' + k + ':' + v + ']';
         });
-        text = text.replace(/\[(voice|语音|语音消息|transfer|gift|call|heart|心声|xinsu|心愫|image|img|pic|photo|图像|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*：\s*/gi, '[$1:');
+        text = text.replace(/\[(voice|语音|语音消息|transfer|gift|call|heart|心声|xinsu|心愫|image|img|pic|photo|图像|album|albumphoto|相册|emoji|takeout|外卖|跑腿|location|定位|reply|mem|回忆|记忆|sharechat|分享聊天|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话)\s*：\s*/gi, '[$1:');
         const results = [];
         let cleaned = text;
 
@@ -5533,7 +5583,7 @@
             return ' ';
         });
 
-        const tagRegex = /\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日)\s*:\s*([^\]]*?)(?:\]|$)/gi;
+        const tagRegex = /\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|album|albumphoto|相册|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日)\s*:\s*([^\]]*?)(?:\]|$)/gi;
         let match;
         while ((match = tagRegex.exec(text)) !== null) {
             const kind = match[1].toLowerCase();
@@ -5560,6 +5610,8 @@
                 if (payload) results.push({ kind: 'image', payload: payload });
             } else if (kind === 'textimage' || kind === 'text-image' || kind === '文字图' || kind === '文字图片') {
                 if (payload) results.push({ kind: 'textimage', payload: payload });
+            } else if (kind === 'album' || kind === 'albumphoto' || kind === '相册') {
+                if (payload) results.push({ kind: 'album', payload: payload });
             } else if (kind === 'reply') {
                 // 允许 [reply:] 空引用：模型有时只输出标签，由 processReply 回退到
                 // 最后一条用户消息。旧代码在这里直接丢弃，导致“让它引用却永远不引用”。
@@ -7218,6 +7270,46 @@
             __shareChatBusy = false;
         }
     }
+    // [album:ID]：从角色相册（公用 + 当前角色专属）发送真实图片/实况/视频。
+    async function handleAlbumTag(payload, timeStr) {
+        try {
+            if (!window.NanoAlbumStore) return false;
+            const allowed = await NanoAlbumStore.listForChar(chatId);
+            if (!allowed || !allowed.length) return false;
+            let item = allowed.find(function (x) { return String(x.id) === String(payload || '').trim(); });
+            if (!item) {
+                const key = String(payload || '').trim().toLowerCase();
+                if (key) {
+                    item = allowed.find(function (x) { return String(x.name || '').toLowerCase() === key; })
+                        || allowed.find(function (x) { return (String(x.name || '') + ' ' + String(x.desc || '') + ' ' + String(x.group || '')).toLowerCase().indexOf(key) >= 0; });
+                }
+            }
+            if (!item) return false;
+            const itemName = item.name || '未命名照片';
+            const desc = itemName + (item.desc ? '：' + item.desc : '');
+            const __typeLabel = item.type === 'live' ? '实况照片' : (item.type === 'video' ? '视频' : '图片');
+            lastAlbumSentNote = '「' + itemName + '」' + (item.desc ? ('：' + item.desc) : '') + '（' + __typeLabel + '）';
+            if ((item.type === 'video' || item.type === 'live') && item.videoUrl) {
+                addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, {
+                    url: item.videoUrl,
+                    poster: item.url || '',
+                    video: true,
+                    duration: item.duration || 0,
+                    desc: desc,
+                    live: item.type === 'live'
+                });
+                return true;
+            }
+            if (!item.url) return false;
+            addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, {
+                url: item.url,
+                desc: desc,
+                live: item.type === 'live'
+            });
+            return true;
+        } catch (e) { return false; }
+    }
+
     function handleMemoryRecallTag(payload, timeStr) {
         const key = String(payload || '').trim();
         const bank = (__quoteBank || []).concat(__memItems || []);
@@ -7905,38 +7997,170 @@
         try { saveCharAvatarToDB((characterData && characterData.id) || chatId, url); } catch (e) {}
         try { renderMessages(); } catch (e) {}
     }
+    function albumAvatarKey(raw) {
+        return String(raw || '').replace(/^.*?(?:相册|album)\s*[:：|｜]?/i, '').trim().split(/[|｜]/)[0].trim();
+    }
+    function albumAvatarItem(raw) {
+        if (!/相册|album/i.test(String(raw || '')) || !window.NanoAlbumStore) return Promise.resolve(null);
+        const key = albumAvatarKey(raw);
+        return window.NanoAlbumStore.listForChar(chatId).then(function (list) {
+            let it = key ? list.find(function (x) { return String(x.id) === key; }) : null;
+            if (!it && key) {
+                const k = key.toLowerCase();
+                it = list.find(function (x) { return (String(x.name || '') + ' ' + String(x.group || '') + ' ' + String(x.desc || '')).toLowerCase().indexOf(k) >= 0; });
+            }
+            if (!it) it = list.find(function (x) { return /头像/.test(String(x.name || '') + String(x.group || '') + String(x.desc || '')); });
+            return it || null;
+        }).catch(function () { return null; });
+    }
+    function rememberPrevCharAvatar(prev) {
+        if (!prev) return;
+        try {
+            const k = 'chat_setting_charAvatarPrev_' + chatId;
+            if (!localStorage.getItem(k)) localStorage.setItem(k, prev);
+        } catch (e) {}
+    }
+    function applyChatUserAvatar(url, prev) {
+        if (!url) return;
+        try {
+            const k = 'chat_setting_userAvatar_' + chatId;
+            const pk = 'chat_setting_userAvatarPrev_' + chatId;
+            if (!localStorage.getItem(pk)) localStorage.setItem(pk, prev || currentUserAvatar || '');
+            localStorage.setItem(k, url);
+        } catch (e) {}
+        currentUserAvatar = url;
+        userAvatarChangedNote = true;
+        try { renderMessages(); } catch (e) {}
+    }
+    function revertChatUserAvatar() {
+        let prev = '';
+        try {
+            const k = 'chat_setting_userAvatar_' + chatId;
+            const pk = 'chat_setting_userAvatarPrev_' + chatId;
+            prev = localStorage.getItem(pk) || '';
+            localStorage.removeItem(k);
+            localStorage.removeItem(pk);
+        } catch (e) {}
+        const cu = getCurrentUser();
+        currentUserAvatar = prev || (cu && cu.avatar) || currentUserAvatar || '';
+        userAvatarChangedNote = true;
+        try {
+            const cpk = 'chat_setting_charAvatarPrev_' + chatId;
+            const cp = localStorage.getItem(cpk);
+            if (cp) { localStorage.removeItem(cpk); applyCharAvatar(cp); }
+        } catch (e) {}
+        try { renderMessages(); } catch (e) {}
+    }
+    function acceptAvatarOffer(msgId) {
+        const msg = messages.find(function (m) { return String(m.id) === String(msgId); });
+        const offer = msg && msg.imageData && msg.imageData.avatarOffer;
+        if (!offer) return;
+        const offerUrl = offer.url || (msg.imageData && msg.imageData.url) || '';
+        if (!offerUrl) return;
+        const prev = offer.prevUserAvatar || currentUserAvatar;
+        const done = function (url) {
+            offer.status = 'accepted';
+            applyChatUserAvatar(url || offerUrl, prev);
+            try { saveMessages(); } catch (e) {}
+            try { addSystemNotice('你换上了和 TA 的情头。'); } catch (e) {}
+            try { renderMessages(); } catch (e) {}
+        };
+        cropImageToRegion(offerUrl, '全图').then(done).catch(function () { done(offerUrl); });
+    }
+    function revertAvatarOffer(msgId) {
+        const msg = messages.find(function (m) { return String(m.id) === String(msgId); });
+        const offer = msg && msg.imageData && msg.imageData.avatarOffer;
+        if (!offer) return;
+        offer.status = 'reverted';
+        revertChatUserAvatar();
+        if (offer.prevCharAvatar) applyCharAvatar(offer.prevCharAvatar);
+        try { saveMessages(); } catch (e) {}
+        try { addSystemNotice('你们换回了原来的头像。'); } catch (e) {}
+        try { renderMessages(); } catch (e) {}
+    }
+
     // 图片来源：默认用户最近发来的照片；写了「我的头像」则用对方（用户）当前头像
     function pickAvatarSource(raw) {
         const kw = String(raw || '');
         if (/我的头像|对方头像|现有头像/.test(kw)) return currentUserAvatar || getLastUserImage();
         return getLastUserImage() || currentUserAvatar;
     }
-    function runSingleAvatar(raw) {
-        const src = pickAvatarSource(raw);
+    async function runSingleAvatar(raw) {
+        const text = String(raw || '');
+        if (/还原|换回|恢复/.test(text)) { revertChatUserAvatar(); return; }
+        const album = await albumAvatarItem(text);
+        if (/相册|album/i.test(text) && !album) return;
+        const src = album ? (album.url || '') : pickAvatarSource(text);
         if (!src) return;
-        const parts = String(raw || '').split(/[|｜]/);
-        let region = (parts[1] || '').trim();
+        const isAlbum = !!album;
+        const albumParts = isAlbum ? text.replace(/^.*?(?:相册|album)\s*[:：|｜]?/i, '').trim().split(/[|｜]/) : [];
+        const parts = text.split(/[|｜]/);
+        let region = (isAlbum ? (albumParts[1] || '') : (parts[1] || '')).trim();
         if (!region) {
-            const rm = String(raw || '').match(/上方|下方|左半|右半|中心/);
+            const rm = text.match(/上方|下方|左半|右半|中心/);
             region = rm ? rm[0] : '全图';
         }
-        cropImageToRegion(src, region).then(function (url) { applyCharAvatar(url || src); })
-            .catch(function () { applyCharAvatar(src); });
+        const prev = avatarSrc;
+        cropImageToRegion(src, region).then(function (url) {
+            rememberPrevCharAvatar(prev);
+            applyCharAvatar(url || src);
+        }).catch(function () {
+            rememberPrevCharAvatar(prev);
+            applyCharAvatar(src);
+        });
     }
-    // 换「情侣感」头像：只从图片里随机截一块换成角色自己的头像；
-    // 绝不修改用户的头像（用户头像永远由用户自己设置）。
-    function runCoupleAvatar(raw) {
-        const src = pickAvatarSource(raw);
+    // 换「情侣感」头像：头像类相册项会同时发一张照片邀请用户换情头；
+    // 只改角色自己，用户的头像必须等用户点「设为情头」才换。
+    async function runCoupleAvatar(raw) {
+        const text = String(raw || '');
+        if (/还原|换回|恢复/.test(text)) { revertChatUserAvatar(); return; }
+        const album = await albumAvatarItem(text);
+        if (album) {
+            const src = album.url || '';
+            if (!src) return;
+            const prevUser = currentUserAvatar;
+            const prevChar = avatarSrc;
+            rememberPrevCharAvatar(prevChar);
+            const offer = {
+                url: src,
+                prevUserAvatar: prevUser,
+                prevCharAvatar: prevChar,
+                status: 'pending'
+            };
+            cropImageToRegion(src, '全图').then(function (url) {
+                applyCharAvatar(url || src);
+                try {
+                    addMessage('left', '', nowHHMM(), null, false, false, null, null, null, null, false, null, true, {
+                        url: album.url,
+                        desc: '想和你换情头',
+                        avatarOffer: offer
+                    });
+                    saveMessages();
+                    scrollToBottom();
+                    addSystemNotice('TA 发了张照片想和你换情头；点照片下面的「设为情头」才会换你的头像，TA 不会擅自改。');
+                } catch (e) {}
+            }).catch(function () {
+                applyCharAvatar(src);
+            });
+            return;
+        }
+        const src = pickAvatarSource(text);
         if (!src) return;
         const regions = ['全图', '上方', '下方', '左半', '右半', '中心'];
         const region = regions[Math.floor(Math.random() * regions.length)];
-        cropImageToRegion(src, region).then(function (url) { applyCharAvatar(url || src); })
-            .catch(function () { applyCharAvatar(src); });
+        const prev = avatarSrc;
+        cropImageToRegion(src, region).then(function (url) {
+            rememberPrevCharAvatar(prev);
+            applyCharAvatar(url || src);
+        }).catch(function () {
+            rememberPrevCharAvatar(prev);
+            applyCharAvatar(src);
+        });
     }
     function settleAvatarFromReplyText(rawText) {
-        return String(rawText || '').replace(/\[(情侣头像|情倡头像|头像)\s*:\s*([^\]]*?)(?:\]|$)/gi, function (_, kind, payload) {
+        return String(rawText || '').replace(/\[(情侣头像|情倡头像|情头|头像)\s*:\s*([^\]]*?)(?:\]|$)/gi, function (_, kind, payload) {
             try {
-                if (/情侣|情倡/.test(kind)) runCoupleAvatar(payload);
+                if (/情侣|情倡|情头/.test(kind)) runCoupleAvatar(payload);
                 else runSingleAvatar(payload);
             } catch (e) {}
             return '';
@@ -10882,6 +11106,20 @@
                 return who + '给' + (m.type === 'left' ? '用户' : '你') + '写了一张「心愫」卡片《' + (cd.title || '心愫') + '》：' +
                     String(cd.excerpt || '').slice(0, 120) + '（这是角色私下写下的心里话，完整内容可点开卡片查看）';
             }
+            if (cd.cardType === 'insPost') {
+                const cs = (Array.isArray(cd.comments) ? cd.comments : []).slice(-30).map(function (c) {
+                    return (c.user || '网友') + (c.toUser ? (' 回复 ' + c.toUser) : '') + '：' + (c.text || '');
+                }).join('\n');
+                const media = Array.isArray(cd.media) && cd.media.length
+                    ? ('\n配图：' + cd.media.map(function (k) { return k === 'live' ? '实况' : (k === 'video' ? '视频' : '图片'); }).join('、'))
+                    : '';
+                const poll = cd.poll ? ('\n投票：' + (cd.poll.question || '') + '（' + (cd.poll.options || []).map(function (o) { return (o.text || '') + ' ' + (o.votes || 0) + '票'; }).join(' / ') + '）') : '';
+                const chain = cd.chain ? ('\n接龙：' + (cd.chain.title || '') + (cd.chain.entries && cd.chain.entries.length ? ('（' + cd.chain.entries.map(function (e) { return e.name || ''; }).join('、') + '）') : '')) : '';
+                return who + '分享了一条论坛帖子：\n标题：' + (cd.title || '（无标题）') + '\n作者：' + (cd.user || '') +
+                    '\n正文：' + (cd.body || '（无正文）') + media + poll + chain +
+                    (cs ? ('\n评论区：\n' + cs) : '\n评论区：暂无评论') +
+                    '\n（这是用户从 INS 论坛分享给你的真实帖子，你可以读取正文和评论，并针对内容回应。）';
+            }
             if (cd.cardType === 'file') {
                 return who + '发送了文件「' + (cd.name || '文件') + '」（' + (cd.size || '') + '），文件内容如下：\n' + String(cd.content || '');
             }
@@ -12296,6 +12534,7 @@
     // 推理模型会把思考放在 reasoning_content 而不是正文里：上一轮返回的思考先留在这里，
     // 思维链开启时由 processReply 兜底展示，避免“已经开启了却完全不出思维链”。
     let lastReplyReasoning = '';
+    let lastAlbumSentNote = '';
 
     // 兼容中转站忽略 stream:false 直接返回 SSE 的情况，否则正文会被当成 JSON 解析失败。
     function parseChatPayload(rawText) {
@@ -12694,6 +12933,18 @@
             // 每轮都重读世界书：刚编辑完/首次启动时也不允许拿到空列表
             try { await loadWorldbooksFromDB(); } catch (e) {}
             let __sys = buildSystemPrompt();
+            // 角色相册：公用 + 该角色专属；把名称/描述/类型交给模型挑选，用 [album:ID] 发送真实素材。
+            try {
+                if (window.NanoAlbumStore) {
+                    const __albumItems = await NanoAlbumStore.listForChar(chatId);
+                    if (__albumItems && __albumItems.length) {
+                        __sys += '\n\n' + NanoAlbumStore.promptBlock(__albumItems, displayName);
+                    }
+                }
+            } catch (e) {}
+            if (lastAlbumSentNote) {
+                __sys += '\n\n【你刚刚从相册发送的内容】\n' + lastAlbumSentNote + '\n如果对方接着这张照片聊，你必须知道照片里是什么，不要装作没发过。';
+            }
             if (__taOn) {
                 __sys += '\n\n【聊天记录时间标注】对话记录里每条消息前括号中的日期和时间，是系统标注的真实发送时间（按你的当地时间）。它只用来判断隔了多久、是早上还是深夜；你自己回复时不要输出这种时间标注。';
             }
@@ -14429,6 +14680,8 @@
                         if (!isDeepTalkNow() || __explicitPhoto) {
                             await emitImageBubble(tag.payload || '一张图片', __explicitPhoto);
                         }
+                    } else if (tag.kind === 'album') {
+                        if (await handleAlbumTag(tag.payload, timeStr)) turnImageSent = true;
                     } else if (tag.kind === 'emoji') {
                         const em = await findEmojiByName(tag.payload);
                         if (em && em.url) {
@@ -14509,7 +14762,14 @@
                 // 强制一次 API：不再在漏写翻译时逐条补调翻译接口。
                 addMessage('left', p.f, timeStr, null, false, false, null, null, p.z || null, null);
             }
-            // 模型忘了发图、用户又明确要照片时，兜底真的生成一张（仅在该角色开启了「允许生图」时）。
+            // 用户明确要照片、模型又忘了发：优先从真实相册里补一张（不需要生图权限）。
+            if (__explicitPhoto && !turnImageSent && window.NanoAlbumStore) {
+                try {
+                    const __albumPick = await NanoAlbumStore.pickForChar(chatId, { query: __lastUserForPhoto, preferType: 'image' });
+                    if (__albumPick && await handleAlbumTag(__albumPick.id, timeStr)) turnImageSent = true;
+                } catch (e) {}
+            }
+            // 相册里也没有时，再兜底生成一张（仅在该角色开启了「允许生图」时）。
             if (__explicitPhoto && !turnImageSent && (function () {
                 try {
                     const v = getChatSetting('allowImage', false);
@@ -14604,6 +14864,8 @@
                             if (!isDeepTalkNow() || __explicitPhoto) {
                                 await emitImageBubble(tag.payload || '一张图片', __explicitPhoto);
                             }
+                        } else if (tag.kind === 'album') {
+                            if (await handleAlbumTag(tag.payload, timeStr)) turnImageSent = true;
                         } else if (tag.kind === 'mem') {
                             handleMemoryRecallTag(tag.payload, timeStr);
                         } else if (tag.kind === 'sharechat') {
@@ -14694,7 +14956,14 @@
             if (sentCount === 0 && replyBody) {
                 addMessage('left', replyBody, timeStr, null, false, false, null, null, null, null);
             }
-            // 模型忘了发图、用户又明确要照片时，兜底真的生成一张（仅在该角色开启了「允许生图」时）。
+            // 用户明确要照片、模型又忘了发：优先从真实相册里补一张（不需要生图权限）。
+            if (__explicitPhoto && !turnImageSent && window.NanoAlbumStore) {
+                try {
+                    const __albumPick = await NanoAlbumStore.pickForChar(chatId, { query: __lastUserForPhoto, preferType: 'image' });
+                    if (__albumPick && await handleAlbumTag(__albumPick.id, timeStr)) turnImageSent = true;
+                } catch (e) {}
+            }
+            // 相册里也没有时，再兜底生成一张（仅在该角色开启了「允许生图」时）。
             if (__explicitPhoto && !turnImageSent && (function () {
                 try {
                     const v = getChatSetting('allowImage', false);
@@ -18297,6 +18566,24 @@ if (callCard) {
         } catch (e) {}
         // 不自动调用 API：等用户点击回复/发消息后再让角色回应
     }
+    // INS 论坛：用户把帖子分享到线上聊天，卡片从用户这边发出。
+    function consumePendingInsCards() {
+        let q = null;
+        try { q = JSON.parse(localStorage.getItem('nano_pending_ins_cards') || 'null'); } catch (e) {}
+        if (!q || !Array.isArray(q[chatId]) || !q[chatId].length) return;
+        const list = q[chatId].slice();
+        delete q[chatId];
+        try {
+            if (Object.keys(q).length) localStorage.setItem('nano_pending_ins_cards', JSON.stringify(q));
+            else localStorage.removeItem('nano_pending_ins_cards');
+        } catch (e) {}
+        list.forEach(function (p) {
+            if (!p || !p.card) return;
+            try { addMessage('right', '', nowHHMM(), null, false, true, p.card); } catch (e) {}
+        });
+        try { addSystemNotice('已分享论坛帖子到聊天，TA 可以直接读取正文和评论。'); } catch (e) {}
+        try { renderMessages(); saveMessages(); scrollToBottom(); } catch (e) {}
+    }
     // 商城：礼物 / 代付卡片队列（按 chatId 分开，避免多个角色的卡片互相覆盖）
     function consumePendingStoreCards() {
         let q = null;
@@ -18334,6 +18621,7 @@ if (callCard) {
         window.addEventListener('storage', function (e) {
             if (e && e.key === 'nano_pending_phone_share') { try { consumePendingPhoneShare(); } catch (err) {} }
             if (e && e.key === 'nano_pending_fanfic_card') { try { consumePendingFanficCard(); } catch (err) {} }
+            if (e && e.key === 'nano_pending_ins_cards') { try { consumePendingInsCards(); } catch (err) {} }
             if (e && e.key === 'nano_pending_store_cards') { try { consumePendingStoreCards(); } catch (err) {} }
         });
     } catch (e) {}
@@ -18803,6 +19091,7 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
         showAlert: showAlert,
         scrollToBottom: scrollToBottom,
         messages: messages,
+        chatId: chatId,
         displayName: displayName,
         currentUserName: currentUserName,
         getCharacterData: function () { return characterData || null; },
@@ -18973,6 +19262,8 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
             try { consumePendingPhoneShare(); } catch (e) {}
             // 同人文：把用户分享的故事卡片补挂进来
             try { consumePendingFanficCard(); } catch (e) {}
+            // INS 论坛：把用户分享的帖子卡片补挂进来
+            try { consumePendingInsCards(); } catch (e) {}
             // 商城：把用户主动发出的礼物 / 代付 / 分享卡片补挂进来。
             // 不再内置「角色自动买礼物 / 自动发代付申请」：卡片必须来自用户操作，
             // 或角色在正常回复正文里自然带入，绝不额外发起一次 API 调用。

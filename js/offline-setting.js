@@ -2599,16 +2599,89 @@ document.getElementById('statusBarAddBtn').onclick = function() {
   const last = inputs[inputs.length - 1];
   if (last) last.focus();
 };
-// 状态栏：导出 / 导入（整组）
+// 状态栏：Nano 标准格式（name / html / css / prompt 四段），JSON 或 html/css/写什么 分节文本都能导入。
+function nanoStatusBarSections(text) {
+  const out = {};
+  let cur = 'name';
+  const heading = /^\s*(?:[#=\-*]{0,3}\s*)?(?:[【\[（(]?\s*(名称|name|HTML|CSS|写什么|写什么？|生成要求|提示词|prompt|content)\s*[】\]）)]?)\s*[:：]?\s*[#=\-*]{0,3}\s*$/i;
+  String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
+    const m = line.match(heading);
+    if (m) {
+      cur = String(m[1] || '').toLowerCase();
+      if (cur === '写什么' || cur === '写什么？' || cur === '生成要求' || cur === '提示词' || cur === 'content') cur = 'prompt';
+      if (cur === '名称') cur = 'name';
+      return;
+    }
+    out[cur] = (out[cur] || '') + line + '\n';
+  });
+  return out;
+}
+function parseNanoStatusBarImport(text, fileName) {
+  const raw = String(text || '').replace(/^\uFEFF/, '');
+  let obj = null;
+  try { obj = JSON.parse(raw); } catch (e) {}
+  let list = [];
+  if (obj) {
+    if (Array.isArray(obj)) list = obj;
+    else if (Array.isArray(obj.statusBars)) list = obj.statusBars;
+    else if (obj.html !== undefined || obj.css !== undefined || obj.prompt !== undefined) list = [obj];
+  }
+  if (!list.length) {
+    const sec = nanoStatusBarSections(raw);
+    const hasSections = sec.html !== undefined || sec.css !== undefined || sec.prompt !== undefined;
+    if (hasSections) {
+      list = [{
+        name: String(sec.name || '').trim() || String(fileName || '').replace(/\.[^.]+$/, ''),
+        html: sec.html || '', css: sec.css || '', prompt: sec.prompt || ''
+      }];
+    } else {
+      const ext = String(fileName || '').toLowerCase().split('.').pop();
+      list = [{
+        name: String(fileName || '导入的状态栏').replace(/\.[^.]+$/, ''),
+        html: ext === 'html' ? raw : '',
+        css: ext === 'css' ? raw : '',
+        prompt: (ext === 'html' || ext === 'css') ? '' : raw
+      }];
+    }
+  }
+  return list.map(function (b) {
+    return {
+      name: String((b && (b.name || b.title)) || '导入的状态栏').trim() || '导入的状态栏',
+      html: String((b && b.html) || ''),
+      css: String((b && b.css) || ''),
+      prompt: String((b && (b.prompt || b.content || b.write || b.writeWhat)) || ''),
+      collapsed: !!(b && b.collapsed === true),
+      pos: (b && b.pos) || 'after',
+      enabled: !(b && b.enabled === false)
+    };
+  }).filter(function (b) { return b.name || b.html || b.css || b.prompt; });
+}
 document.getElementById('statusBarExport').onclick = function() {
   const bars = Array.isArray(settings.statusBars) ? settings.statusBars : [];
   if (!bars.length) { showToast('还没有自定义状态栏'); return; }
-  const text = JSON.stringify({ type: 'offline-status-bars', version: 1, statusBars: bars }, null, 2);
-  if (window.NanoExport) { window.NanoExport.file({ name: 'status-bars.json', text: text }); return; }
+  const payload = {
+    type: 'offline-status-bars',
+    format: 'nano-status-bars',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    statusBars: bars.map(function (b) {
+      return {
+        name: String(b.name || ''),
+        html: String(b.html || ''),
+        css: String(b.css || ''),
+        prompt: String(b.prompt || ''),
+        collapsed: b.collapsed === true,
+        pos: b.pos || 'after',
+        enabled: b.enabled !== false
+      };
+    })
+  };
+  const text = JSON.stringify(payload, null, 2);
+  if (window.NanoExport) { window.NanoExport.file({ name: 'nano-status-bars.json', text: text }); return; }
   try {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    a.download = 'status-bars.json'; a.click();
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+    a.download = 'nano-status-bars.json'; a.click();
   } catch (e) { showToast('导出失败'); }
 };
 document.getElementById('statusBarImport').onclick = async function() { if (!(await offlineImportAllowed())) return; document.getElementById('statusBarFile').click(); };
@@ -2619,20 +2692,19 @@ document.getElementById('statusBarFile').addEventListener('change', async functi
   const rd = new FileReader();
   rd.onload = function(ev) {
     try {
-      const obj = JSON.parse(String(ev.target.result || ''));
-      const arr = Array.isArray(obj) ? obj : (obj && Array.isArray(obj.statusBars) ? obj.statusBars : null);
-      if (!arr) { showToast('文件格式不对'); return; }
+      const arr = parseNanoStatusBarImport(String(ev.target.result || ''), f.name);
+      if (!arr.length) { showToast('文件里没有可导入的状态栏'); return; }
       if (!Array.isArray(settings.statusBars)) settings.statusBars = [];
       arr.forEach(function(b) {
-        if (!b || !b.name) return;
         settings.statusBars.push({
           id: generateId(),
-          name: String(b.name),
-          html: String(b.html || ''),
-          prompt: String(b.prompt || ''),
-          collapsed: b.collapsed === true,
-          pos: b.pos || 'after',
-          enabled: b.enabled !== false
+          name: b.name,
+          html: b.html,
+          css: b.css,
+          prompt: b.prompt,
+          collapsed: b.collapsed,
+          pos: b.pos,
+          enabled: b.enabled
         });
       });
       saveSettings();
@@ -2640,9 +2712,9 @@ document.getElementById('statusBarFile').addEventListener('change', async functi
       renderStatusBars();
       updateSummary();
       showToast('已导入 ' + arr.length + ' 条状态栏');
-    } catch (err) { showToast('导入失败'); }
+    } catch (err) { showToast('导入失败：' + (err && err.message ? err.message : '格式不对')); }
   };
-  rd.readAsText(f);
+  rd.readAsText(f, 'utf-8');
   e.target.value = '';
 });
 document.getElementById('statusBarTemplateCopy').onclick = function() {

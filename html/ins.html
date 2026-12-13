@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Forum</title>
-<link rel="stylesheet" href="../css/ins.css?v=20261207c">
+<link rel="stylesheet" href="../css/ins.css?v=20261213n">
 <script defer src="../js/appearance.js?v=20261205b"></script>
 <script defer src="../js/nano-gallery.js?v=20261207a"></script>
 </head>
@@ -174,13 +174,29 @@
   </div>
   <div class="publish-scroll">
     <div class="publish">
+      <details class="publish-extras">
+        <summary>附加玩法（投票 / 接龙）</summary>
+        <label class="extra-check"><input type="checkbox" id="pollToggle" onchange="togglePublishExtra('poll', this.checked)"> 附加投票</label>
+        <div class="extra-fields" id="pollFields" hidden>
+          <input id="pollQuestion" maxlength="60" placeholder="投票主题，例如：周末去哪儿？">
+          <div id="pollOptions"></div>
+          <button type="button" class="extra-add" onclick="addPollOption()">＋ 添加选项</button>
+        </div>
+        <label class="extra-check"><input type="checkbox" id="chainToggle" onchange="togglePublishExtra('chain', this.checked)"> 附加接龙</label>
+        <div class="extra-fields" id="chainFields" hidden>
+          <input id="chainTitle" maxlength="40" placeholder="接龙名称，例如：周末聚餐接龙">
+        </div>
+        <div class="extra-check-title">提醒谁看（勾选后必须互动）</div>
+        <div class="must-char-list" id="mustCharList"></div>
+      </details>
       <div class="publish-pane active" id="paneImage">
         <div class="media-pick" id="mediaPick" onclick="document.getElementById('mediaInput').click()">
           <svg class="icon" style="width:28px;height:28px" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m4 17 5-5 3 3 2-2 6 6"/></svg>
-          <span>选择图片</span>
+          <span>选择图片 / 视频 / 实况（可多选）</span>
         </div>
-        <input id="mediaInput" type="file" accept="image/*" hidden onchange="previewImage(event)">
-        <img id="preview" class="publish-preview">
+        <input id="mediaInput" type="file" accept="image/*,video/*" multiple hidden onchange="previewImage(event)">
+        <div id="publishMediaGrid" class="publish-media-grid"></div>
+        <img id="preview" class="publish-preview" hidden>
         <button class="text-image-btn" onclick="useTextImagePost()">用标题/正文生成文字图</button>
         <div class="field"><label>标题</label><input id="postTitle" placeholder="给帖子一个标题"></div>
         <div class="field"><label>正文</label><textarea id="postText" placeholder="分享你的想法……"></textarea></div>
@@ -236,6 +252,27 @@
   </div>
 </div>
 <input id="avatarUploadInput" type="file" accept="image/*" hidden onchange="onAvatarPicked(event)">
+<div class="modal" id="altModal">
+  <div class="modal-card">
+    <div class="modal-title" id="altModalTitle">新建小号</div>
+    <div class="avatar-picker">
+      <div class="letter-avatar xl me" id="altAvatarPreview" onclick="triggerAltAvatarUpload()">
+        <span class="cam"><svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+      </div>
+    </div>
+    <div class="modal-field"><label>昵称</label><input id="altName" maxlength="20" placeholder="小号的网名"></div>
+    <div class="modal-field"><label>INS ID</label><input id="altHandle" maxlength="30" placeholder="@你的小号ID"></div>
+    <div class="modal-field"><label>个性签名</label><textarea id="altBio" maxlength="80" placeholder="写一句短短的签名…"></textarea></div>
+    <div class="modal-field"><label>马甲身份 / 人设</label><textarea id="altPersona" maxlength="800" placeholder="这个小号在平台上是什么身份、什么语气、想让谁认出来/不想让谁认出来"></textarea></div>
+    <div class="modal-field"><label>这个号认识的 char（只和勾选的角色互动）</label><div class="alt-known-chars" id="altKnownChars"></div></div>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="altDeleteBtn" onclick="deleteAltAccount()">删除小号</button>
+      <button class="btn-cancel" onclick="closeAltModal()">取消</button>
+      <button class="btn-confirm" onclick="saveAltAccount()">保存</button>
+    </div>
+  </div>
+</div>
+<input id="altAvatarInput" type="file" accept="image/*" hidden onchange="onAltAvatarPicked(event)">
 <!-- 帖子操作弹窗（美化） -->
 <div class="modal" id="menuModal" onclick="closeModal('menuModal')">
   <div class="action-sheet" onclick="event.stopPropagation()">
@@ -255,7 +292,11 @@
 <div class="modal" id="shareModal" onclick="closeModal('shareModal')">
   <div class="share-sheet" onclick="event.stopPropagation()">
     <div class="handle"></div>
-    <div class="share-title">分享到私信</div>
+    <div class="share-title" id="shareTitle">分享到私信</div>
+    <div class="share-tabs">
+      <button class="share-tab active" data-share-tab="msg" onclick="switchShareTab('msg')">私信</button>
+      <button class="share-tab" data-share-tab="chat" onclick="switchShareTab('chat')">线上聊天</button>
+    </div>
     <div class="share-list" id="shareList"></div>
   </div>
 </div>
@@ -297,6 +338,11 @@
       <button class="pm-head-close" onclick="closeModal('profileMenuModal')" data-close><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="pm-scroll">
+      <div class="pm-section">
+        <div class="pm-section-title">INS 账号</div>
+        <div id="pmAccountList"></div>
+        <button class="pm-add-alt" onclick="openAltModal('')">＋ 新建小号</button>
+      </div>
       <div class="pm-section">
         <div class="pm-section-title">AI 生图</div>
         <label class="pm-switch-row">
@@ -357,6 +403,12 @@
 <!-- 图片大图查看器：返回 / 查看提示词 / 重roll / 保存 -->
 <div class="ins-img-viewer" id="insImageViewer">
   <img id="insIvImg" src="" alt="图片">
+  <video id="insIvVideo" controls playsinline hidden></video>
+  <div class="ins-iv-nav" id="insIvNav">
+    <button type="button" id="insIvPrev" aria-label="上一张">‹</button>
+    <span id="insIvCount"></span>
+    <button type="button" id="insIvNext" aria-label="下一张">›</button>
+  </div>
   <div class="ins-iv-actions">
     <button type="button" class="ins-iv-act" id="insIvClose" title="返回" aria-label="返回">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
@@ -391,7 +443,7 @@
 <script defer src="../js/mem-link.js?v=20261207b"></script>
 <script defer src="../js/nano-prompts.js?v=20261210b"></script>
 <script defer src="../js/social-graph.js?v=20261123a"></script>
-<script defer src="../js/ins.js?v=20261207c"></script>
+<script defer src="../js/ins.js?v=20261213n"></script>
 <script defer src="../js/api-float.js?v=20261210a"></script>
 <script defer src="../js/nano-notify.js?v=20261112a"></script>
 <script defer src="../js/reroll-reason.js?v=20261204a"></script>

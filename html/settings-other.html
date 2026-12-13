@@ -9,7 +9,7 @@
 <script>window.__NANO_FONT_ONLY = true;</script>
 <script src="../js/appearance.js?v=20261205b"></script>
 <script src="../js/nano-idb.js"></script>
-<link rel="stylesheet" href="../css/settings.css?v=20261208a">
+<link rel="stylesheet" href="../css/settings.css?v=20261213f">
 </head>
 <body data-page="other">
 <div class="app">
@@ -36,6 +36,16 @@
         <span class="row-value" id="ballStyleValue">经典样式</span>
         <span class="chev">›</span>
       </button>
+      <div id="ballStyleChoices" hidden>
+        <button class="row" id="ballModeCircle" type="button">
+          <span class="row-label">圆形裁剪 <span class="row-desc">默认</span></span>
+          <span class="chev">›</span>
+        </button>
+        <button class="row" id="ballModeCutout" type="button">
+          <span class="row-label">原图抠图 <span class="row-desc">保留透明背景与原始比例</span></span>
+          <span class="chev">›</span>
+        </button>
+      </div>
       <button class="row" id="ballResetStyle" type="button" style="display:none;">
         <span class="row-label">恢复经典样式</span>
         <span class="chev">›</span>
@@ -99,6 +109,7 @@
 </div>
 <div class="toast" id="toast"></div>
 <input type="file" id="ballFile" accept="image/*" class="hidden">
-<script src="../js/settings.js?v=20261210a"></script>
+<script src="../js/avatar-crop.js?v=20261025b"></script>
+<script src="../js/settings.js?v=20261213f"></script>
 </body>
 </html>
