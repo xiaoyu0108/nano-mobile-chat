@@ -3187,7 +3187,6 @@
         lines.push('- 严禁以用户身份发动态、点赞或评论；');
         lines.push('- 每条评论不超过 25 字。');
         lines.push('- 【相册配图 · 优先】如果某条动态要配图，优先从该作者上面的相册里选一张，输出 ALBUM: 相册ID，并让 TEXT / IMAGE 与照片的具体内容一致；文案可以很短，例如「和她。」「这里的风景好漂亮。」。相册里没有合适的再自行描述画面。');
-        if (albumLines) lines.push('- 本批有可用的角色相册：至少 1 条角色动态必须使用相册配图（写 ALBUM: 相册ID），不要全部纯文字或自行生成。');
         lines.push('- 相册里标「仅私聊」的不会出现在这里，也绝对不要在公开动态里描述露骨或私密画面。');
         lines.push('- 评论区必须围绕这张照片的细节和文案接话，不要泛泛夸；提到画面时要和相册描述一致。');
         return persona +
@@ -3463,44 +3462,31 @@
                 return;
             }
 
-            // 配图：模型明确要图的动态（MEDIA=image）必须尽量发真实图片：
-            // 先找公开相册里最贴近的一张；相册里没有、或模型没选相册，就直接生图。
-            // 不再等“每 N 条一次”的频率，也不再用文字图糊弄。
-            var needPosts = newPosts.filter(function(p) {
-                return p && p.media === 'image' && !p.albumId && (!p.images || !p.images.length);
-            });
-            for (var ni = 0; ni < needPosts.length; ni++) {
-                var np = needPosts[ni];
-                var nch = findCharByName(selected, np.author);
-                if (!nch || !window.NanoAlbumStore || typeof NanoAlbumStore.pickForChar !== 'function') continue;
-                var scene = String(np.image || '').trim();
-                if (!scene) continue;
-                try {
-                    var item = await NanoAlbumStore.pickForChar(String(nch.id || nch.name), {
-                        query: scene + ' ' + (np.text || ''),
-                        publicOnly: true,
-                        preferType: 'image',
-                        minScore: 2
-                    });
-                    if (item && item.url) {
-                        np.images = [item.url];
-                        np.albumId = item.id;
-                        np.genPrompt = item.name || item.desc || '';
-                    }
-                } catch (e) {}
-            }
+            // 生图：仅「允许朋友圈生图」的 char 参与，按每条动态累计各自频率（高/中/低）：
+            // 高=每条都生；中=2~3 条一次；低=6~8 条一次。一次刷新最多生成 1 张，避免反复调用生图 API。
             if (settings.imageEnabled) {
-                var stillNeed = needPosts.filter(function(p) { return !p.albumId && (!p.images || !p.images.length); });
-                for (var si = 0; si < stillNeed.length; si++) {
-                    var sp = stillNeed[si];
-                    var sch = findCharByName(selected, sp.author);
-                    var promptText = sp.image || sp.text;
+                var duePosts = [];   // 本轮到点、可生图的动态
+                newPosts.forEach(function(p) {
+                    if (p.albumId) return;
+                    var gch = findCharByName(selected, p.author);
+                    if (!gch) return;
+                    var cid = String(gch.id || gch.name);
+                    if (!charMomentImageAllowed(cid)) return;
+                    if (!momentImageRoundDue(cid)) return;
+                    duePosts.push({ post: p, charId: cid, char: gch });
+                });
+
+                if (duePosts.length) {
+                    // 模型标了 image 的排前面，只取第一条生图。
+                    duePosts.sort(function(a, b) { return (b.post.media === 'image' ? 1 : 0) - (a.post.media === 'image' ? 1 : 0); });
+                    var due = duePosts[0];
+                    var cp = due.post;
+                    var promptText = cp.image || cp.text;
                     try {
-                        var genUrl = await generateImage(promptText, sch ? { charId: String(sch.id || sch.name), char: sch } : null);
+                        var genUrl = await generateImage(promptText, { charId: due.charId, char: due.char });
                         if (genUrl) {
-                            sp.images = [genUrl];
-                            sp.genPrompt = promptText;
-                            try { if (window.NanoGallery) window.NanoGallery.add({ url: genUrl, source: '朋友圈', charName: (sch && sch.name) || sp.author || '', prompt: promptText, generated: true }); } catch (e) {}
+                            cp.images = [genUrl]; cp.genPrompt = promptText; cp.media = 'image';
+                            try { if (window.NanoGallery) window.NanoGallery.add({ url: genUrl, source: '朋友圈', charName: (due.char && due.char.name) || cp.author || '', prompt: promptText, generated: true }); } catch (e) {}
                         }
                     } catch (e) {}
                 }

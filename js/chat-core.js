@@ -6432,6 +6432,7 @@
                 genPrompt: genPrompt || desc,
                 genError: String((e && e.message) || e || '生图失败')
             };
+            try { if (typeof showToast === 'function') showToast('生图失败：' + msg.imageData.genError); } catch (err) {}
             saveMessages();
             refreshMessageRow(msgId);
         } finally {
@@ -10113,8 +10114,8 @@
                 }
                 // 只给当前角色（有锁脸/头像参照）真正生图，其他角色用文字照片兜底
                 const isCurrent = String(au.id) === String(chatId);
-                // 模型明确要图就直接生成；相册里有图时优先用相册，不再等频率。
-                if (!albumItem && allowMomentImage && isCurrent && wantImage) {
+                // 严格按「朋友圈生图频率」判断：到点才真生图，模型想要图也不能绕过频率。
+                if (!albumItem && allowMomentImage && isCurrent && momentImageRoundDue()) {
                     try { const url = await generateImage(buildImagePrompt(imgPrompt)); if (url) { post.images = [url]; post.genPrompt = imgPrompt; } } catch (e) {}
                 }
                 if (!albumItem && wantImage && (!post.images || !post.images.length)) post.imageText = imgPrompt;
@@ -10166,8 +10167,8 @@
                 post.images = [albumItem.url || albumItem.videoUrl];
                 post.genPrompt = albumItem.name || albumItem.desc || '';
             }
-            // 开启了朋友圈生图：模型明确要图就直接生成；相册里没有图时不再先退化成文字图。
-            if (!albumItem && allowMomentImage && wantImage) {
+            // 开启了朋友圈生图：严格按设置的频率判断是否到点，模型想要图也不绕过频率。
+            if (!albumItem && allowMomentImage && momentImageRoundDue()) {
                 try {
                     const url = await generateImage(buildImagePrompt(imgPrompt));
                     if (url) { post.images = [url]; post.genPrompt = imgPrompt; }
@@ -10217,8 +10218,8 @@
                 post.images = [albumItem.url];
                 post.genPrompt = albumItem.name || albumItem.desc || '';
             }
-            // 照片动态：模型要照片就直接生成；没有相册图时不再先退化成文字照片。
-            if (!albumItem && allowMomentImage) {
+            // 照片动态同样受「朋友圈生图频率」控制；没到点就退回文字照片。
+            if (!albumItem && allowMomentImage && momentImageRoundDue()) {
                 try {
                     const url = await generateImage(buildImagePrompt(prompt));
                     if (url) { post.images = [url]; post.genPrompt = prompt; }
@@ -14514,11 +14515,16 @@
         if (!__lastUserForPhoto && quoteTarget && quoteTarget.text) __lastUserForPhoto = String(quoteTarget.text);
         const __explicitPhoto = isExplicitPhotoRequest(__lastUserForPhoto);
         let turnImageSent = false;
-        function emitImageBubble(payload, force) {
+        async function emitImageBubble(payload, force) {
             const desc = String(payload || '').trim() || '一张自然、真实的生活照';
             const allowImage = getChatSetting('allowImage', false);
-            // 以角色设置里的「允许生图」为准：关闭时不再因为“用户要照片”而偷偷生图。
-            if (allowImage) {
+            // 只要配了生图模型就走 API；用户明确要照片时更不应该先退化成文字图。
+            let hasImgApi = false;
+            try {
+                const cfg = await getApiConfig();
+                hasImgApi = !!(cfg && cfg.imgUrl && (cfg.imgKey || String(cfg.imgApiMode || '').toLowerCase() === 'nai-proxy'));
+            } catch (e) {}
+            if (allowImage || force || hasImgApi) {
                 // 先立刻插入占位图片气泡，再在后台生成并原地替换。这样生图站很慢时
                 // 也不会卡住后面的文字气泡，用户可以继续发消息。
                 const row = addMessage('left', '', timeStr, null, false, false, null, null, null,
@@ -14920,13 +14926,8 @@
                     if (__albumPick && await handleAlbumTag(__albumPick.id, timeStr)) turnImageSent = true;
                 } catch (e) {}
             }
-            // 相册里也没有时，再兜底生成一张（仅在该角色开启了「允许生图」时）。
-            if (__explicitPhoto && !turnImageSent && (function () {
-                try {
-                    const v = getChatSetting('allowImage', false);
-                    return v === true || v === 'true' || v === 1 || v === '1';
-                } catch (e) { return false; }
-            })()) {
+            // 相册里也没有时，再兜底生成一张（配了生图 API 就生成，不再看角色开关）。
+            if (__explicitPhoto && !turnImageSent) {
                 await emitImageBubble('一张自然、真实的生活照', true);
             }
             // 心声挂到本轮角色消息
@@ -15115,13 +15116,8 @@
                     if (__albumPick && await handleAlbumTag(__albumPick.id, timeStr)) turnImageSent = true;
                 } catch (e) {}
             }
-            // 相册里也没有时，再兜底生成一张（仅在该角色开启了「允许生图」时）。
-            if (__explicitPhoto && !turnImageSent && (function () {
-                try {
-                    const v = getChatSetting('allowImage', false);
-                    return v === true || v === 'true' || v === 1 || v === '1';
-                } catch (e) { return false; }
-            })()) {
+            // 相册里也没有时，再兜底生成一张（配了生图 API 就生成，不再看角色开关）。
+            if (__explicitPhoto && !turnImageSent) {
                 await emitImageBubble('一张自然、真实的生活照', true);
             }
             // 把本轮生成的心声内容挂到本轮所有角色消息上（点击头像可查看）
@@ -16918,7 +16914,7 @@
                 saveMessages();
                 return;
             }
-            if (getChatSetting('allowImage', false) && isImageRequest(lastUserMsg.text)) {
+            if (isImageRequest(lastUserMsg.text)) {
                 const now = new Date();
                 const h = String(now.getHours()).padStart(2, '0');
                 const m = String(now.getMinutes()).padStart(2, '0');
@@ -16929,8 +16925,9 @@
                     if (genCancelled) return;
                     addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, { url: realUrl, desc: lastUserMsg.text, genPrompt: lastUserMsg.text });
                 } catch (imgErr) {
-                    // 生图失败：自动退化成文字图
+                    // 生图失败：自动退化成文字图，但把原因提示出来，避免看起来像“直接用文字图”。
                     if (genCancelled) return;
+                    try { if (typeof showToast === 'function') showToast('生图失败：' + ((imgErr && imgErr.message) || imgErr || '未知错误')); } catch (e) {}
                     addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, { textImage: true, desc: lastUserMsg.text });
                 }
                 saveMessages();

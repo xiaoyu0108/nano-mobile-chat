@@ -421,8 +421,7 @@ window.insImgFallback = insImgFallback;
 // ==================== 生图（按设置随机生成真实照片） ====================
 function buildPostImagePrompt(post) {
   const t = ((post && post.title) || '') + ' ' + ((post && post.body) || '');
-  const scene = String((post && post.needImagePrompt) || '').trim();
-  return '为一条社交媒体帖子配图。' + (scene ? ('照片画面：' + scene.slice(0, 220) + '。') : '') + '帖子内容：' + t.slice(0, 160) +
+  return '为一条社交媒体帖子配图。帖子内容：' + t.slice(0, 160) +
     '。画面必须和帖子写的是同一件事、同一个瞬间：帖子里的地点、动作、食物、物品和氛围都要在照片里看得到，图和字能互相解释，不要配一张和帖子无关的图。' +
     '人物规则：照片里出现谁由帖子内容和角色设定决定；帖子写到和恋人/对象/朋友一起、且两人真的在同一个地方时，可以把对方自然放进画面（手、背影、侧脸、衣角、同款食物、并排的影子），也可以专门拍对方一个人的日常（做饭、看书、睡觉的侧影或背影），像真实的日常随手拍，不用每次都拍双人正脸；帖子没提到用户、或角色与用户异地/异国/隔着屏幕时，不要画用户同框。可以只画角色一人，也可以画角色和其他人。' +
     '要求：真实感强的照片风格，构图自然，光影舒服，不要文字、不要水印。';
@@ -595,72 +594,48 @@ function shrinkDataURL(dataURL, maxSize, quality) {
   });
 }
 
-// 按设置给生成的帖子配真实图片
+// 按设置给生成的帖子随机配真实图片
 async function maybeGeneratePostImages(made) {
   loadImageSettings();
-  if (!made || !made.length) return;
-  // 只处理「模型明确要配图、但没有选中相册」的帖子。文字图只是占位，下面会尽量换成真图。
-  const need = made.filter(function (p) { return p && p.needImage && !p.albumId; });
-  if (!need.length) return;
-  const allChars = getSelectableChars();
-  const charByName = {};
-  allChars.forEach(function (c) { if (c && c.name) charByName[normName(c.name)] = c; });
-
-  // 1) 相册优先：模型没选相册时，本地再按帖子内容挑一张最贴近的公开相册图（不需要生图 API）。
-  for (const p of need) {
-    const ch = charByName[normName(p.user)];
-    if (!ch || !window.NanoAlbumStore || typeof NanoAlbumStore.pickForChar !== 'function') continue;
-    const scene = String(p.needImagePrompt || '').trim();
-    if (!scene) continue;
-    try {
-      const item = await NanoAlbumStore.pickForChar(String(ch.id || ch.name), {
-        query: scene + ' ' + (p.title || '') + ' ' + (p.body || ''),
-        publicOnly: true,
-        preferType: 'image',
-        minScore: 2
-      });
-      if (item && item.url) {
-        p.image = item.url;
-        p.images = [{ kind: item.type === 'live' ? 'live' : (item.type === 'video' ? 'video' : 'image'), url: item.url, videoUrl: item.videoUrl || '', textImage: false }];
-        p.albumId = item.id;
-        p.needImage = false;
-        p.genPrompt = item.name || item.desc || '';
-      }
-    } catch (e) {}
-  }
-
-  const remaining = need.filter(function (p) { return p.needImage; });
-  if (!remaining.length) return;
-  // 相册里也没有：生图。明确要配图的帖子不再等“每 3 轮一次”的频率，直接生成，避免先显示文字图。
-  if (!insImageSettings.enabled) return;
+  if (!insImageSettings.enabled || !made || !made.length) return;
+  // 每 3 轮生成一次图片（不是每轮都生图）
+  insImageSettings.round = (typeof insImageSettings.round === 'number' ? insImageSettings.round : 0) + 1;
+  saveImageSettings();
+  if (insImageSettings.round % 3 !== 0) return;
+  const charIds = insImageSettings.chars || [];
+  const enabledChars = {};
+  getSelectableChars().forEach(c => {
+    if (!c) return;
+    const cid = String(c.id || c.name);
+    if (charIds.indexOf(cid) > -1 && charAllowsImage(cid)) enabledChars[normName(c.name)] = 1;
+  });
   const strangerNames = {};
   strangerRosterList().forEach(s => { strangerNames[normName(s.name)] = 1; });
-  const targets = remaining.filter(function (p) {
+  // 一次刷新最多生成 1 张人物图：只挑 1 个候选，并且只调用一次生图 API
+  let target = null;
+  for (const p of made) {
+    if (p && p.albumId) continue;
     const key = normName(p.user);
-    if (charByName[key]) return true; // 角色帖子：模型已经明确要配图，直接生成
-    if (strangerNames[key]) return !!insImageSettings.stranger;
-    return !!insImageSettings.npc;
-  });
-  if (!targets.length) return;
-
-  let firstErr = '';
-  for (const target of targets) {
-    try {
-      const authorChar = charByName[normName(target.user)] || null;
-      const genOpts = authorChar ? { charId: String(authorChar.id || authorChar.name), char: authorChar } : null;
-      const url = await generateInsImage(buildPostImagePrompt(target), genOpts);
-      if (url) {
-        target.image = url;
-        target.images = [];
-        target.genPrompt = target.needImagePrompt || target.title || target.body || '';
-        target.needImage = false;
-        try { if (window.NanoGallery) window.NanoGallery.add({ url: url, source: 'Ins', charName: target.user || '', prompt: target.genPrompt, generated: true }); } catch (e) {}
-      }
-    } catch (e) {
-      if (!firstErr) firstErr = (e && e.message ? e.message : String(e));
-    }
+    let prob = 0;
+    if (enabledChars[key]) prob = 0.6;
+    else if (strangerNames[key]) prob = insImageSettings.stranger ? 0.3 : 0;
+    else prob = insImageSettings.npc ? 0.22 : 0;
+    if (prob > 0 && Math.random() <= prob) { target = p; break; }
   }
-  if (firstErr) showError('生图失败', '有帖子需要配图，但调用生图接口出错：\n' + firstErr + '\n\n可对单条帖子点「重roll」重试。');
+  if (!target) return;
+  let firstErr = '';
+  try {
+    const authorChar = getSelectableChars().find(c => c && normName(c.name) === normName(target.user));
+    const genOpts = authorChar ? { charId: String(authorChar.id || authorChar.name), char: authorChar } : null;
+    const url = await generateInsImage(buildPostImagePrompt(target), genOpts);
+    if (url) {
+      target.image = url; target.genPrompt = target.title || target.body || '';
+      try { if (window.NanoGallery) window.NanoGallery.add({ url: url, source: 'Ins', charName: target.user || '', prompt: target.genPrompt, generated: true }); } catch (e) {}
+    }
+  } catch (e) {
+    firstErr = (e && e.message ? e.message : String(e));
+  }
+  if (firstErr) showError('生图失败', '生图设置已开启，但调用生图接口出错：\n' + firstErr);
 }
 
 // ==================== 工具 ====================
@@ -2976,8 +2951,6 @@ function buildForumPrompt(chars, npcs, strangers, recent, opts) {
   lines.push('- 严禁以用户身份发帖、点赞或评论；');
   lines.push('- 每条评论不超过 25 字。');
   lines.push('- 【相册配图 · 优先】如果某条帖子要配图，优先从该作者上面的相册里选一张，输出 ALBUM: 相册ID，并让 BODY / TITLE 与照片的具体内容一致；文案可以很短，例如「和她。」「这里的风景好漂亮。」。相册里没有合适的再自行写画面。');
-  lines.push('- 每条帖子自己决定要不要配图：要配图写 MEDIA: image，并在 IMAGE 里写这张照片的具体画面（人物/地点/动作/物品/光线/景别）；不配图写 MEDIA: text，IMAGE 留空。不要每条都硬配图，正文和画面必须一致。本批至少 2 条帖子要配图。');
-  if (albumLines) lines.push('- 本批有可用的角色相册：至少 1 条角色帖必须使用相册配图（写 ALBUM: 相册ID），不要全部纯文字或自行生成。');
   lines.push('- 相册里标「仅私聊」的不会出现在这里，也绝对不要在公开帖子里描述露骨或私密画面。');
   lines.push('- 评论区必须围绕这条帖子的照片细节和文案接话，不要泛泛夸；提到画面时要和相册描述一致。');
   return ADULT_PLATFORM_NOTE + '\n' + SAFE_REWRITE_NOTE + '\n\n' + userPersonaBlock() + '\n\n' + persona +
@@ -2986,7 +2959,7 @@ function buildForumPrompt(chars, npcs, strangers, recent, opts) {
     (albumLines ? ('\n\n【角色相册 · 可公开发帖（优先选用）】\n' + albumLines) : '') +
     '\n\n' + lines.join('\n') +
     '\n\n严格按下面格式输出（不要 markdown、不要编号、不要多余解释）：\n' +
-    '===POST===\nAUTHOR: 名字\nLOCATION: 地点（可留空）\nTITLE: 标题\nBODY: 正文\nMEDIA: image 或 text\nIMAGE: 若 MEDIA=image，写这张照片的具体画面；纯文字留空\nALBUM: 相册ID（没有就留空）\nTAGS: 话题1,话题2\nLIKES: 名字1,名字2（可留空）\nCOMMENT: 评论者|回复对象|内容\nCOMMENT: 评论者||内容\n\n（下一条帖子重复 ===POST=== 结构）';
+    '===POST===\nAUTHOR: 名字\nLOCATION: 地点（可留空）\nTITLE: 标题\nBODY: 正文\nALBUM: 相册ID（没有就留空）\nTAGS: 话题1,话题2\nLIKES: 名字1,名字2（可留空）\nCOMMENT: 评论者|回复对象|内容\nCOMMENT: 评论者||内容\n\n（下一条帖子重复 ===POST=== 结构）';
 }
 
 // Tag 话题页专用：只生成平台网友的帖子，不出现任何已绑定角色
@@ -3051,10 +3024,10 @@ function parseForumPosts(raw) {
   const blocks = text.split(/===\s*POST\s*===/i).map(s => s.trim()).filter(Boolean);
   const out = [];
   blocks.forEach(block => {
-    const post = { author: '', location: '', title: '', body: '', media: '', image: '', tags: [], likes: [], comments: [], albumId: '' };
+    const post = { author: '', location: '', title: '', body: '', tags: [], likes: [], comments: [], albumId: '' };
     let lastKey = '';
     block.split(/\r?\n/).forEach(line => {
-      const m = line.match(/^\s*(AUTHOR|LOCATION|TITLE|BODY|MEDIA|IMAGE|ALBUM|TAGS|LIKES|COMMENT)\s*[:：]\s*(.*)$/i);
+      const m = line.match(/^\s*(AUTHOR|LOCATION|TITLE|BODY|ALBUM|TAGS|LIKES|COMMENT)\s*[:：]\s*(.*)$/i);
       if (!m) {
         // 长帖正文可能换行，没带字段名的行接在 BODY 后面。
         if (lastKey === 'BODY' && String(line).trim()) {
@@ -3069,8 +3042,6 @@ function parseForumPosts(raw) {
       else if (key === 'LOCATION') post.location = val.trim();
       else if (key === 'TITLE') post.title = val.trim();
       else if (key === 'BODY') post.body = val.trim().replace(/\\n/g, '\n');
-      else if (key === 'MEDIA') post.media = /image|photo|图|照片|配图/i.test(val) ? 'image' : 'text';
-      else if (key === 'IMAGE') { post.image = val.trim().replace(/\\n/g, '\n'); if (post.image) post.media = 'image'; }
       else if (key === 'ALBUM') post.albumId = val.trim().replace(/^\[album\s*:\s*/i, '').replace(/^\[|\]$/g, '');
       else if (key === 'TAGS') post.tags = val.split(/[,，、;；\/]/).map(s => s.trim().replace(/^#/, '')).filter(Boolean);
       else if (key === 'LIKES') post.likes = val.split(/[,，、;；\/]/).map(s => s.trim()).filter(Boolean);
@@ -3168,7 +3139,7 @@ function buildPostsFromParsed(parsed, chars, npcs, strangers, opts) {
       if (!netizenOnly && (chars || []).length >= 4 && netizenMade >= maxNetizenPosts) return;
       netizenMade++;
     }
-    const hasImg = p.media === 'image' || !!String(p.image || '').trim();
+    const hasImg = Math.random() > 0.45;
 
     function cleanNames(list, pool) {
       const out = [];
@@ -3210,7 +3181,6 @@ function buildPostsFromParsed(parsed, chars, npcs, strangers, opts) {
 
     const albumItem = (p.albumItem && (p.albumItem.url || p.albumItem.videoUrl)) ? p.albumItem : null;
     const albumKind = albumItem ? (albumItem.type === 'live' ? 'live' : (albumItem.type === 'video' ? 'video' : 'image')) : '';
-    const needImage = !!hasImg && !albumItem;
     const post = {
       id: Date.now() + i + Math.floor(Math.random() * 999),
       user: author.name,
@@ -3218,8 +3188,6 @@ function buildPostsFromParsed(parsed, chars, npcs, strangers, opts) {
       image: albumItem ? (albumItem.url || albumItem.videoUrl) : (hasImg ? makeTextImage(p.title || p.body || '记录') : null),
       images: albumItem ? [{ kind: albumKind, url: albumItem.url || albumItem.videoUrl, videoUrl: albumItem.videoUrl || '', textImage: false }] : [],
       albumId: albumItem ? albumItem.id : '',
-      needImage: needImage,
-      needImagePrompt: String(p.image || '').trim(),
       likes: Math.floor(Math.random() * 600) + 20 + likedBy.length,
       likedBy: likedBy,
       title: p.title || '',
