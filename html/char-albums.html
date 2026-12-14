@@ -5,9 +5,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>相册</title>
-<link rel="stylesheet" href="../css/char-albums.css?v=20261213f">
+<link rel="stylesheet" href="../css/char-albums.css?v=20261214c">
 <script defer src="../js/appearance.js?v=20261205b"></script>
-<script defer src="../js/album-store.js?v=20261213h"></script>
+<script defer src="../js/album-store.js?v=20261214c"></script>
 </head>
 <body>
 <div class="album-page">
@@ -27,7 +27,7 @@
   <main class="album-main">
     <div class="album-hero">
       <div class="album-hero-title">给角色建一本真实相册</div>
-      <div class="album-hero-desc">公用相册所有角色都能发；角色专属相册只给指定的 ta。聊天时角色会按描述挑选最合适的一张，对方要照片时一定会从相册里发。</div>
+      <div class="album-hero-desc">公用相册所有角色都能发；角色专属相册只给指定的 ta。聊天时角色会按描述挑选最合适的一张，对方要照片时一定会从相册里发。支持 GIF 动图，会保留动画。</div>
     </div>
 
     <div class="album-toolbar">
@@ -78,8 +78,8 @@
       <label class="album-field">
         <span>类型</span>
         <select id="albumType">
-          <option value="image">图片</option>
-          <option value="live">实况照片</option>
+          <option value="image">图片 / GIF 动图</option>
+          <option value="live">实况 / 动图</option>
           <option value="video">视频</option>
         </select>
       </label>
@@ -87,7 +87,7 @@
       <label class="album-file" id="albumFileLabel">
         <input type="file" id="albumFile" accept="image/*,video/*" hidden>
         <span class="album-file-icon">＋</span>
-        <span class="album-file-text">选择图片 / 视频</span>
+        <span class="album-file-text">选择图片 / GIF 动图 / 视频</span>
       </label>
       <div class="album-preview" id="albumPreview" hidden>
         <img id="albumPreviewImg" alt="预览">
@@ -97,7 +97,7 @@
       <label class="album-field" id="albumLiveVideoField" hidden>
         <span>实况动态（可选）</span>
         <input type="file" id="albumLiveVideo" accept="video/*">
-        <small>选一段短视频作为实况的动态部分；不选就是静态实况封面。</small>
+        <small>选一段短视频作为实况的动态部分；直接在上方选 GIF 动图也可以，会保留动画。</small>
       </label>
 
       <label class="album-field">
@@ -106,8 +106,16 @@
       </label>
       <label class="album-field">
         <span>分组</span>
-        <input id="albumGroup" maxlength="24" list="albumGroupList" placeholder="例如：日常 / 约会 / 自拍">
-        <datalist id="albumGroupList"></datalist>
+        <select id="albumGroupSelect"></select>
+        <input id="albumGroup" maxlength="24" placeholder="输入新分组名称" hidden>
+      </label>
+      <label class="album-field">
+        <span>公开 / 私密</span>
+        <select id="albumShare">
+          <option value="public">公开（可发朋友圈 / Ins，也可私聊发）</option>
+          <option value="private">私密（只在和 user 聊天时发）</option>
+        </select>
+        <small>公开：可以发布到朋友圈/Ins，也可以在私聊里发；私密：只在和 user 聊天时发，不会进入公开平台。</small>
       </label>
       <label class="album-field">
         <span>画面描述（角色靠这个决定什么时候发）</span>
@@ -166,6 +174,6 @@
 <input type="file" id="albumImportFile" accept="application/json,.json" hidden>
 <div class="album-toast" id="albumToast"></div>
 
-<script defer src="../js/char-albums.js?v=20261213f"></script>
+<script defer src="../js/char-albums.js?v=20261214c"></script>
 </body>
 </html>

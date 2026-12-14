@@ -2534,3 +2534,7 @@ body.chat-scrolling .bottom-bar * {
 .album-pick-badge{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.6);color:#fff;font-size:9px;font-weight:800;padding:2px 5px;border-radius:5px}
 .album-pick-name{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(transparent,rgba(0,0,0,.65));color:#fff;font-size:10px;line-height:1.25;padding:14px 5px 5px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .album-pick-empty-tip{grid-column:1/-1;text-align:center;color:#888;font-size:13px;padding:42px 10px;line-height:1.6}
+
+/* Album photos in chat: a bit larger than normal image bubbles */
+.image-bubble.album-photo{max-width:240px}
+@media (max-width:360px){.image-bubble.album-photo{max-width:200px}}

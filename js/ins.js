@@ -200,6 +200,8 @@ function insMeAvatar() { return currentInsAccount().avatarImage || ''; }
 function insIsMinePost(p) {
   if (!p) return false;
   if (p.accountId) return String(p.accountId) === String(activeInsAltId || 'main');
+  // 旧帖子没有 accountId，默认属于大号；切到小号时不能再显示大号的内容。
+  if (activeInsAltId) return false;
   return normName(p.user) === normName(userProfile.name);
 }
 function insIsMyName(n) {
@@ -419,7 +421,8 @@ window.insImgFallback = insImgFallback;
 // ==================== 生图（按设置随机生成真实照片） ====================
 function buildPostImagePrompt(post) {
   const t = ((post && post.title) || '') + ' ' + ((post && post.body) || '');
-  return '为一条社交媒体帖子配图。帖子内容：' + t.slice(0, 160) +
+  const scene = String((post && post.needImagePrompt) || '').trim();
+  return '为一条社交媒体帖子配图。' + (scene ? ('照片画面：' + scene.slice(0, 220) + '。') : '') + '帖子内容：' + t.slice(0, 160) +
     '。画面必须和帖子写的是同一件事、同一个瞬间：帖子里的地点、动作、食物、物品和氛围都要在照片里看得到，图和字能互相解释，不要配一张和帖子无关的图。' +
     '人物规则：照片里出现谁由帖子内容和角色设定决定；帖子写到和恋人/对象/朋友一起、且两人真的在同一个地方时，可以把对方自然放进画面（手、背影、侧脸、衣角、同款食物、并排的影子），也可以专门拍对方一个人的日常（做饭、看书、睡觉的侧影或背影），像真实的日常随手拍，不用每次都拍双人正脸；帖子没提到用户、或角色与用户异地/异国/隔着屏幕时，不要画用户同框。可以只画角色一人，也可以画角色和其他人。' +
     '要求：真实感强的照片风格，构图自然，光影舒服，不要文字、不要水印。';
@@ -592,47 +595,72 @@ function shrinkDataURL(dataURL, maxSize, quality) {
   });
 }
 
-// 按设置给生成的帖子随机配真实图片
+// 按设置给生成的帖子配真实图片
 async function maybeGeneratePostImages(made) {
   loadImageSettings();
-  if (!insImageSettings.enabled || !made || !made.length) return;
-  // 每 3 轮生成一次图片（不是每轮都生图）
-  insImageSettings.round = (typeof insImageSettings.round === 'number' ? insImageSettings.round : 0) + 1;
-  saveImageSettings();
-  if (insImageSettings.round % 3 !== 0) return;
-  const charIds = insImageSettings.chars || [];
-  const enabledChars = {};
-  getSelectableChars().forEach(c => {
-    if (!c) return;
-    const cid = String(c.id || c.name);
-    if (charIds.indexOf(cid) > -1 && charAllowsImage(cid)) enabledChars[normName(c.name)] = 1;
-  });
+  if (!made || !made.length) return;
+  // 只处理「模型明确要配图、但没有选中相册」的帖子。文字图只是占位，下面会尽量换成真图。
+  const need = made.filter(function (p) { return p && p.needImage && !p.albumId; });
+  if (!need.length) return;
+  const allChars = getSelectableChars();
+  const charByName = {};
+  allChars.forEach(function (c) { if (c && c.name) charByName[normName(c.name)] = c; });
+
+  // 1) 相册优先：模型没选相册时，本地再按帖子内容挑一张最贴近的公开相册图（不需要生图 API）。
+  for (const p of need) {
+    const ch = charByName[normName(p.user)];
+    if (!ch || !window.NanoAlbumStore || typeof NanoAlbumStore.pickForChar !== 'function') continue;
+    const scene = String(p.needImagePrompt || '').trim();
+    if (!scene) continue;
+    try {
+      const item = await NanoAlbumStore.pickForChar(String(ch.id || ch.name), {
+        query: scene + ' ' + (p.title || '') + ' ' + (p.body || ''),
+        publicOnly: true,
+        preferType: 'image',
+        minScore: 2
+      });
+      if (item && item.url) {
+        p.image = item.url;
+        p.images = [{ kind: item.type === 'live' ? 'live' : (item.type === 'video' ? 'video' : 'image'), url: item.url, videoUrl: item.videoUrl || '', textImage: false }];
+        p.albumId = item.id;
+        p.needImage = false;
+        p.genPrompt = item.name || item.desc || '';
+      }
+    } catch (e) {}
+  }
+
+  const remaining = need.filter(function (p) { return p.needImage; });
+  if (!remaining.length) return;
+  // 相册里也没有：生图。明确要配图的帖子不再等“每 3 轮一次”的频率，直接生成，避免先显示文字图。
+  if (!insImageSettings.enabled) return;
   const strangerNames = {};
   strangerRosterList().forEach(s => { strangerNames[normName(s.name)] = 1; });
-  // 一次刷新最多生成 1 张人物图：只挑 1 个候选，并且只调用一次生图 API
-  let target = null;
-  for (const p of made) {
+  const targets = remaining.filter(function (p) {
     const key = normName(p.user);
-    let prob = 0;
-    if (enabledChars[key]) prob = 0.6;
-    else if (strangerNames[key]) prob = insImageSettings.stranger ? 0.3 : 0;
-    else prob = insImageSettings.npc ? 0.22 : 0;
-    if (prob > 0 && Math.random() <= prob) { target = p; break; }
-  }
-  if (!target) return;
+    if (charByName[key]) return true; // 角色帖子：模型已经明确要配图，直接生成
+    if (strangerNames[key]) return !!insImageSettings.stranger;
+    return !!insImageSettings.npc;
+  });
+  if (!targets.length) return;
+
   let firstErr = '';
-  try {
-    const authorChar = getSelectableChars().find(c => c && normName(c.name) === normName(target.user));
-    const genOpts = authorChar ? { charId: String(authorChar.id || authorChar.name), char: authorChar } : null;
-    const url = await generateInsImage(buildPostImagePrompt(target), genOpts);
-    if (url) {
-      target.image = url; target.genPrompt = target.title || target.body || '';
-      try { if (window.NanoGallery) window.NanoGallery.add({ url: url, source: 'Ins', charName: target.user || '', prompt: target.genPrompt, generated: true }); } catch (e) {}
+  for (const target of targets) {
+    try {
+      const authorChar = charByName[normName(target.user)] || null;
+      const genOpts = authorChar ? { charId: String(authorChar.id || authorChar.name), char: authorChar } : null;
+      const url = await generateInsImage(buildPostImagePrompt(target), genOpts);
+      if (url) {
+        target.image = url;
+        target.images = [];
+        target.genPrompt = target.needImagePrompt || target.title || target.body || '';
+        target.needImage = false;
+        try { if (window.NanoGallery) window.NanoGallery.add({ url: url, source: 'Ins', charName: target.user || '', prompt: target.genPrompt, generated: true }); } catch (e) {}
+      }
+    } catch (e) {
+      if (!firstErr) firstErr = (e && e.message ? e.message : String(e));
     }
-  } catch (e) {
-    firstErr = (e && e.message ? e.message : String(e));
   }
-  if (firstErr) showError('生图失败', '生图设置已开启，但调用生图接口出错：\n' + firstErr);
+  if (firstErr) showError('生图失败', '有帖子需要配图，但调用生图接口出错：\n' + firstErr + '\n\n可对单条帖子点「重roll」重试。');
 }
 
 // ==================== 工具 ====================
@@ -2849,6 +2877,40 @@ async function generateCommentsForPost(post, bound, npcs, strangers, limit, soci
 }
 
 // ==================== AI 生成帖子 ====================
+async function insAlbumMapForChars(chars) {
+  const map = {};
+  if (!window.NanoAlbumStore || typeof NanoAlbumStore.listPublicForChar !== 'function') return map;
+  for (const c of (chars || [])) {
+    if (!c || !c.name) continue;
+    const cid = String(c.id || c.name);
+    try {
+      map[cid] = (await NanoAlbumStore.listPublicForChar(cid)).slice(0, 6);
+    } catch (e) { map[cid] = []; }
+  }
+  return map;
+}
+
+function insAlbumTypeLabel(it) {
+  try { return NanoAlbumStore.typeLabel(it.type, it.url); } catch (e) { return '图片'; }
+}
+
+function attachInsAlbumItems(parsed, albumMap, chars) {
+  const byId = {};
+  (chars || []).forEach(function (c) {
+    if (!c || !c.name) return;
+    byId[normName(c.name)] = String(c.id || c.name);
+  });
+  (parsed || []).forEach(function (p) {
+    if (!p || !p.albumId) return;
+    const cid = byId[normName(p.author)];
+    if (!cid) return;
+    const item = (albumMap[cid] || []).find(function (it) {
+      return it && String(it.id) === String(p.albumId) && it.share !== 'private';
+    });
+    if (item) p.albumItem = item;
+  });
+}
+
 function buildForumPrompt(chars, npcs, strangers, recent, opts) {
   opts = opts || {};
   const tag = opts.tag || '';
@@ -2869,6 +2931,17 @@ function buildForumPrompt(chars, npcs, strangers, recent, opts) {
       .slice(0, 2).map(p => String(p.body || p.title || '').replace(/\s+/g, ' ').slice(0, 110)).filter(Boolean);
     return list.length ? ('· ' + c.name + ' 最近发过：' + list.join(' / ')) : '';
   }).filter(Boolean).join('\n');
+  const albumMap = opts.albumMap || {};
+  const albumLines = charList.map(function (c) {
+    const cid = String(c.id || c.name);
+    const items = (albumMap[cid] || []).filter(function (it) { return it && it.share !== 'private'; }).slice(0, 4);
+    if (!items.length) return '';
+    return '【' + c.name + ' 的相册 · 可公开发帖】\n' + items.map(function (it) {
+      return '- [album:' + it.id + '] ' + (it.name || '未命名照片')
+        + (it.desc ? ('：' + String(it.desc).slice(0, 90)) : '')
+        + '（' + insAlbumTypeLabel(it) + '）';
+    }).join('\n');
+  }).filter(Boolean).join('\n\n');
   lines.push('这是一个开放的社交平台（类似 Instagram）。平台上不只有用户的好友，还有大量陌生网友在这里发帖和互动。');
   lines.push('- 【反重复 · 最高优先级】同一位作者的新帖子不能重复 TA 最近发过的同一件事、同一个梗、同一种抱怨或同一句式；同一个生活小事最多出现一次。' +
     (recentMotifs ? ('最近平台反复出现：' + recentMotifs + '，本次必须避开这些词/梗。') : '') +
@@ -2902,12 +2975,18 @@ function buildForumPrompt(chars, npcs, strangers, recent, opts) {
   lines.push('- 评论者回复别人时写成「评论者|回复对象|内容」，不是回复则写成「评论者||内容」；');
   lines.push('- 严禁以用户身份发帖、点赞或评论；');
   lines.push('- 每条评论不超过 25 字。');
+  lines.push('- 【相册配图 · 优先】如果某条帖子要配图，优先从该作者上面的相册里选一张，输出 ALBUM: 相册ID，并让 BODY / TITLE 与照片的具体内容一致；文案可以很短，例如「和她。」「这里的风景好漂亮。」。相册里没有合适的再自行写画面。');
+  lines.push('- 每条帖子自己决定要不要配图：要配图写 MEDIA: image，并在 IMAGE 里写这张照片的具体画面（人物/地点/动作/物品/光线/景别）；不配图写 MEDIA: text，IMAGE 留空。不要每条都硬配图，正文和画面必须一致。本批至少 2 条帖子要配图。');
+  if (albumLines) lines.push('- 本批有可用的角色相册：至少 1 条角色帖必须使用相册配图（写 ALBUM: 相册ID），不要全部纯文字或自行生成。');
+  lines.push('- 相册里标「仅私聊」的不会出现在这里，也绝对不要在公开帖子里描述露骨或私密画面。');
+  lines.push('- 评论区必须围绕这条帖子的照片细节和文案接话，不要泛泛夸；提到画面时要和相册描述一致。');
   return ADULT_PLATFORM_NOTE + '\n' + SAFE_REWRITE_NOTE + '\n\n' + userPersonaBlock() + '\n\n' + persona +
     '\n\n【最近的帖子（本次必须避开重复的题材/事件/梗/句式，不要为了延续话题而重发）】\n' + (recent || '（暂无）') +
     (ownRecentDigest ? ('\n' + ownRecentDigest) : '') +
+    (albumLines ? ('\n\n【角色相册 · 可公开发帖（优先选用）】\n' + albumLines) : '') +
     '\n\n' + lines.join('\n') +
     '\n\n严格按下面格式输出（不要 markdown、不要编号、不要多余解释）：\n' +
-    '===POST===\nAUTHOR: 名字\nLOCATION: 地点（可留空）\nTITLE: 标题\nBODY: 正文\nTAGS: 话题1,话题2\nLIKES: 名字1,名字2（可留空）\nCOMMENT: 评论者|回复对象|内容\nCOMMENT: 评论者||内容\n\n（下一条帖子重复 ===POST=== 结构）';
+    '===POST===\nAUTHOR: 名字\nLOCATION: 地点（可留空）\nTITLE: 标题\nBODY: 正文\nMEDIA: image 或 text\nIMAGE: 若 MEDIA=image，写这张照片的具体画面；纯文字留空\nALBUM: 相册ID（没有就留空）\nTAGS: 话题1,话题2\nLIKES: 名字1,名字2（可留空）\nCOMMENT: 评论者|回复对象|内容\nCOMMENT: 评论者||内容\n\n（下一条帖子重复 ===POST=== 结构）';
 }
 
 // Tag 话题页专用：只生成平台网友的帖子，不出现任何已绑定角色
@@ -2972,10 +3051,10 @@ function parseForumPosts(raw) {
   const blocks = text.split(/===\s*POST\s*===/i).map(s => s.trim()).filter(Boolean);
   const out = [];
   blocks.forEach(block => {
-    const post = { author: '', location: '', title: '', body: '', tags: [], likes: [], comments: [] };
+    const post = { author: '', location: '', title: '', body: '', media: '', image: '', tags: [], likes: [], comments: [], albumId: '' };
     let lastKey = '';
     block.split(/\r?\n/).forEach(line => {
-      const m = line.match(/^\s*(AUTHOR|LOCATION|TITLE|BODY|TAGS|LIKES|COMMENT)\s*[:：]\s*(.*)$/i);
+      const m = line.match(/^\s*(AUTHOR|LOCATION|TITLE|BODY|MEDIA|IMAGE|ALBUM|TAGS|LIKES|COMMENT)\s*[:：]\s*(.*)$/i);
       if (!m) {
         // 长帖正文可能换行，没带字段名的行接在 BODY 后面。
         if (lastKey === 'BODY' && String(line).trim()) {
@@ -2990,6 +3069,9 @@ function parseForumPosts(raw) {
       else if (key === 'LOCATION') post.location = val.trim();
       else if (key === 'TITLE') post.title = val.trim();
       else if (key === 'BODY') post.body = val.trim().replace(/\\n/g, '\n');
+      else if (key === 'MEDIA') post.media = /image|photo|图|照片|配图/i.test(val) ? 'image' : 'text';
+      else if (key === 'IMAGE') { post.image = val.trim().replace(/\\n/g, '\n'); if (post.image) post.media = 'image'; }
+      else if (key === 'ALBUM') post.albumId = val.trim().replace(/^\[album\s*:\s*/i, '').replace(/^\[|\]$/g, '');
       else if (key === 'TAGS') post.tags = val.split(/[,，、;；\/]/).map(s => s.trim().replace(/^#/, '')).filter(Boolean);
       else if (key === 'LIKES') post.likes = val.split(/[,，、;；\/]/).map(s => s.trim()).filter(Boolean);
       else if (key === 'COMMENT') {
@@ -3023,12 +3105,15 @@ function detectProviderRefusal(text) {
 
 async function requestForumPosts(chars, npcs, strangers, recent, opts) {
   const system = '你是社交平台上的真实人类。请发帖，评论区只能由 NPC 朋友、陌生网友和作者本人接话；已选角色（char）之间绝对不允许互相评论、回复、点赞或接话，即使人设/世界书/角色关系明确写了认识也不行。char 只能和用户或 NPC/陌生网友互动；char 发的帖子下，其它 char 一个都不许出现。作者可以回复评论区里真正发过言的人；只有发过评论的人才能被回复，作者/用户没留言时不能被回复；绝不能替用户发言。发帖要有公开平台的展示感：表达完整、有细节，这一批约一半短帖（100 字以下）、一半 100~220 字，偶尔 1 条 300~500 字长文，不要每次只说一句话；比朋友圈更少私密细节，允许陌生人参与。陌生网友多用网名/账号名，语气像公开平台路人，不必亲近。严格贴合各自人设、关系与世界书，保持活人感，绝不 OOC，禁止 AI 腔、解释和出戏。所有角色均为成年人。' + GLOBAL_PLATFORM_NOTE + DIVERSE_PLATFORM_NOTE + ADULT_PLATFORM_NOTE;
-  const userMsg = buildForumPrompt(chars, npcs, strangers, recent, opts);
+  const albumMap = await insAlbumMapForChars(chars);
+  const userMsg = buildForumPrompt(chars, npcs, strangers, recent, Object.assign({}, opts, { albumMap: albumMap }));
   let raw = await callChatApi([{ role: 'system', content: system }, { role: 'user', content: userMsg }], 'main');
   lastForumRaw = String(raw || '');
   const refused = detectProviderRefusal(lastForumRaw);
   if (refused && !/===POST===/i.test(lastForumRaw)) throw new Error(refused);
-  return parseForumPosts(raw);
+  const parsed = parseForumPosts(raw);
+  attachInsAlbumItems(parsed, albumMap, chars);
+  return parsed;
 }
 
 // 生成无效时给出可诊断的说明
@@ -3083,7 +3168,7 @@ function buildPostsFromParsed(parsed, chars, npcs, strangers, opts) {
       if (!netizenOnly && (chars || []).length >= 4 && netizenMade >= maxNetizenPosts) return;
       netizenMade++;
     }
-    const hasImg = Math.random() > 0.45;
+    const hasImg = p.media === 'image' || !!String(p.image || '').trim();
 
     function cleanNames(list, pool) {
       const out = [];
@@ -3123,11 +3208,18 @@ function buildPostsFromParsed(parsed, chars, npcs, strangers, opts) {
     }
     safeComments = safeComments.slice(0, 4);
 
+    const albumItem = (p.albumItem && (p.albumItem.url || p.albumItem.videoUrl)) ? p.albumItem : null;
+    const albumKind = albumItem ? (albumItem.type === 'live' ? 'live' : (albumItem.type === 'video' ? 'video' : 'image')) : '';
+    const needImage = !!hasImg && !albumItem;
     const post = {
       id: Date.now() + i + Math.floor(Math.random() * 999),
       user: author.name,
       location: p.location || author.location || '',
-      image: hasImg ? makeTextImage(p.title || p.body || '记录') : null,
+      image: albumItem ? (albumItem.url || albumItem.videoUrl) : (hasImg ? makeTextImage(p.title || p.body || '记录') : null),
+      images: albumItem ? [{ kind: albumKind, url: albumItem.url || albumItem.videoUrl, videoUrl: albumItem.videoUrl || '', textImage: false }] : [],
+      albumId: albumItem ? albumItem.id : '',
+      needImage: needImage,
+      needImagePrompt: String(p.image || '').trim(),
       likes: Math.floor(Math.random() * 600) + 20 + likedBy.length,
       likedBy: likedBy,
       title: p.title || '',
@@ -3755,6 +3847,7 @@ function updateEditPreview() {
 }
 
 let editingAltId = '';
+let altKnownDraft = [];
 let pendingAltAvatar = null;
 
 function renderAccountList() {
@@ -3786,15 +3879,58 @@ function switchInsAccount(id) {
 }
 
 function renderAltKnownChars(selected) {
-  const box = document.getElementById('altKnownChars');
-  if (!box) return;
   const chars = getSelectableChars();
-  const set = new Set((selected || []).map(String));
-  if (!chars.length) { box.innerHTML = '<div class="must-char-empty">角色库里还没有角色</div>'; return; }
-  box.innerHTML = chars.map(function (c) {
-    const id = String(c.id || c.name);
-    return '<label class="alt-known-row"><input type="checkbox" value="' + escapeHtml(id) + '" data-name="' + escapeHtml(c.name) + '"' + (set.has(id) || set.has(String(c.name)) ? ' checked' : '') + '><span>' + escapeHtml(c.name) + '</span></label>';
-  }).join('');
+  const idByName = new Map();
+  chars.forEach(function (c) {
+    if (c && c.name) idByName.set(normName(c.name), String(c.id || c.name));
+  });
+  altKnownDraft = Array.from(new Set((selected || []).map(function (v) {
+    const s = String(v || '');
+    return idByName.get(normName(s)) || s;
+  }).filter(Boolean)));
+  const box = document.getElementById('altKnownChars');
+  const sel = document.getElementById('altKnownSelect');
+  const nameMap = {};
+  chars.forEach(function (c) {
+    if (c) nameMap[String(c.id || c.name)] = c.name;
+  });
+  if (box) {
+    box.innerHTML = altKnownDraft.length
+      ? altKnownDraft.map(function (id) {
+          return '<span class="alt-known-chip"><span>' + escapeHtml(nameMap[id] || id) + '</span>' +
+            '<button type="button" data-alt-remove="' + escapeHtml(id) + '" aria-label="移除">×</button></span>';
+        }).join('')
+      : '<div class="must-char-empty">还没有绑定角色</div>';
+    box.querySelectorAll('[data-alt-remove]').forEach(function (btn) {
+      btn.onclick = function () { removeAltKnownChar(btn.getAttribute('data-alt-remove')); };
+    });
+  }
+  if (sel) {
+    const bound = new Set(altKnownDraft);
+    const avail = chars.filter(function (c) { return c && !bound.has(String(c.id || c.name)); });
+    sel.innerHTML = !chars.length
+      ? '<option value="">角色库里还没有角色</option>'
+      : (avail.length
+        ? '<option value="">选择要绑定的角色…</option>' + avail.map(function (c) {
+            return '<option value="' + escapeHtml(String(c.id || c.name)) + '">' + escapeHtml(c.name) + '</option>';
+          }).join('')
+        : '<option value="">角色已全部绑定</option>');
+  }
+}
+
+function addAltKnownChar() {
+  const sel = document.getElementById('altKnownSelect');
+  if (!sel) return;
+  const v = String(sel.value || '');
+  if (!v) return;
+  if (altKnownDraft.indexOf(v) < 0) altKnownDraft.push(v);
+  renderAltKnownChars(altKnownDraft);
+}
+
+function removeAltKnownChar(id) {
+  const v = String(id || '');
+  altKnownDraft = altKnownDraft.filter(function (x) { return String(x) !== v; });
+  renderAltKnownChars(altKnownDraft);
 }
 
 function triggerAltAvatarUpload() { const f = document.getElementById('altAvatarInput'); if (f) f.click(); }
@@ -3855,7 +3991,7 @@ function saveAltAccount() {
   const handle = (document.getElementById('altHandle').value || '').trim() || ('@' + name.toLowerCase().replace(/\s+/g, ''));
   const bio = (document.getElementById('altBio').value || '').trim();
   const setting = (document.getElementById('altPersona').value || '').trim();
-  const known = Array.from(document.querySelectorAll('#altKnownChars input:checked')).map(function (i) { return i.value; });
+  const known = altKnownDraft.slice();
   let acc = insAltAccounts.find(a => String(a.id) === editingAltId);
   if (!acc) {
     acc = { id: 'alt_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5), avatarColor: 'me' };
@@ -5562,6 +5698,14 @@ window.sendComment = sendComment;
 window.refreshComments = refreshComments;
 window.switchProfileTab = switchProfileTab;
 window.openProfileMenu = openProfileMenu;
+window.openAltModal = openAltModal;
+window.closeAltModal = closeAltModal;
+window.saveAltAccount = saveAltAccount;
+window.deleteAltAccount = deleteAltAccount;
+window.switchInsAccount = switchInsAccount;
+window.triggerAltAvatarUpload = triggerAltAvatarUpload;
+window.onAltAvatarPicked = onAltAvatarPicked;
+window.addAltKnownChar = addAltKnownChar;
 window.clearContent = clearContent;
 window.toggleTagManage = toggleTagManage;
 window.deleteTag = deleteTag;

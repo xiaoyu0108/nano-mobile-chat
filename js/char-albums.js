@@ -10,6 +10,7 @@
   const CHAR_DB = 'nano_characters_db';
   const CHAR_STORE = 'characters';
   const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+  const MAX_GIF_BYTES = 15 * 1024 * 1024;
 
   let chars = [];
   let items = [];
@@ -149,6 +150,9 @@
   function isImageFile(file) {
     return /^image\//i.test(file.type || '') || /\.(jpg|jpeg|png|gif|webp|heic|heif|bmp|avif)$/i.test(file.name || '');
   }
+  function isGifFile(file) {
+    return /^image\/gif$/i.test(file.type || '') || /\.gif$/i.test(file.name || '');
+  }
 
   function charNameOf(id) {
     const c = chars.find(function (x) { return String(x.id) === String(id); });
@@ -202,6 +206,32 @@
   function groupItemsOf(list, group) {
     const g = String(group || '');
     return list.filter(function (it) { return String(it.group || '') === g; });
+  }
+
+  // 分组选择：手机 WebView 里 datalist 经常弹不出来，改成原生 select + 「新建分组」输入框。
+  function syncGroupPicker(selected) {
+    const sel = $('albumGroupSelect');
+    const inp = $('albumGroup');
+    if (!sel || !inp) return;
+    const groups = groupNamesOf(items).filter(Boolean);
+    const value = String(selected || '');
+    if (value && groups.indexOf(value) < 0) groups.push(value);
+    sel.innerHTML = '<option value="">未分组</option>'
+      + groups.map(function (g) { return '<option value="' + esc(g) + '">' + esc(g) + '</option>'; }).join('')
+      + '<option value="__new__">＋ 新建分组…</option>';
+    if (value && value !== '__new__') {
+      sel.value = value;
+      inp.hidden = true;
+      inp.value = value;
+    } else if (value === '__new__') {
+      sel.value = '__new__';
+      inp.hidden = false;
+      inp.value = '';
+    } else {
+      sel.value = '';
+      inp.hidden = true;
+      inp.value = '';
+    }
   }
 
   function renderGroups(list) {
@@ -272,10 +302,13 @@
       return;
     }
     box.innerHTML = list.map(function (it) {
-      const badge = it.type === 'live' ? '<span class="album-badge live">LIVE</span>'
-        : (it.type === 'video' ? '<span class="album-badge">视频</span>' : '');
+      const u = String(it.url || '');
+      const isGif = /^data:/i.test(u) ? /^data:image\/gif/i.test(u) : /\.gif(?:[?#]|$)/i.test(u);
+      const badge = isGif ? '<span class="album-badge live">GIF</span>'
+        : (it.type === 'live' ? '<span class="album-badge live">LIVE</span>'
+        : (it.type === 'video' ? '<span class="album-badge">视频</span>' : ''));
       const publicBadge = it.scope === 'public' ? '<span class="album-badge public">公用</span>' : '';
-      const sub = it.scope === 'char' ? charNameOf(it.charId) : '公用';
+      const sub = (it.scope === 'char' ? charNameOf(it.charId) : '公用') + ' · ' + (it.share === 'private' ? '私密' : '公开');
       return '<div class="album-card" data-id="' + esc(it.id) + '">'
         + '<div class="album-thumb-wrap">' + mediaThumb(it) + badge + publicBadge + '</div>'
         + '<div class="album-card-meta">'
@@ -394,9 +427,12 @@
     $('albumPreviewVideo').hidden = true;
     try { $('albumPreviewVideo').pause(); $('albumPreviewVideo').removeAttribute('src'); } catch (e) {}
     $('albumName').value = '';
-    $('albumGroup').value = (viewMode === 'items' ? (currentGroup || '') : '');
+    const defaultGroup = (viewMode === 'items' ? (currentGroup || '') : '');
+    $('albumGroup').value = defaultGroup;
     $('albumDesc').value = '';
     $('albumType').value = 'image';
+    const __shareReset = $('albumShare');
+    if (__shareReset) __shareReset.value = 'public';
     $('albumScope').value = 'public';
     $('albumCharField').hidden = true;
     if (viewMode === 'items' && currentGroup) {
@@ -411,6 +447,7 @@
     $('albumDelete').hidden = true;
     $('albumModalTitle').textContent = '添加照片';
     editingId = '';
+    syncGroupPicker(defaultGroup);
   }
 
   function openEditor(id) {
@@ -425,9 +462,12 @@
       $('albumCharField').hidden = it.scope !== 'char';
       if (it.charId) $('albumChar').value = it.charId;
       $('albumType').value = it.type || 'image';
+      const __shareEdit = $('albumShare');
+      if (__shareEdit) __shareEdit.value = it.share === 'private' ? 'private' : 'public';
       $('albumLiveVideoField').hidden = (it.type !== 'live');
       $('albumName').value = it.name || '';
       $('albumGroup').value = it.group || '';
+      syncGroupPicker(it.group || '');
       $('albumDesc').value = it.desc || '';
       $('albumDelete').hidden = false;
       showPreview();
@@ -464,9 +504,15 @@
       if ($('albumType').value === 'image') $('albumType').value = 'video';
       if ($('albumType').value === 'live') $('albumLiveVideoField').hidden = true;
     } else if (isImageFile(file)) {
+      if (isGifFile(file) && file.size > MAX_GIF_BYTES) { toast('GIF 超过 15MB，请压缩后再试'); return; }
       const raw = await readAsDataURL(file);
-      const shrunk = await shrinkImageData(raw, 1600, 0.86);
-      draft.url = shrunk;
+      if (isGifFile(file)) {
+        // GIF 动图不能过 canvas，否则会被压成只有第一帧的静态 JPG。
+        draft.url = raw;
+        toast('已保留 GIF 动画，角色可以直接发这张动图');
+      } else {
+        draft.url = await shrinkImageData(raw, 1600, 0.88);
+      }
       if ($('albumType').value === 'video') $('albumType').value = 'image';
     } else {
       toast('只能选择图片或视频'); return;
@@ -503,6 +549,7 @@
       group: $('albumGroup').value.trim(),
       name: name,
       desc: $('albumDesc').value.trim(),
+      share: ($('albumShare') && $('albumShare').value === 'private') ? 'private' : 'public',
       type: type,
       url: draft.url,
       videoUrl: (type === 'live' || type === 'video') ? (draft.videoUrl || '') : '',
@@ -683,6 +730,18 @@
       };
     });
     ch('albumCharSelect', function () { filterCharId = this.value; filterGroup = ''; viewMode = 'folders'; currentGroup = ''; render(); });
+    ch('albumGroupSelect', function () {
+      const inp = $('albumGroup');
+      if (!inp) return;
+      if (this.value === '__new__') {
+        inp.hidden = false;
+        inp.value = '';
+        try { inp.focus(); } catch (e) {}
+      } else {
+        inp.hidden = true;
+        inp.value = this.value;
+      }
+    });
     ch('albumScope', function () { $('albumCharField').hidden = this.value !== 'char'; });
     ch('albumType', function () {
       $('albumLiveVideoField').hidden = this.value !== 'live';

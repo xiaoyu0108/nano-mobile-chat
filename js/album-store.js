@@ -56,6 +56,14 @@
     return (v === 'live' || v === 'video') ? v : 'image';
   }
 
+  function inferShare(item) {
+    if (item && item.share === 'private') return 'private';
+    if (item && item.share === 'public') return 'public';
+    const text = [item && item.name, item && item.group, item && item.desc].join(' ');
+    return /私密|露骨|性感|内衣|内裤|情趣|裸|私处|胸部|露胸|乳沟|臀|床照|床戏|浴室|私房|湿身|露点|深V|勾引|调情|发骚|骚/i.test(text)
+      ? 'private' : 'public';
+  }
+
   function normalize(item) {
     if (!item || typeof item !== 'object') return null;
     const url = String(item.url || '');
@@ -69,6 +77,7 @@
       group: String(item.group || '').trim().slice(0, 30),
       name: String(item.name || '').trim().slice(0, 60),
       desc: String(item.desc || '').trim().slice(0, 300),
+      share: inferShare(item),
       type: cleanType(item.type),
       url: url,
       videoUrl: videoUrl,
@@ -120,7 +129,23 @@
     });
   }
 
-  function typeLabel(t) {
+  function listPublicForChar(charId) {
+    return listForChar(charId).then(function (list) {
+      return list.filter(function (it) { return it.share !== 'private'; });
+    });
+  }
+
+  function isPublicShareable(it) {
+    return !!it && it.share !== 'private';
+  }
+
+  function typeLabel(t, url) {
+    const u = String(url || '');
+    if (/^data:/i.test(u)) {
+      if (/^data:image\/gif/i.test(u)) return '动图';
+    } else if (/\.gif(?:[?#]|$)/i.test(u)) {
+      return '动图';
+    }
     return t === 'live' ? '实况' : (t === 'video' ? '视频' : '图片');
   }
 
@@ -130,13 +155,16 @@
     const lines = list.map(function (it) {
       const desc = it.desc ? ('｜' + it.desc.slice(0, 100)) : '';
       const grp = it.group ? ('｜' + it.group) : '';
+      const shareTag = it.share === 'private' ? '｜仅私聊' : '｜可公开';
       const avatarTag = /头像/.test(String(it.name || '') + String(it.group || '') + String(it.desc || '')) ? '｜可作头像' : '';
-      return '- [album:' + it.id + '] ' + (it.name || '未命名照片') + grp + '｜' + typeLabel(it.type) + avatarTag + desc;
+      return '- [album:' + it.id + '] ' + (it.name || '未命名照片') + grp + '｜' + typeLabel(it.type, it.url) + shareTag + avatarTag + desc;
     });
     return '【真实相册 · 优先于生成图】\n'
       + (charName ? ('你是「' + charName + '」，你有一本自己的相册，里面是真实照片/实况/视频。\n') : '你有一本相册，里面是真实照片/实况/视频。\n')
       + '需要发照片/自拍/视频时，先从下面选一条最符合当前对话和画面描述的，单独一行输出 [album:ID]；不要编造 ID，也不要用 [image:] 描述代替。\n'
       + '对方明确要照片/自拍/看看你/发视频时，本轮必须发一条相册内容，不能只口头说“发了”。描述越贴合，越优先选。\n'
+      + '你可以主动发相册内容，不用等对方提起：日常聊天、氛围合适、看到好风景、约会/吃饭/居家时，可以顺手发一张贴合当下的照片。\n'
+      + '标「可公开」的日常照片（风景、情侣日常、吃饭、旅行等）可以主动发，也可以发到朋友圈/Ins 等公开平台；标「仅私聊」的照片只能在私聊里发给对方或调情，绝对不要发到公开平台，也不要在公开帖子里描述。\n'
       + '标了「可作头像」的相册项：你可以写 [头像:相册|ID] 换成自己的头像；想邀请用户一起换情头，写 [情头:相册|ID] 把照片发给 TA（只会发邀请，不会擅自改用户头像，用户点了才会换）。用户说换回去时输出 [头像:还原]。\n'
       + lines.join('\n');
   }
@@ -151,7 +179,8 @@
       if (!list.length) return null;
       const exclude = new Set((opts.excludeIds || []).map(String));
       let pool = list.filter(function (it) { return !exclude.has(String(it.id)); });
-      if (!pool.length) pool = list;
+      if (opts.publicOnly) pool = pool.filter(function (it) { return it.share !== 'private'; });
+      if (!pool.length) return null;
       const q = String(opts.query || '').trim().toLowerCase();
       if (!q) return pool[Math.floor(Math.random() * pool.length)];
       const tokens = q.split(/[\s,，。.!！?？、;；:：()（）\[\]【】]+/).filter(function (x) { return x.length >= 2; });
@@ -161,13 +190,17 @@
           if (/^[\u3400-\u9fff]+$/.test(t) && tokens.indexOf(t) < 0) tokens.push(t);
         }
       }
+      let bestRaw = 0;
       const scored = pool.map(function (it) {
         const text = textOf(it);
-        let score = 0;
-        tokens.forEach(function (t) { if (t && text.indexOf(t) >= 0) score += t.length; });
+        let textScore = 0;
+        tokens.forEach(function (t) { if (t && text.indexOf(t) >= 0) textScore += t.length; });
+        if (textScore > bestRaw) bestRaw = textScore;
+        let score = textScore;
         if (opts.preferType && it.type === opts.preferType) score += 2;
         return { it: it, score: score + Math.random() };
       }).sort(function (a, b) { return b.score - a.score; });
+      if (opts.minScore && bestRaw < Number(opts.minScore)) return null;
       return scored.length ? scored[0].it : null;
     }).catch(function () { return null; });
   }
@@ -202,6 +235,8 @@
     put: put,
     remove: remove,
     listForChar: listForChar,
+    listPublicForChar: listPublicForChar,
+    isPublicShareable: isPublicShareable,
     promptBlock: promptBlock,
     pickForChar: pickForChar,
     exportAll: exportAll,

@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Forum</title>
-<link rel="stylesheet" href="../css/ins.css?v=20261213n">
+<link rel="stylesheet" href="../css/ins.css?v=20261214c">
 <script defer src="../js/appearance.js?v=20261205b"></script>
 <script defer src="../js/nano-gallery.js?v=20261207a"></script>
 </head>
@@ -264,7 +264,14 @@
     <div class="modal-field"><label>INS ID</label><input id="altHandle" maxlength="30" placeholder="@你的小号ID"></div>
     <div class="modal-field"><label>个性签名</label><textarea id="altBio" maxlength="80" placeholder="写一句短短的签名…"></textarea></div>
     <div class="modal-field"><label>马甲身份 / 人设</label><textarea id="altPersona" maxlength="800" placeholder="这个小号在平台上是什么身份、什么语气、想让谁认出来/不想让谁认出来"></textarea></div>
-    <div class="modal-field"><label>这个号认识的 char（只和勾选的角色互动）</label><div class="alt-known-chars" id="altKnownChars"></div></div>
+    <div class="modal-field">
+      <label>这个号认识的 char（只和绑定的角色互动）</label>
+      <div class="alt-known-add">
+        <select id="altKnownSelect"></select>
+        <button type="button" class="alt-known-add-btn" onclick="addAltKnownChar()">添加</button>
+      </div>
+      <div class="alt-known-chars" id="altKnownChars"></div>
+    </div>
     <div class="modal-actions">
       <button class="btn-cancel" id="altDeleteBtn" onclick="deleteAltAccount()">删除小号</button>
       <button class="btn-cancel" onclick="closeAltModal()">取消</button>
@@ -443,7 +450,8 @@
 <script defer src="../js/mem-link.js?v=20261207b"></script>
 <script defer src="../js/nano-prompts.js?v=20261210b"></script>
 <script defer src="../js/social-graph.js?v=20261123a"></script>
-<script defer src="../js/ins.js?v=20261213n"></script>
+<script defer src="../js/album-store.js?v=20261214c"></script>
+<script defer src="../js/ins.js?v=20261214c"></script>
 <script defer src="../js/api-float.js?v=20261210a"></script>
 <script defer src="../js/nano-notify.js?v=20261112a"></script>
 <script defer src="../js/reroll-reason.js?v=20261204a"></script>

@@ -1911,12 +1911,12 @@
         var blocks = String(text || '').replace(/```[a-zA-Z]*/g, '').split(/===+\s*MOMENT\s*===+/i).map(function (s) { return s.trim(); }).filter(Boolean);
         var out = [];
         blocks.forEach(function (b) {
-            var post = { author: '', text: '', location: '', likes: [], comments: [], media: '', image: '' };
+            var post = { author: '', text: '', location: '', likes: [], comments: [], media: '', image: '', albumId: '' };
             var lastKey = '';
             b.split(/\n/).forEach(function (line) {
                 line = line.trim();
                 if (!line) return;
-                var m = line.match(/^(AUTHOR|TEXT|LOCATION|LIKES|COMMENT|MEDIA|IMAGE|作者|文案|地点|点赞|评论|图片|配图|类型)\s*[:：]\s*([\s\S]*)$/i);
+                var m = line.match(/^(AUTHOR|TEXT|LOCATION|LIKES|COMMENT|MEDIA|IMAGE|ALBUM|作者|文案|地点|点赞|评论|图片|配图|类型|相册)\s*[:：]\s*([\s\S]*)$/i);
                 if (!m) {
                     // 外国角色文案是「外文原文」换行「（中文翻译）」，翻译行要接在 TEXT 后面，不能丢。
                     var looksComment = /[|｜]/.test(line) || /(?:回复|@)/.test(line) || /^(?:COMMENT|评论)\s*[:：]?/i.test(line) || /^[^：:|｜]{1,20}\s*[：:]/.test(line);
@@ -1941,6 +1941,7 @@
                 else if (key === 'LOCATION' || rawKey === '地点') post.location = val;
                 else if (key === 'MEDIA' || rawKey === '类型') post.media = /image|photo|图|照片|图片|配图/i.test(val) ? 'image' : 'text';
                 else if (key === 'IMAGE' || rawKey === '图片' || rawKey === '配图') { post.image = val; if (val) post.media = 'image'; }
+                else if (key === 'ALBUM' || rawKey === '相册') post.albumId = val.replace(/^\[album\s*:\s*/i, '').replace(/^\[|\]$/g, '');
                 else if (key === 'LIKES' || rawKey === '点赞') post.likes = val.split(/[,，、;；\/]/).map(function (s) { return s.trim(); }).filter(Boolean);
                 else if (key === 'COMMENT' || rawKey === '评论') {
                     var ci = val.split(/[|｜]/);
@@ -2788,6 +2789,14 @@
             if (!authorForeign.foreign && looksForeignMomentText(item.text)) {
                 authorForeign = { foreign: true, nat: '外国', lang: '作者母语' };
             }
+            // 相册图：把照片的具体内容也喂给评论模型，避免评论只围着文案转、和画面脱节。
+            var albumDesc = '';
+            if (item.albumId && window.NanoAlbumStore && typeof NanoAlbumStore.getById === 'function') {
+                try {
+                    var albumItem = await NanoAlbumStore.getById(item.albumId);
+                    if (albumItem) albumDesc = [albumItem.name, albumItem.desc].filter(Boolean).join('：');
+                } catch (e) {}
+            }
 
             if (!isUserPost && !authorChar && npcs.length === 0) {
                 if (silent) return;
@@ -2840,6 +2849,7 @@
                 })() +
                 (socialContext ? ('\n\n【世界书 / 长期记忆 / 最近聊天里真实出现过的熟人与 NPC】\n' + socialContext + '\n请优先让其中与用户或角色真实认识的具体人物来评论/点赞（名字原样使用），不要把他们写成陌生人；没有合适的人时再虚构。') : '') +
                 '\n\n【这条朋友圈】\n作者：' + (item.author || '') + '\n内容：' + (item.text || '') +
+                (albumDesc ? ('\n相册照片：' + albumDesc) : (item.image ? ('\n配图：' + item.image) : '')) +
                 (existing ? ('\n已有评论（可接着聊）：\n' + existing) : '') +
                 (hasUserComment ? ('\n【待回复的用户评论（必须逐条、一对一回复）】\n' + userCommentLines) : '') +
                 '\n\n请生成 7~10 条新的评论互动（数量要够，不要只写两三条；既要回复已有评论，也要有新的人加入）：\n' +
@@ -3066,6 +3076,38 @@
         document.getElementById('refreshCharModal').classList.remove('show');
     });
 
+    async function momentsAlbumMapForChars(chars) {
+        var map = {};
+        if (!window.NanoAlbumStore || typeof NanoAlbumStore.listPublicForChar !== 'function') return map;
+        for (var i = 0; i < (chars || []).length; i++) {
+            var c = chars[i];
+            if (!c || !c.name) continue;
+            var cid = String(c.id || c.name);
+            try { map[cid] = (await NanoAlbumStore.listPublicForChar(cid)).slice(0, 6); } catch (e) { map[cid] = []; }
+        }
+        return map;
+    }
+
+    function momentAlbumTypeLabel(it) {
+        try { return NanoAlbumStore.typeLabel(it.type, it.url); } catch (e) { return '图片'; }
+    }
+
+    function attachMomentsAlbumItems(parsed, albumMap, chars) {
+        var byName = {};
+        (chars || []).forEach(function (c) {
+            if (c && c.name) byName[normName(c.name)] = String(c.id || c.name);
+        });
+        (parsed || []).forEach(function (p) {
+            if (!p || !p.albumId) return;
+            var cid = byName[normName(p.author)];
+            if (!cid) return;
+            var item = (albumMap[cid] || []).find(function (it) {
+                return it && String(it.id) === String(p.albumId) && it.share !== 'private' && !!it.url;
+            });
+            if (item) p.albumItem = item;
+        });
+    }
+
     function buildPostsPrompt(chars, npcs, wantNpcCount, recent, opts, chatRecent) {
         opts = opts || {};
         var persona = buildMomentsPersona(chars, npcs);
@@ -3083,6 +3125,18 @@
                 .slice(0, 2).map(function (m) { return String(m.text || '').replace(/\s+/g, ' ').slice(0, 100); }).filter(Boolean);
             return list.length ? ('· ' + c.name + ' 最近发过：' + list.join(' / ')) : '';
         }).filter(Boolean).join('\n');
+        var albumMap = opts.albumMap || {};
+        var albumLines = (chars || []).map(function (c) {
+            if (!c || !c.name) return '';
+            var cid = String(c.id || c.name);
+            var items = (albumMap[cid] || []).filter(function (it) { return it && it.share !== 'private'; }).slice(0, 4);
+            if (!items.length) return '';
+            return '【' + c.name + ' 的相册 · 可发朋友圈】\n' + items.map(function (it) {
+                return '- [album:' + it.id + '] ' + (it.name || '未命名照片')
+                    + (it.desc ? ('：' + String(it.desc).slice(0, 90)) : '')
+                    + '（' + momentAlbumTypeLabel(it) + '）';
+            }).join('\n');
+        }).filter(Boolean).join('\n\n');
         lines.push('请一次性生成 ' + total + ' 条朋友圈动态，每条自带点赞和评论互动，像真人随手发的日常：');
         lines.push('- 【反重复 · 最高优先级】同一位作者的新动态绝对不能重复 TA 最近发过的同一件事、同一个梗、同一种抱怨或同一句式；同一个生活小事最多出现一次。' +
             (recentMotifs ? ('最近朋友圈反复出现：' + recentMotifs + '，本次必须避开这些词/梗。') : '') +
@@ -3132,13 +3186,18 @@
         lines.push('- 评论者回复别人时写成「评论者|回复对象|内容」，不是回复则写成「评论者||内容」；');
         lines.push('- 严禁以用户身份发动态、点赞或评论；');
         lines.push('- 每条评论不超过 25 字。');
+        lines.push('- 【相册配图 · 优先】如果某条动态要配图，优先从该作者上面的相册里选一张，输出 ALBUM: 相册ID，并让 TEXT / IMAGE 与照片的具体内容一致；文案可以很短，例如「和她。」「这里的风景好漂亮。」。相册里没有合适的再自行描述画面。');
+        if (albumLines) lines.push('- 本批有可用的角色相册：至少 1 条角色动态必须使用相册配图（写 ALBUM: 相册ID），不要全部纯文字或自行生成。');
+        lines.push('- 相册里标「仅私聊」的不会出现在这里，也绝对不要在公开动态里描述露骨或私密画面。');
+        lines.push('- 评论区必须围绕这张照片的细节和文案接话，不要泛泛夸；提到画面时要和相册描述一致。');
         return persona +
             (chatRecent ? ('\n\n【最近聊天（动态可以和这些事自然关联，但不要复述原文、不要写成在回复对方）】\n' + chatRecent) : '') +
             '\n\n【最近的朋友圈（本次必须避开重复的题材/事件/梗/句式，不要为了延续话题而重发）】\n' + (recent || '（暂无）') +
             (ownRecentDigest ? ('\n' + ownRecentDigest) : '') +
+            (albumLines ? ('\n\n【角色相册 · 可发朋友圈（优先选用）】\n' + albumLines) : '') +
             '\n\n' + lines.join('\n') +
             '\n\n严格按下面格式输出（不要 markdown、不要编号、不要多余解释）：\n' +
-            '===MOMENT===\nAUTHOR: 名字\nMEDIA: image 或 text\nIMAGE: 若 MEDIA=image，写这句照片拍的是什么（如：融化的草莓冰淇淋特写）；纯文字留空\nTEXT: 文案\nLOCATION: 地点（可留空）\nLIKES: 名字1,名字2（必须 2~4 个，不得包含用户）\nCOMMENT: 评论者|回复对象|内容\nCOMMENT: 评论者||内容\n（每条动态必须写 3~4 条 COMMENT）\n\n（下一条动态重复 ===MOMENT=== 结构）';
+            '===MOMENT===\nAUTHOR: 名字\nMEDIA: image 或 text\nIMAGE: 若 MEDIA=image，写这句照片拍的是什么（如：融化的草莓冰淇淋特写）；纯文字留空\nALBUM: 相册ID（没有就留空）\nTEXT: 文案\nLOCATION: 地点（可留空）\nLIKES: 名字1,名字2（必须 2~4 个，不得包含用户）\nCOMMENT: 评论者|回复对象|内容\nCOMMENT: 评论者||内容\n（每条动态必须写 3~4 条 COMMENT）\n\n（下一条动态重复 ===MOMENT=== 结构）';
     }
 
     async function requestPosts(chars, npcs, wantNpcCount, recent, opts) {
@@ -3146,11 +3205,16 @@
         var chatRecent = await loadRecentChatText(chars, 2);
         var memText = '';
         try { memText = await loadCharMemoryText(chars); } catch (e) {}
+        var albumMap = await momentsAlbumMapForChars(chars);
+        opts = opts || {};
+        opts.albumMap = albumMap;
         var userMsg = buildPostsPrompt(chars, npcs, wantNpcCount, recent, opts, chatRecent) +
             (memText ? ('\n\n【角色长期记忆（动态优先从这些真实发生过的事里长出来，不要凭空造无关日常）】\n' + memText.slice(0, 3200)) : '') +
             '\n\n【本批硬性要求】朋友圈动态优先和最近聊天 / 长期记忆里的事有关：可以写这件事的后续、当时的另一个角度、没在聊天里说完的半句；不要每条都写成和用户无关的模板日常，也不要反复消费同一件事、同一个梗。';
         var raw = await fetchAIResponse(userMsg, true, { apiPref: 'main', system: system, maxTokens: 3400, temperature: 0.95 });
-        return parseMomentBlocks(raw);
+        var parsed = parseMomentBlocks(raw);
+        attachMomentsAlbumItems(parsed, albumMap, chars);
+        return parsed;
     }
 
     // ===== 朋友圈生图频率（按角色）：高=每条都生；中=2~3条一次；低=6~8条一次 =====
@@ -3373,14 +3437,16 @@
 
                 var comments = filterCommentList(p.comments || [], authorObj, selected, npcs, false).slice(0, 4);
 
+                var albumItem = (p.albumItem && (p.albumItem.url || p.albumItem.videoUrl)) ? p.albumItem : null;
                 newPosts.push({
                     id: 'gen_' + Date.now() + '_' + i,
                     author: cn,
                     avatar: ca,
                     text: p.text,
-                    media: p.media || '',
-                    image: p.image || '',
-                    images: [],
+                    media: albumItem ? 'image' : (p.media || ''),
+                    image: albumItem ? (albumItem.name || albumItem.desc || p.image || '') : (p.image || ''),
+                    images: albumItem ? [albumItem.url || albumItem.videoUrl] : [],
+                    albumId: albumItem ? albumItem.id : '',
                     time: new Date().toISOString(),
                     location: p.location || '',
                     likes: likes,
@@ -3397,30 +3463,44 @@
                 return;
             }
 
-            // 生图：仅「允许朋友圈生图」的 char 参与，按每条动态累计各自频率（高/中/低）：
-            // 高=每条都生；中=2~3 条一次；低=6~8 条一次。一次刷新最多生成 1 张，避免反复调用生图 API。
+            // 配图：模型明确要图的动态（MEDIA=image）必须尽量发真实图片：
+            // 先找公开相册里最贴近的一张；相册里没有、或模型没选相册，就直接生图。
+            // 不再等“每 N 条一次”的频率，也不再用文字图糊弄。
+            var needPosts = newPosts.filter(function(p) {
+                return p && p.media === 'image' && !p.albumId && (!p.images || !p.images.length);
+            });
+            for (var ni = 0; ni < needPosts.length; ni++) {
+                var np = needPosts[ni];
+                var nch = findCharByName(selected, np.author);
+                if (!nch || !window.NanoAlbumStore || typeof NanoAlbumStore.pickForChar !== 'function') continue;
+                var scene = String(np.image || '').trim();
+                if (!scene) continue;
+                try {
+                    var item = await NanoAlbumStore.pickForChar(String(nch.id || nch.name), {
+                        query: scene + ' ' + (np.text || ''),
+                        publicOnly: true,
+                        preferType: 'image',
+                        minScore: 2
+                    });
+                    if (item && item.url) {
+                        np.images = [item.url];
+                        np.albumId = item.id;
+                        np.genPrompt = item.name || item.desc || '';
+                    }
+                } catch (e) {}
+            }
             if (settings.imageEnabled) {
-                var duePosts = [];   // 本轮到点、可生图的动态
-                newPosts.forEach(function(p) {
-                    var gch = findCharByName(selected, p.author);
-                    if (!gch) return;
-                    var cid = String(gch.id || gch.name);
-                    if (!charMomentImageAllowed(cid)) return;
-                    if (!momentImageRoundDue(cid)) return;
-                    duePosts.push({ post: p, charId: cid, char: gch });
-                });
-
-                if (duePosts.length) {
-                    // 模型标了 image 的排前面，只取第一条生图。
-                    duePosts.sort(function(a, b) { return (b.post.media === 'image' ? 1 : 0) - (a.post.media === 'image' ? 1 : 0); });
-                    var due = duePosts[0];
-                    var cp = due.post;
-                    var promptText = cp.image || cp.text;
+                var stillNeed = needPosts.filter(function(p) { return !p.albumId && (!p.images || !p.images.length); });
+                for (var si = 0; si < stillNeed.length; si++) {
+                    var sp = stillNeed[si];
+                    var sch = findCharByName(selected, sp.author);
+                    var promptText = sp.image || sp.text;
                     try {
-                        var genUrl = await generateImage(promptText, { charId: due.charId, char: due.char });
+                        var genUrl = await generateImage(promptText, sch ? { charId: String(sch.id || sch.name), char: sch } : null);
                         if (genUrl) {
-                            cp.images = [genUrl]; cp.genPrompt = promptText; cp.media = 'image';
-                            try { if (window.NanoGallery) window.NanoGallery.add({ url: genUrl, source: '朋友圈', charName: (due.char && due.char.name) || cp.author || '', prompt: promptText, generated: true }); } catch (e) {}
+                            sp.images = [genUrl];
+                            sp.genPrompt = promptText;
+                            try { if (window.NanoGallery) window.NanoGallery.add({ url: genUrl, source: '朋友圈', charName: (sch && sch.name) || sp.author || '', prompt: promptText, generated: true }); } catch (e) {}
                         }
                     } catch (e) {}
                 }

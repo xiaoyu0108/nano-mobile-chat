@@ -1915,7 +1915,7 @@ function parseContent(text, role) {
     if (!trimmed) { pendingBlank = true; continue; }
 
     // 源码里的空行 → 段与段之间空一行（多个连续空行只算一行）
-    if (hasBlock && pendingBlank) result += '\n';
+    if (hasBlock && pendingBlank) result += '\n\n';
     pendingBlank = false;
     hasBlock = true;
 

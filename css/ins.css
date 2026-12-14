@@ -525,6 +525,12 @@ body:not(.fullscreen-active) .content{padding-bottom:68px}
 .pm-account-btn{height:28px;padding:0 9px;border-radius:8px;border:1px solid #ddd;background:#fff;font-size:11px;font-weight:700;color:#333}
 .pm-account-btn.on{background:#111;color:#fff;border-color:#111}
 .alt-known-chars{display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow:auto;padding:4px 0}
+.alt-known-add{display:flex;gap:8px;margin:4px 0 6px}
+.alt-known-add select{flex:1;min-width:0;border:1px solid #e6e6e8;border-radius:10px;padding:9px 10px;background:#fff;font-size:13px;color:#222;outline:none}
+.alt-known-add-btn{flex:none;border:0;border-radius:10px;padding:0 14px;background:#111;color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+.alt-known-add-btn:active{opacity:.8}
+.alt-known-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #e6e6e8;border-radius:999px;padding:4px 5px 4px 10px;font-size:12px;background:#fafafa;color:#333}
+.alt-known-chip button{border:0;width:18px;height:18px;border-radius:50%;background:#ececec;color:#555;font-size:12px;line-height:18px;padding:0;cursor:pointer}
 .alt-known-row{display:flex;align-items:center;gap:5px;border:1px solid #e6e6e8;border-radius:999px;padding:4px 9px;font-size:12px}
 .alt-known-row input{accent-color:#111}
 .alt-tag{font-size:10px;font-weight:700;color:#fff;background:#111;border-radius:5px;padding:1px 5px;vertical-align:middle}

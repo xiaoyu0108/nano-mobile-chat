@@ -2427,6 +2427,8 @@
         const fix = function(obj, key) {
             const v = obj && obj[key];
             if (typeof v !== 'string' || v.indexOf('data:image') !== 0 || v.length < 400 * 1024) return;
+            // GIF / WebP 可能是动图，压成 JPEG 会只剩第一帧，直接跳过。
+            if (/^data:image\/(gif|webp)/i.test(v)) return;
             jobs.push(NanoImageCache.shrinkDataUrl(v, 1280, 0.8).then(function(d) {
                 if (d && d !== v) { obj[key] = d; changed = true; }
             }).catch(function() {}));
@@ -2439,6 +2441,7 @@
                     m.imageData.urls.forEach(function(u, i) {
                         const v = u;
                         if (typeof v !== 'string' || v.indexOf('data:image') !== 0 || v.length < 400 * 1024) return;
+                        if (/^data:image\/(gif|webp)/i.test(v)) return;
                         jobs.push(NanoImageCache.shrinkDataUrl(v, 1280, 0.8).then(function(d) {
                             if (d && d !== v) { m.imageData.urls[i] = d; changed = true; }
                         }).catch(function() {}));
@@ -5223,6 +5226,7 @@
                 } else {
                     const ib = document.createElement('div');
                     ib.className = 'image-bubble ' + type;
+                    if (imageData && imageData.album) ib.classList.add('album-photo');
                     const img = document.createElement('img');
                     img.src = imageData.url;
                     img.alt = imageData.desc || '图片';
@@ -5653,7 +5657,7 @@
             }
         }
 
-        cleaned = text.replace(/\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日|微信号|wechat|网名|nickname)\s*:\s*[^\]]*?(?:\]|$)/gi, '').trim();
+        cleaned = text.replace(/\[(transfer|gift|storegift|商城|voice|语音|语音消息|call|heart|image|img|pic|photo|图像|textimage|text-image|文字图|文字图片|图片|照片|自拍|album|albumphoto|相册|reply|mem|回忆|记忆|sharechat|分享聊天|creategroup|inviteme|acceptinvite|rejectinvite|recommendfriend|friendrec|推荐好友|好友推荐|friendchat|私聊|悄悄话|familycard|亲属卡|takeout|外卖|跑腿|errand|location|定位|act|动描|altprobe|小号|emoji|sticker|表情包|表情|anniv|纪念日|微信号|wechat|网名|nickname)\s*:\s*[^\]]*?(?:\]|$)/gi, '').trim();
 
         return { tags: results, cleanedText: cleaned };
     }
@@ -7014,7 +7018,8 @@
         const cd = msg.cardData;
         addMessage(opposite, '', msg.time || nowHHMM(), null, false, true, {
             cardType: 'takeout', mode: cd.mode, food: cd.food, shop: cd.shop, price: cd.price,
-            note: cd.note, eta: cd.eta, direction: cd.direction, status: status, response: true
+            note: cd.note, eta: cd.eta, direction: cd.direction, status: status, response: true,
+            arrivedAt: cd.arrivedAt || 0
         });
     }
     function handleTakeoutTag(payload, timeStr, mode) {
@@ -7024,6 +7029,7 @@
             const m = getPendingUserTakeoutMsg();
             if (m) {
                 m.cardData.status = 'accepted';
+                m.cardData.arrivedAt = Date.now() + (Number(m.cardData.eta) || 30) * 60000;
                 addTakeoutResponse(m, 'accepted');
                 addSystemNotice('对方确认了' + (m.cardData.mode === 'errand' ? '跑腿：' : '外卖：') + (m.cardData.food || '订单'));
                 renderMessages();
@@ -7055,6 +7061,74 @@
             direction: 'char', status: 'pending',
             footer: note || (isErrand ? '对方给你下了个跑腿单' : '对方给你点了外卖')
         });
+    }
+    // 外卖 / 商城到货提示：完全本地判断，不调用任何 API。
+    // 时间到了往聊天记录里补一条居中系统提示；同一条卡片只提示一次。
+    let __deliveryChecking = false;
+    function checkDeliveryArrivals() {
+        if (__deliveryChecking || !messages || !messages.length) return;
+        __deliveryChecking = true;
+        try {
+            const now = Date.now();
+            const notices = [];
+            let marked = false;
+            for (let i = 0; i < messages.length; i++) {
+                const m = messages[i];
+                if (!m || m.recalled || !m.isCard || !m.cardData) continue;
+                const cd = m.cardData;
+                if (cd.arrivedNotified) continue;
+                let due = 0, text = '';
+                if (cd.cardType === 'takeout' && cd.status === 'accepted' && !cd.response) {
+                    const etaMin = Number(cd.eta) || 0;
+                    due = Number(cd.arrivedAt) || (etaMin ? (Number(m.ts) || 0) + etaMin * 60000 : 0);
+                    if (due && now >= due) {
+                        text = m.type === 'left'
+                            ? '您的外卖已送达，请尽快食用'
+                            : '外卖已送达 ' + (displayName || 'TA') + ' 那里，记得提醒 TA 用餐';
+                    }
+                } else if (cd.cardType === 'gift') {
+                    const st = String(cd.status || '');
+                    if (!/退回|拒收|rejected|returned|cancel/i.test(st)) {
+                        const days = Number(cd.etaDays) || 0;
+                        due = Number(cd.arrivedAt) || (days ? (Number(cd.sentAt) || Number(m.ts) || 0) + days * 86400000 : 0);
+                        if (due && now >= due) {
+                            text = m.type === 'left'
+                                ? 'TA 寄来的礼物已送达，请查收'
+                                : '您的商城订单已送达，请查收';
+                        }
+                    }
+                }
+                if (!text || !due || now < due) continue;
+                cd.arrivedNotified = true;
+                marked = true;
+                // 很久以前的订单只补标记，不刷屏。
+                if (now - due <= 12 * 3600000) notices.push(text);
+            }
+            if (notices.length) {
+                notices.slice(0, 3).forEach(function (t) {
+                    try { addSystemNotice(t); } catch (e) {}
+                });
+            } else if (marked) {
+                try { saveMessages(); } catch (e) {}
+            }
+        } catch (e) {} finally {
+            __deliveryChecking = false;
+        }
+    }
+    let __deliveryWatchTimer = null;
+    function startDeliveryArrivalWatch() {
+        try { checkDeliveryArrivals(); } catch (e) {}
+        if (__deliveryWatchTimer) return;
+        __deliveryWatchTimer = setInterval(function () {
+            try { checkDeliveryArrivals(); } catch (e) {}
+        }, 120000);
+        try {
+            document.addEventListener('visibilitychange', function () {
+                if (document.visibilityState === 'visible') {
+                    try { checkDeliveryArrivals(); } catch (e) {}
+                }
+            });
+        } catch (e) {}
     }
     function handleLocationTag(payload, timeStr) {
         const place = String(payload || '').trim() || '位置';
@@ -7287,7 +7361,9 @@
             if (!item) return false;
             const itemName = item.name || '未命名照片';
             const desc = itemName + (item.desc ? '：' + item.desc : '');
-            const __typeLabel = item.type === 'live' ? '实况照片' : (item.type === 'video' ? '视频' : '图片');
+            const __typeLabel = (window.NanoAlbumStore && typeof NanoAlbumStore.typeLabel === 'function')
+                ? NanoAlbumStore.typeLabel(item.type, item.url)
+                : (item.type === 'live' ? '实况照片' : (item.type === 'video' ? '视频' : '图片'));
             lastAlbumSentNote = '「' + itemName + '」' + (item.desc ? ('：' + item.desc) : '') + '（' + __typeLabel + '）';
             if ((item.type === 'video' || item.type === 'live') && item.videoUrl) {
                 addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, {
@@ -7296,7 +7372,8 @@
                     video: true,
                     duration: item.duration || 0,
                     desc: desc,
-                    live: item.type === 'live'
+                    live: item.type === 'live',
+                    album: true
                 });
                 return true;
             }
@@ -7304,7 +7381,8 @@
             addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, {
                 url: item.url,
                 desc: desc,
-                live: item.type === 'live'
+                live: item.type === 'live',
+                album: true
             });
             return true;
         } catch (e) { return false; }
@@ -7352,6 +7430,7 @@
     function acceptTakeout(msg) {
         if (!msg || !msg.cardData) return;
         msg.cardData.status = 'accepted';
+        msg.cardData.arrivedAt = Date.now() + (Number(msg.cardData.eta) || 30) * 60000;
         addTakeoutResponse(msg, 'accepted');
         addSystemNotice('你确认收到外卖了：' + (msg.cardData.food || '外卖'));
         renderMessages();
@@ -9090,6 +9169,8 @@
                 } else if (tag.kind === 'emoji') {
                     const em = await findEmojiByName(tag.payload);
                     if (em && em.url) addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, { url: em.url, desc: '表情包', emojiName: em.name || '表情', isEmoji: true });
+                } else if (tag.kind === 'album') {
+                    try { await handleAlbumTag(String(tag.payload || ''), timeStr); } catch (e) {}
                 } else if (tag.kind === 'sharechat') {
                     await handleShareChatTag(tag.payload, timeStr);
                 } else if (tag.kind === 'recommendfriend') {
@@ -9128,6 +9209,7 @@
             if (cotOn) instr += '<think>……你的思考……</think>\n';
             instr += '每行一条气泡，共 1~3 条，每条 1~2 句、口语自然。\n';
             instr += '主动消息也要会看情况行动：如果语境合适，主动发一种最贴合的特殊卡片（语音 / 外卖 / 礼物 / 一起听 / 亲属卡 / 商城 / 转账等），按系统提示里的格式单独输出一个标签行；如果没有合适的时机，就只好好说话，不要为了凑格式硬塞，也不要只写“我给你点了/我转你”这种描述。对方在认真倾诉、吵架或情绪低落时，先哄人，不要用卡片敷衍。\n';
+            instr += '如果此刻有你正在经历的具体场景，或系统相册里有很贴合当下的照片，可以主动发一张：单独一行输出 [album:相册ID]（相册格式见系统提示），配一句自然的话说明为什么发；没有合适的就不要硬发。标「仅私聊」的相册只能在这里发给对方，不要公开。\n';
             instr += '极偶尔可以分享一件刚和朋友聊到的趣事：单独输出一行 [分享聊天:朋友名|发生了什么]，系统会生成聊天记录卡片；不要连续使用。\n';
             // 外国人主动消息：必须在正文里强制母语，中文只作为 || 后的翻译
             try {
@@ -9452,6 +9534,17 @@
         const __recentOwn = __momentRecentFor(displayName || charName || '角色', 3);
         const __recentOwnText = __recentOwn.map(function (p) { return String(p.text || '').replace(/\s+/g, ' ').slice(0, 120); }).filter(Boolean).join('\n');
         const __motifs = __momentMotifHints(__recentOwn.map(function (p) { return p.text; }), 8);
+        let __albumItems = [];
+        try {
+            if (window.NanoAlbumStore && typeof NanoAlbumStore.listPublicForChar === 'function') {
+                __albumItems = (await NanoAlbumStore.listPublicForChar(chatId)).filter(function (it) { return it && it.url; }).slice(0, 4);
+            }
+        } catch (e) {}
+        const __albumLines = __albumItems.map(function (it) {
+            return '- [album:' + it.id + '] ' + (it.name || '未命名照片')
+                + (it.desc ? ('：' + String(it.desc).slice(0, 80)) : '')
+                + '（' + autoMomentAlbumTypeLabel(it) + '）';
+        }).join('\n');
         let __recentChat = '';
         try {
             __recentChat = await __recentChatTextFor({ id: chatId, name: displayName || charName || '角色' }, 2);
@@ -9465,7 +9558,8 @@
             '如果你们此刻真的在同一个地方（同居、见面、约会、一起出门），可以偶尔发一点情侣日常：配图里自然带上 ' + uName + ' 的手、背影、侧脸、衣角、同款食物或并排的影子，也可以专门拍 ' + uName + ' 一个人的日常（在做饭、看书、睡觉的侧影或背影），文案像“和你们没老婆的说不清”这种只有你才会发的日常；不用每次都拍双人正脸。\n' +
             '如果文案只是抽象心情、观点或吐槽，没有具体画面，wantImage 必须写 false，不要硬配一张无关的图。\n' +
             'imagePrompt 必须写成可拍的具体画面：人物：…；地点：…；正在做什么：…；手里的东西 / 桌上有什么：…；光线 / 时间：…；景别（特写/中景/全景）：…。这些具体信息缺一半就不要配图，不要只写心情或氛围。\n' +
-            '只输出一个 JSON，不要多余内容：{"text":"动态文案","wantImage":true 或 false,"imagePrompt":"若想配图，描述和文案同一场景的照片画面；不配图则留空","location":"地点或空字符串"}';
+            (__albumLines ? ('【你的相册 · 可发朋友圈（优先）】\n' + __albumLines + '\n发朋友圈想配图时，优先从你的相册里选一张，albumId 填相册ID，text 必须和照片内容一致；文案可以很短，例如「和她。」「这里的风景好漂亮。」。相册里没有合适的再按 imagePrompt 自行描述。标「仅私聊」的不会出现在这里，绝对不要在公开动态里描述露骨画面。评论区要围绕照片细节和文案接话。\n') : '') +
+            '只输出一个 JSON，不要多余内容：{"text":"动态文案","wantImage":true 或 false,"imagePrompt":"若想配图，描述和文案同一场景的照片画面；不配图则留空","albumId":"相册ID或空字符串","location":"地点或空字符串"}';
         var __fi = momentCharForeign(characterData || {});
         if (__fi.foreign) {
             sys += '\n【外语格式】你是' + (__fi.nat || '外国') + '人，母语是' + __fi.lang + '。动态文案必须先用' + __fi.lang + '写一句，再换行用括号附中文翻译，例如：do you like me？\n（你爱我吗？）。不能只写中文。JSON 字符串里的换行必须写成 \\n 转义。';
@@ -9501,6 +9595,10 @@
         if (!content) return null;
         let obj = __parseMomentObj(content);
         if (!obj) return null;
+        if (obj.albumId) {
+            const item = __albumItems.find(function (it) { return it && String(it.id) === String(obj.albumId); });
+            if (item) obj.__albumItem = item;
+        }
         // 不复用自动重写：一次生成只调用一次 API。重复内容交给用户自己点刷新。
         return obj;
     }
@@ -9722,6 +9820,20 @@
         return { id: 'auto_npc_' + nn, name: n, avatar: '', isNpc: true };
     }
     // 一次 API 调用：让 3~5 条朋友圈（角色 + NPC）带点赞和评论
+    // 自动朋友圈：读取角色可公开的相册（公用 + 该角色专属，排除仅私聊）。
+    async function autoMomentAlbumMap(authors) {
+        const map = {};
+        if (!window.NanoAlbumStore || typeof NanoAlbumStore.listPublicForChar !== 'function') return map;
+        for (const a of (authors || [])) {
+            if (!a || !a.name) continue;
+            const cid = String(a.id || a.name);
+            try { map[cid] = (await NanoAlbumStore.listPublicForChar(cid)).filter(function (it) { return it && it.url; }).slice(0, 4); } catch (e) { map[cid] = []; }
+        }
+        return map;
+    }
+    function autoMomentAlbumTypeLabel(it) {
+        try { return NanoAlbumStore.typeLabel(it.type, it.url); } catch (e) { return '图片'; }
+    }
     async function generateAutoMomentBatch() {
         const config = await getApiConfig();
         if (!config || !config.mainUrl || !config.mainKey || !config.mainModel) return null;
@@ -9732,6 +9844,17 @@
         try { mem = String(__memHints || '').split('\n').filter(Boolean).slice(0, 8).join('\n'); } catch (e) {}
         const authors = pickMomentAuthors(5);
         const authorNames = authors.map(function (a) { return a.name; }).join('、');
+        const albumMap = await autoMomentAlbumMap(authors);
+        const albumLines = authors.map(function (a) {
+            const cid = String(a.id || a.name);
+            const items = (albumMap[cid] || []).filter(function (it) { return it && it.share !== 'private'; }).slice(0, 4);
+            if (!items.length) return '';
+            return '【' + a.name + ' 的相册 · 可发朋友圈】\n' + items.map(function (it) {
+                return '- [album:' + it.id + '] ' + (it.name || '未命名照片')
+                    + (it.desc ? ('：' + String(it.desc).slice(0, 80)) : '')
+                    + '（' + autoMomentAlbumTypeLabel(it) + '）';
+            }).join('\n');
+        }).filter(Boolean).join('\n\n');
         const __recentMap = {};
         const __motifMap = {};
         authors.forEach(function (a) {
@@ -9797,8 +9920,9 @@
             + '【图文一致 · 最高优先级】每条动态的 imagePrompt 必须和它的 text 描述同一件事、同一个瞬间：地点、动作、食物、物品和氛围都要对得上；不要文案写 A、配图拍 B。如果作者和用户真的在同一个地方，可以偶尔写情侣日常，配图自然带上用户的手、背影、侧脸、衣角、同款食物或并排的影子，也可以专门拍用户一个人的日常（做饭、看书、睡觉的侧影或背影）；文案可以说得生活化一点，但不要低俗、不要暴露隐私。若 text 只是抽象心情/观点/吐槽，没有具体画面，wantImage 必须写 false，不要硬配图。\n'
             + (foreignAuthors.length ? ('【外语发帖】' + foreignAuthors.map(function (x) { return x.name + '（' + (x.info.nat || '外国') + '，母语 ' + x.info.lang + '）'; }).join('、') + '：动态文案必须先用母语写一句，再换行用括号附中文翻译，例如：do you like me？\n（你爱我吗？）；评论也要「外语原文（中文翻译）」，NPC 大多是 TA 国家的朋友。\n') : '')
             + '【可拍画面】每条 imagePrompt 必须写成具体画面：人物：…；地点：…；正在做什么：…；手里的东西 / 桌上有什么：…；光线 / 时间：…；景别（特写/中景/全景）：…。缺具体信息就不要配图，不要只写心情或氛围。\n'
+            + (albumLines ? ('【角色相册 · 可发朋友圈（优先选用）】\n' + albumLines + '\n如果某条动态要配图，优先从该作者自己的相册里选一张，albumId 填相册ID，text 必须和照片内容一致；文案可以很短，例如「和她。」「这里的风景好漂亮。」。相册里没有合适的再按 imagePrompt 自行描述。标「仅私聊」的不会出现在这里，绝对不要在公开动态里描述露骨画面。评论区要围绕照片细节和文案接话，不要泛泛夸。\n') : '')
             + 'JSON 字符串里的换行必须写成 \\n 转义。\n'
-            + '只输出一个 JSON 数组，不要多余内容：[{"author":"发动态的人名（优先使用名单里的名字，不足时可是合理 NPC）","text":"动态文案","wantImage":true 或 false,"imagePrompt":"若想配图，描述这张照片的画面；不配图则留空","location":"地点或空字符串","likes":["点赞者名字"],"comments":[{"user":"评论者名字","toUser":"回复对象名字，没有就留空","text":"评论内容"}]}]';
+            + '只输出一个 JSON 数组，不要多余内容：[{"author":"发动态的人名（优先使用名单里的名字，不足时可是合理 NPC）","text":"动态文案","wantImage":true 或 false,"imagePrompt":"若想配图，描述这张照片的画面；不配图则留空","albumId":"相册ID或空字符串","location":"地点或空字符串","likes":["点赞者名字"],"comments":[{"user":"评论者名字","toUser":"回复对象名字，没有就留空","text":"评论内容"}]}]';
         try { if (window.NanoPrompts && NanoPrompts.appendTo) sys = NanoPrompts.appendTo(sys, 'moments', { keepFormat: true }); } catch (e) {}
         const userMsg = '【朋友圈成员与人设】\n' + authorInfo + '\n\n'
             + __relInfo + '\n\n'
@@ -9828,6 +9952,14 @@
             return !recent.some(function (r) { return __cleanText(r) === t; });
         });
         arr = filterMomentInteractionsByGraph(arr.slice(0, 5), authors);
+        arr.forEach(function (o) {
+            if (!o || !o.albumId) return;
+            const au = authors.find(function (a) { return momentNameKey(a.name) === momentNameKey(o.author); });
+            if (!au) return;
+            const cid = String(au.id || au.name);
+            const item = (albumMap[cid] || []).find(function (it) { return it && String(it.id) === String(o.albumId); });
+            if (item) o.__albumItem = item;
+        });
         return arr.length ? { items: arr, authors: authors } : null;
     }
     async function ensureAutoInteractions(posts, names) {
@@ -9960,25 +10092,32 @@
                     }
                     comments.push({ user: u, toUser: to, text: String(txt).trim().slice(0, 120) });
                 });
+                const albumItem = (obj.__albumItem && obj.__albumItem.url) ? obj.__albumItem : null;
                 const post = {
                     id: 'auto_' + (nowMs + k) + '_' + Math.random().toString(36).slice(2, 5),
                     author: au.name,
                     avatar: au.avatar || '',
                     text: String(obj.text || '').slice(0, 500),
                     images: [],
+                    albumId: albumItem ? albumItem.id : '',
                     // 时间错开：最后一条是现在，往前每条间隔约 1.5~3 小时
                     time: new Date(nowMs - (arr.length - 1 - k) * (1.5 + Math.random() * 1.5) * 3600 * 1000).toISOString(),
                     location: obj.location || '',
                     likes: likes,
                     comments: comments.slice(0, 8)
                 };
+                // 有相册原图就直接用原图，不再调用生图 API。
+                if (albumItem) {
+                    post.images = [albumItem.url];
+                    post.genPrompt = albumItem.name || albumItem.desc || '';
+                }
                 // 只给当前角色（有锁脸/头像参照）真正生图，其他角色用文字照片兜底
                 const isCurrent = String(au.id) === String(chatId);
-                // 严格按「朋友圈生图频率」判断：到点才真生图，模型想要图也不能绕过频率。
-                if (allowMomentImage && isCurrent && momentImageRoundDue()) {
+                // 模型明确要图就直接生成；相册里有图时优先用相册，不再等频率。
+                if (!albumItem && allowMomentImage && isCurrent && wantImage) {
                     try { const url = await generateImage(buildImagePrompt(imgPrompt)); if (url) { post.images = [url]; post.genPrompt = imgPrompt; } } catch (e) {}
                 }
-                if (wantImage && (!post.images || !post.images.length)) post.imageText = imgPrompt;
+                if (!albumItem && wantImage && (!post.images || !post.images.length)) post.imageText = imgPrompt;
                 post.maskId = getCurrentMaskId();
                 await saveMomentPost(post);
                 created.push(post);
@@ -10007,12 +10146,14 @@
         try {
             const obj = await generateAutoMoment();
             if (!obj) return;
+            const albumItem = (obj.__albumItem && obj.__albumItem.url) ? obj.__albumItem : null;
             const post = {
                 id: 'auto_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
                 author: displayName || chatName || '角色',
                 avatar: avatarSrc || '',
                 text: String(obj.text || '').slice(0, 500),
                 images: [],
+                albumId: albumItem ? albumItem.id : '',
                 time: new Date().toISOString(),
                 location: obj.location || '',
                 likes: [],
@@ -10021,15 +10162,19 @@
             const wantImage = !!obj.wantImage;
             const imgPrompt = String(obj.imagePrompt || obj.text || '').trim();
             const allowMomentImage = getChatSetting('allowImage', false) && getChatSetting('allowMomentImage', false);
-            // 开启了朋友圈生图：严格按设置的频率判断是否到点，模型想要图也不绕过频率。
-            if (allowMomentImage && momentImageRoundDue()) {
+            if (albumItem) {
+                post.images = [albumItem.url || albumItem.videoUrl];
+                post.genPrompt = albumItem.name || albumItem.desc || '';
+            }
+            // 开启了朋友圈生图：模型明确要图就直接生成；相册里没有图时不再先退化成文字图。
+            if (!albumItem && allowMomentImage && wantImage) {
                 try {
                     const url = await generateImage(buildImagePrompt(imgPrompt));
                     if (url) { post.images = [url]; post.genPrompt = imgPrompt; }
                 } catch (e) {}
             }
             // 没开启生图但想要照片：用文字照片（白色正方形 + 黑色文字描述）
-            if (wantImage && (!post.images || !post.images.length)) post.imageText = imgPrompt;
+            if (!albumItem && wantImage && (!post.images || !post.images.length)) post.imageText = imgPrompt;
             post.maskId = getCurrentMaskId();
             await saveMomentPost(post);
             await completeAutoMoment(post, [{ id: chatId, name: post.author, avatar: post.avatar || '' }]);
@@ -10051,6 +10196,7 @@
         try {
             const obj = await generateAutoMoment();
             if (!obj) return;
+            const albumItem = (obj.__albumItem && obj.__albumItem.url) ? obj.__albumItem : null;
             const cap = String(obj.text || '').slice(0, 200);
             const prompt = String(obj.imagePrompt || obj.text || '随手拍').slice(0, 100);
             const post = {
@@ -10059,6 +10205,7 @@
                 avatar: avatarSrc || '',
                 text: cap,
                 images: [],
+                albumId: albumItem ? albumItem.id : '',
                 time: new Date().toISOString(),
                 location: obj.location || '',
                 likes: [],
@@ -10066,14 +10213,18 @@
                 isPhoto: true
             };
             const allowMomentImage = getChatSetting('allowImage', false) && getChatSetting('allowMomentImage', false);
-            // 照片动态同样受「朋友圈生图频率」控制；没到点就退回文字照片。
-            if (allowMomentImage && momentImageRoundDue()) {
+            if (albumItem) {
+                post.images = [albumItem.url];
+                post.genPrompt = albumItem.name || albumItem.desc || '';
+            }
+            // 照片动态：模型要照片就直接生成；没有相册图时不再先退化成文字照片。
+            if (!albumItem && allowMomentImage) {
                 try {
                     const url = await generateImage(buildImagePrompt(prompt));
                     if (url) { post.images = [url]; post.genPrompt = prompt; }
                 } catch (e) {}
             }
-            if (!post.images || !post.images.length) post.imageText = prompt;
+            if (!albumItem && (!post.images || !post.images.length)) post.imageText = prompt;
             post.maskId = getCurrentMaskId();
             await saveMomentPost(post);
             await completeAutoMoment(post, [{ id: chatId, name: post.author, avatar: post.avatar || '' }]);
@@ -14808,6 +14959,7 @@
             }
             addScheduleChangeCard(__schedChanges, timeStr);
             saveMessages();
+            try { checkDeliveryArrivals(); } catch (e) {}
             return;
         }
 
@@ -14999,6 +15151,7 @@
                 } catch (e) {}
             }
             addScheduleChangeCard(__schedChanges, timeStr);
+            try { checkDeliveryArrivals(); } catch (e) {}
             // 本轮只有表情包/卡片/撤回消息时，思维链可能一直没被消费：补挂到本轮第一条角色消息上。
             if (pendingTurnThink) {
                 let __firstTurnLeft = null;
@@ -19203,6 +19356,7 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
                 saveMessages();
             }
             isStorageReady = true;
+            try { startDeliveryArrivalWatch(); } catch (e) {}
             try { consumePendingOfflineReturn(); } catch (e) {}
             if (isNanoChat && messages.length === 0) ensureNanoWelcome();
             try { consumeNanoPrefill(); } catch (e) {}

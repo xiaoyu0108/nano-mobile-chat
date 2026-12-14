@@ -967,6 +967,16 @@
       font-size: 13px;
       line-height: 1.7;
     }
+
+    /* 主页内容多时（相册等功能卡）允许上下滚动，避免被底部 Dock 遮住后滑不动 */
+    #page-profile {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+    #page-profile > * {
+      flex: 0 0 auto;
+    }
   </style>
 </head>
 <body class="nano-chat">
