@@ -1744,6 +1744,7 @@
         var lockP = (window.NanoFaceLock && NanoFaceLock.build)
             ? Promise.resolve(NanoFaceLock.build(member.id, desc, {
                 charName: member.nick || member.name || '',
+                char: member || null,
                 extraIds: extraIds,
                 groupOnline: true,
                 nameOf: function(id){

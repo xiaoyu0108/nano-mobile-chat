@@ -1414,6 +1414,9 @@ const APP_ICONS = {
         enablePush().then(function (ok) { if (!ok) t.checked = false; });
       } else if (NP && NP.disable) {
         Promise.resolve(NP.disable()).then(function () {
+          // 关闭后立刻让已打开的聊天页把服务端自动推送配置改成 enabled:false，
+          // 否则 Worker 可能继续生成 pending，回到前台时又被补拉成通知。
+          try { nudgeAutoPushResync(); } catch (e) {}
           toast('Web Push 已关闭');
           refreshPush();
         }).catch(function () { t.checked = true; });

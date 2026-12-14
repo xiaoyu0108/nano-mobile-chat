@@ -1305,6 +1305,7 @@
             if (opts && opts.charId && window.NanoFaceLock && NanoFaceLock.build) {
                 var lock = await NanoFaceLock.build(opts.charId, promptText, {
                     charName: (opts.char && opts.char.name) || '',
+                    char: opts.char || null,
                     maxRefs: 4
                 });
                 if (lock.faceRef) faceRef = lock.faceRef;

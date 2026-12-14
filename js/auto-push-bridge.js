@@ -312,8 +312,15 @@
         }, delay);
     }
 
+    function pushUserDisabled() {
+        try { return localStorage.getItem('nano_push_user_disabled') === '1'; } catch (e) { return false; }
+    }
+
     async function pull(force) {
         if (busy) return;
+        // 用户手动关闭 Web Push 后：不再从服务端拉待推送消息/弹本地通知，
+        // 避免「关了 Web Push 还能收到推送」（服务端旧 pending 被前台补拉出来）。
+        if (pushUserDisabled()) return;
         var uid = currentUserId();
         if (!uid) return;
         if (!force && Date.now() - lastPull < 60000) return;

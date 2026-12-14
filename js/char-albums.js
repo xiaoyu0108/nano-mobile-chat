@@ -249,9 +249,15 @@
   }
 
   function mediaThumb(it) {
-    if (!it.url) {
+    if (!it.url && !it.videoUrl) {
       return '<div class="album-thumb album-thumb-empty">' + (it.type === 'video' ? '视频' : (it.type === 'live' ? '实况' : '图片')) + '</div>';
     }
+    if (it.type === 'live' && it.videoUrl) {
+      return '<video class="album-thumb" src="' + esc(it.videoUrl) + '"'
+        + (it.url ? (' poster="' + esc(it.url) + '"') : '')
+        + ' muted loop autoplay playsinline preload="metadata"></video>';
+    }
+    if (!it.url) return '<div class="album-thumb album-thumb-empty">视频</div>';
     return '<img class="album-thumb" src="' + esc(it.url || '') + '" alt="">';
   }
 
@@ -399,10 +405,17 @@
     img.hidden = false; vid.hidden = true;
     try { vid.pause(); vid.removeAttribute('src'); } catch (e) {}
     if ((it.type === 'video' || it.type === 'live') && it.videoUrl) {
+      const live = it.type === 'live';
       vid.hidden = false;
       vid.src = it.videoUrl;
       if (it.url) vid.poster = it.url;
       img.hidden = true;
+      if (live) {
+        vid.muted = true; vid.loop = true; vid.autoplay = true; vid.controls = false; vid.playsInline = true;
+        vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+      } else {
+        vid.muted = false; vid.loop = false; vid.controls = true;
+      }
       try { vid.play().catch(function () {}); } catch (e) {}
     } else {
       img.src = it.url;
@@ -482,9 +495,17 @@
     if (!draft.url) { box.hidden = true; return; }
     box.hidden = false;
     if ((draft.type === 'video' || draft.type === 'live') && draft.videoUrl) {
+      const live = draft.type === 'live';
       img.hidden = true; vid.hidden = false;
       vid.src = draft.videoUrl;
       if (draft.url) vid.poster = draft.url;
+      if (live) {
+        vid.muted = true; vid.loop = true; vid.autoplay = true; vid.controls = false; vid.playsInline = true;
+        vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+        try { vid.play().catch(function () {}); } catch (e) {}
+      } else {
+        vid.muted = false; vid.loop = false; vid.controls = true;
+      }
     } else {
       vid.hidden = true; img.hidden = false;
       img.src = draft.url;
@@ -539,6 +560,9 @@
     const type = $('albumType').value === 'live' ? 'live' : ($('albumType').value === 'video' ? 'video' : 'image');
     const charId = $('albumChar').value;
     if (!draft.url && !draft.videoUrl) { toast('请先选择图片 / 视频'); return; }
+    const isGifLive = /^data:image\/gif/i.test(draft.url || '');
+    if (type === 'live' && !draft.videoUrl && !isGifLive) { toast('实况照片需要再选「实况动态」视频；只有静态图请选「图片」，或直接上传 GIF 动图'); return; }
+    if (type === 'video' && !draft.videoUrl) { toast('请先选择视频'); return; }
     if (scope === 'char' && !charId) { toast('请选择角色'); return; }
     const name = $('albumName').value.trim();
     const obj = {

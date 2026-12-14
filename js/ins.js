@@ -469,6 +469,7 @@ async function generateInsImage(prompt, opts) {
     try {
       const lock = await NanoFaceLock.build(opts.charId, prompt, {
         charName: (opts.char && opts.char.name) || '',
+        char: opts.char || null,
         maxRefs: 4
       });
       if (lock.faceRef) faceRef = lock.faceRef;

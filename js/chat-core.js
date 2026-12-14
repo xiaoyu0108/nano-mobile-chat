@@ -2734,6 +2734,7 @@
                             emojiName: msg.imageData.emojiName,
                             isEmoji: msg.imageData.isEmoji || false,
                             video: msg.imageData.video || false,
+                            live: msg.imageData.live || false,
                             duration: msg.imageData.duration || 0,
                             avatarOffer: msg.imageData.avatarOffer ? {
                                 status: msg.imageData.avatarOffer.status || 'pending',
@@ -2776,7 +2777,7 @@
                             transcript: msg.transcript || null,
                             translation: msg.translation || null,
                             // 兜底副本也要保留「表情包」标记，否则 localStorage 满时聊天列表里表情包会变成「图片」
-                            imageData: msg.imageData ? { textImage: msg.imageData.textImage, desc: msg.imageData.desc, emojiName: msg.imageData.emojiName, isEmoji: msg.imageData.isEmoji || false, video: msg.imageData.video || false, duration: msg.imageData.duration || 0 } : null,
+                            imageData: msg.imageData ? { textImage: msg.imageData.textImage, desc: msg.imageData.desc, emojiName: msg.imageData.emojiName, isEmoji: msg.imageData.isEmoji || false, video: msg.imageData.video || false, live: msg.imageData.live || false, duration: msg.imageData.duration || 0 } : null,
                             linkPreview: msg.linkPreview ? { url: msg.linkPreview.url, site: msg.linkPreview.site, title: msg.linkPreview.title, desc: msg.linkPreview.desc, image: msg.linkPreview.image, imageMsgId: msg.linkPreview.imageMsgId || '', price: msg.linkPreview.price } : null,
                             think: msg.think || null,
                         tools: (msg.tools && msg.tools.length) ? msg.tools : null,
@@ -5141,27 +5142,57 @@
                 });
                 content.appendChild(tib);
             } else if (imageData && imageData.video && imageData.url) {
+                const isLive = !!(imageData.live);
                 const vb = document.createElement('div');
-                vb.className = 'image-bubble video ' + type;
+                vb.className = 'image-bubble video ' + type + (isLive ? ' live' : '');
                 const video = document.createElement('video');
                 const vurl = imageData.url;
+                const tryPlay = function () {
+                    if (!isLive) return;
+                    try { video.play().catch(function () {}); } catch (e) {}
+                };
                 if (/^data:/i.test(vurl)) {
                     try {
                         fetch(vurl).then(function (r) { return r.blob(); }).then(function (b) {
                             try { video.src = URL.createObjectURL(b); } catch (e) { video.src = vurl; }
-                        }).catch(function () { video.src = vurl; });
-                    } catch (e) { video.src = vurl; }
+                            tryPlay();
+                        }).catch(function () { video.src = vurl; tryPlay(); });
+                    } catch (e) { video.src = vurl; tryPlay(); }
                 } else {
                     video.src = vurl;
                 }
                 if (imageData.poster) video.poster = imageData.poster;
-                video.controls = true;
-                video.preload = 'metadata';
-                video.setAttribute('playsinline', '');
-                video.setAttribute('webkit-playsinline', '');
+                if (isLive) {
+                    // 实况照片：像动图一样静音自动循环播放，不再是静态封面等点击
+                    video.muted = true;
+                    video.defaultMuted = true;
+                    video.loop = true;
+                    video.autoplay = true;
+                    video.controls = false;
+                    video.playsInline = true;
+                    video.setAttribute('muted', '');
+                    video.setAttribute('playsinline', '');
+                    video.setAttribute('webkit-playsinline', '');
+                    video.addEventListener('loadeddata', tryPlay);
+                    video.addEventListener('canplay', tryPlay);
+                    vb.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        if (video.paused) tryPlay(); else { try { video.pause(); } catch (err) {} }
+                    });
+                    const liveBadge = document.createElement('span');
+                    liveBadge.className = 'live-badge';
+                    liveBadge.textContent = 'LIVE';
+                    vb.appendChild(liveBadge);
+                    setTimeout(tryPlay, 80);
+                } else {
+                    video.controls = true;
+                    video.preload = 'metadata';
+                    video.setAttribute('playsinline', '');
+                    video.setAttribute('webkit-playsinline', '');
+                }
                 vb.appendChild(video);
                 const secs = Math.max(0, Math.round(Number(imageData.duration) || 0));
-                if (secs) {
+                if (secs && !isLive) {
                     const dur = document.createElement('span');
                     dur.className = 'video-duration';
                     dur.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
@@ -6366,19 +6397,14 @@
         const msg = messages.find(m => m.id === msgId);
         if (!msg) return;
         const raw = overridePrompt || (msg.imageData && (msg.imageData.genPrompt || msg.imageData.desc)) || '图片';
-        try {
-            const url = await generateImage(buildImagePrompt(raw));
-            msg.imageData = { url: url, desc: raw, genPrompt: raw };
-            msg.isImage = true;
-            msg.text = '';
-        } catch (e) {
-            showAlert('生图失败', String(e));
-            msg.imageData = { textImage: true, desc: raw };
-            msg.isImage = true;
-            msg.text = raw;
-        }
-        renderMessages();
+        // 重roll不走 generateImage（会弹底部“正在输入”并阻塞聊天）：
+        // 直接在原相框里显示加载动画，后台调用生图 API，生成完原地替换。
+        msg.isImage = true;
+        msg.text = '';
+        msg.imageData = { loading: true, desc: raw, genPrompt: raw };
+        renderMessages('keep');
         saveMessages();
+        startBackgroundImage(msgId, raw, raw);
     }
 
     // 只替换一行的 DOM，用于图片占位完成后原地更新，避免整页重绘导致滚动位置跳动。
@@ -11523,7 +11549,7 @@
         const cast = imageCastOf(descText);
         const sceneOnly = (cast ? (!cast.char && !cast.user) : (sceneish && !portraitish && !personish));
         const charPresent = cast ? !!cast.char : !sceneOnly;
-        const userPresent = cast ? !!cast.user : /我们|两人|一起|和我|跟你|和你|双人|合影/.test(descText);
+        const userPresent = cast ? !!cast.user : /我们|两人|一起|和(?:我|你)(?!的)|跟你|双人|合影/.test(descText);
         const castCharName = String((characterData && characterData.name) || chatName || '角色');
         const castUser = (typeof getCurrentUser === 'function' && getCurrentUser()) || null;
         const castUserName = String((castUser && castUser.name) || '用户');
@@ -11562,7 +11588,9 @@
         if (subject) parts.push(subject);
         if (faceNote) parts.push(faceNote);
         if (!sceneOnly) {
-            parts.push('【人物严格对应】画面描述里的第一人称（我/自己）指 char「' + castCharName + '」，第二人称（你）指 user「' + castUserName + '」。每个角色的性别、发色、发型、瞳色和服装必须严格按各自设定绘制，禁止互换，禁止把不同角色的特征混到同一个人身上。');
+            parts.push('【人物严格对应】画面描述里的第一人称（我/自己）指 char「' + castCharName + '」'
+                + (userPresent ? ('，第二人称（你）指 user「' + castUserName + '」') : '')
+                + '。每个角色的性别、发色、发型、瞳色和服装必须严格按各自设定绘制，禁止互换，禁止把不同角色的特征混到同一个人身上。');
             parts.push('【单张画面】只画这一轮最有张力的一个瞬间，不要分镜、多格、连环画、拼图或电影分镜；如果本轮有多个阶段，只选着墨最多、最能代表角色关系和情绪的那一幕。');
         }
         if (!sceneOnly && !hasShot) parts.push(angleNote);
@@ -11570,7 +11598,7 @@
         const ctx = recentImageContext(descText);
         if (ctx) parts.push('【最近的对话上下文，只用于画面参考】\n' + ctx);
         const labeledDesc = rewriteDescPeople(descText, castCharName, castUserName, charPresent, userPresent);
-        if (labeledDesc) parts.push(labeledDesc);
+        if (labeledDesc) parts.push('【画面描述】' + labeledDesc);
         return parts.join('\n');
     }
 
@@ -11588,6 +11616,14 @@
     function isTextImageRequest(text) {
         if (!text) return false;
         return /文字图|文字图片|文字截图|文字图片/.test(String(text));
+    }
+    // 兜底：模型偶尔会误把“照片画面描述”写成 [文字图:...]；这种明显是照片描述，应该去生图而不是变文字图。
+    function looksLikePhotoDescription(text) {
+        const t = String(text || '').trim();
+        if (!t) return false;
+        if (/^(?:【)?人物\s*[：:]/.test(t)) return true;
+        if (/(自拍|对镜拍|他拍|半身照|全身照|特写|镜头|画面|背景|光线|穿着|戴着|手抓|眼神|唇钉|特效|站在|坐在|躺在|靠在|回头|侧脸|正脸)/.test(t)) return true;
+        return t.length >= 45 && /(照片|自拍|画面|镜头|人物|动作|表情|衣服|头发)/.test(t);
     }
     // 从「发张写着我爱你的文字图」这类请求里尽量抽出要展示的文字
     function deriveTextImageContent(text) {
@@ -11700,7 +11736,8 @@
                 lock = await NanoFaceLock.build(chatId, prompt, {
                     charName: (characterData && characterData.name) || chatName || '',
                     userName: (getCurrentUser() && getCurrentUser().name) || '用户本人',
-                    maxRefs: 6
+                    maxRefs: 6,
+                    char: characterData || null
                 });
                 if (lock.refs && lock.refs.length) {
                     faceRefs = lock.refs.slice();
@@ -14517,14 +14554,9 @@
         let turnImageSent = false;
         async function emitImageBubble(payload, force) {
             const desc = String(payload || '').trim() || '一张自然、真实的生活照';
+            // 以角色设置里的「允许生图」为准：没开启就发文字图；开启了才出相框并后台生图。
             const allowImage = getChatSetting('allowImage', false);
-            // 只要配了生图模型就走 API；用户明确要照片时更不应该先退化成文字图。
-            let hasImgApi = false;
-            try {
-                const cfg = await getApiConfig();
-                hasImgApi = !!(cfg && cfg.imgUrl && (cfg.imgKey || String(cfg.imgApiMode || '').toLowerCase() === 'nai-proxy'));
-            } catch (e) {}
-            if (allowImage || force || hasImgApi) {
+            if (allowImage) {
                 // 先立刻插入占位图片气泡，再在后台生成并原地替换。这样生图站很慢时
                 // 也不会卡住后面的文字气泡，用户可以继续发消息。
                 const row = addMessage('left', '', timeStr, null, false, false, null, null, null,
@@ -14829,8 +14861,12 @@
                         // 不再自动额外调用一次 API 去翻译语音：外语原文照常显示，
                         // 需要中文时由用户点「翻译」再单独触发。
                     } else if (tag.kind === 'textimage') {
-                        addMessage('left', '', timeStr, null, false, false, null, null, null,
-                            null, false, null, true, { textImage: true, desc: tag.payload || '一张文字图' });
+                        if (looksLikePhotoDescription(tag.payload)) {
+                            await emitImageBubble(tag.payload || '一张照片', true);
+                        } else {
+                            addMessage('left', '', timeStr, null, false, false, null, null, null,
+                                null, false, null, true, { textImage: true, desc: tag.payload || '一张文字图' });
+                        }
                         turnImageSent = true;
                     } else if (tag.kind === 'image') {
                         // 情绪/深度对话里仍偶尔硬塞自拍：直接丢弃；但用户明确要照片时必须发。
@@ -15007,9 +15043,13 @@
                             var isVideoCall = /视频|video/i.test(String(tag.payload || ''));
                             triggerIncomingCall(isVideoCall ? '视频通话' : '通话', isVideoCall);
                         } else if (tag.kind === 'textimage') {
-                            // 角色主动发「文字图」：白底黑字，不调用生图 API
-                            addMessage('left', '', timeStr, null, false, false, null, null, null,
-                                null, false, null, true, { textImage: true, desc: tag.payload || '' });
+                            // 角色主动发「文字图」：白底黑字，不调用生图 API；但如果是照片描述，走生图。
+                            if (looksLikePhotoDescription(tag.payload)) {
+                                await emitImageBubble(tag.payload || '一张照片', true);
+                            } else {
+                                addMessage('left', '', timeStr, null, false, false, null, null, null,
+                                    null, false, null, true, { textImage: true, desc: tag.payload || '' });
+                            }
                             turnImageSent = true;
                         } else if (tag.kind === 'image') {
                             // 情绪/深度对话中模型仍偶尔硬塞自拍：这里直接丢弃，避免答非所问。
@@ -16914,7 +16954,7 @@
                 saveMessages();
                 return;
             }
-            if (isImageRequest(lastUserMsg.text)) {
+            if (getChatSetting('allowImage', false) && isImageRequest(lastUserMsg.text)) {
                 const now = new Date();
                 const h = String(now.getHours()).padStart(2, '0');
                 const m = String(now.getMinutes()).padStart(2, '0');

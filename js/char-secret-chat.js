@@ -68,9 +68,11 @@
         var mask = homeMask();
         var mid = String(mask.id || '');
         // 和聊天列表保持一致：优先取 bindUser === 当前 user 的全部角色（含 NPC / 小号）
+        // 没有 bindUser 的旧角色也归当前 user（和角色页的迁移逻辑一致），否则好友名片会误报“没有角色”。
         var out = mid ? chars.filter(function (c) {
-            return c && String(c.bindUser) === mid && !c.nanoAssistant;
+            return c && !c.nanoAssistant && (!c.bindUser || String(c.bindUser) === mid);
         }) : [];
+        if (!out.length) out = chars.filter(function (c) { return c && !c.nanoAssistant && !c.bindUser; });
         // 兼容旧数据：mask.bindChars 里可能是 id，也可能是名字
         if (!out.length) {
             var binds = Array.isArray(mask.bindChars) ? mask.bindChars.map(String) : [];

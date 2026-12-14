@@ -424,7 +424,15 @@
   // 返回：refs（按提示词顺序）、labels、faceRef（兼容只收单图的网关）、note
   async function buildFaceLocks(charId, prompt, opts) {
     opts = opts || {};
-    var text = String(prompt || '');
+    var rawText = String(prompt || '');
+    // 聊天生图会把整段提示词（含【人物严格对应】等说明、最近对话上下文）交给生图模型；
+    // 但判断“画面里到底有谁”只能看真正的画面描述，不能用说明文字里的“你/user/用户”误判。
+    var sceneMarker = '【画面描述】';
+    var sceneAt = rawText.indexOf(sceneMarker);
+    var text = sceneAt >= 0
+      ? rawText.slice(sceneAt + sceneMarker.length).replace(/^[\s\n]+/, '')
+      : rawText;
+    text = text.replace(/【人物严格对应】[^\n]*/g, '').replace(/【最近的对话上下文[^\n]*/g, '');
     var maxRefs = Math.max(1, Math.min(6, parseInt(opts.maxRefs, 10) || 4));
     var mode = String(await chatSettingAsync(charId, 'coupleFaceMode', 'none') || 'none');
     var charRef = '';
@@ -440,6 +448,8 @@
     for (var ci = 0; ci < chars.length; ci++) {
       if (chars[ci] && String(chars[ci].id) === String(charId)) { charObj = chars[ci]; break; }
     }
+    // 调用方直接传了角色对象时优先兜底，避免 chatId 与角色 id 不一致时读不到人设/性别。
+    if (!charObj && opts.char) charObj = opts.char;
     if (charObj && charObj.name && charName === '当前角色') charName = String(charObj.name);
     // 出场人物优先读 AI 写好的「人物：...」。没有才用关键词兜底。
     var mm = text.match(/(?:^|[\n。；;])\s*(?:【)?人物(?:】)?[：:]\s*([^\n。；;]+)/);
@@ -498,7 +508,8 @@
         // 第一人称/第二人称互称：角色说“你”时 user 在画面里，说“我”时 char 在画面里。
         // 不能只靠「和你/我们」这类词组，否则「我看着你」会把 user 的外貌整段漏掉。
         // 线上线下的 NAI 生图都要按人称补齐 char / user 的外貌。
-        if (/(你|您)/.test(text)) userPresent = true;
+        // 但单人/自拍/明确不在身边时，就算文案里出现“你”也不能把 user 塞进画面。
+        if (/(你|您)/.test(text) && !hasAbsent && !enSolo.test(text)) userPresent = true;
         if (/(我|自己)/.test(text)) charPresent = true;
         // 没有「人物：」标记时，异地/异国默认不把用户画进同一张照片；真的见面/在一起/同行才例外。
         var cross = isCrossCountryMask(mask, charObj) || hasRemoteFlag(charId);
@@ -622,7 +633,12 @@
             charLookFallback = appearanceSnippet(charObj && (charObj.imagePrompt || charObj.appearance || charObj.setting || charObj.desc || charObj.persona));
           } catch (e) {}
         }
-        var charCaption = appendGenderTag(charLook || charLookFallback, charGender);
+        var charLookRaw = charLook || charLookFallback;
+        var charCaption = appendGenderTag(charLookRaw, charGender);
+        if (charGender) {
+          var gLabel = charGender === 'male' ? '男性（male）' : '女性（female）';
+          charCaption = '性别：' + gLabel + (charCaption ? ('；' + charCaption) : '');
+        }
         if (charLook) {
           if (!charHasRef) lookParts.push(charName + '：' + charLook);
         }
