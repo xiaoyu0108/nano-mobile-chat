@@ -57,25 +57,32 @@
   }
 
   function read() {
-    var data = { activeId: '', presets: [] };
+    var data = { activeId: '', activeOnlineId: '', activeOfflineId: '', presets: [] };
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         var parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
           data.activeId = str(parsed.activeId);
+          data.activeOnlineId = parsed.activeOnlineId !== undefined ? str(parsed.activeOnlineId) : data.activeId;
+          data.activeOfflineId = parsed.activeOfflineId !== undefined ? str(parsed.activeOfflineId) : data.activeId;
           data.presets = Array.isArray(parsed.presets) ? parsed.presets.map(normalize) : [];
         }
       }
-    } catch (e) { data = { activeId: '', presets: [] }; }
-    if (data.activeId && !data.presets.some(function (p) { return p.id === data.activeId; })) data.activeId = '';
+    } catch (e) { data = { activeId: '', activeOnlineId: '', activeOfflineId: '', presets: [] }; }
+    var has = function (id) { return !!id && data.presets.some(function (p) { return p.id === id; }); };
+    if (data.activeOnlineId && !has(data.activeOnlineId)) data.activeOnlineId = '';
+    if (data.activeOfflineId && !has(data.activeOfflineId)) data.activeOfflineId = '';
+    data.activeId = data.activeOnlineId || data.activeOfflineId || '';
     return data;
   }
 
   function write(data) {
-    data = data && typeof data === 'object' ? data : { activeId: '', presets: [] };
+    data = data && typeof data === 'object' ? data : { presets: [] };
     data.presets = Array.isArray(data.presets) ? data.presets.map(normalize) : [];
-    data.activeId = str(data.activeId);
+    data.activeOnlineId = str(data.activeOnlineId);
+    data.activeOfflineId = str(data.activeOfflineId);
+    data.activeId = data.activeOnlineId || data.activeOfflineId || '';
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
     return data;
   }
@@ -90,28 +97,24 @@
 
   function active() {
     var data = read();
-    if (!data.activeId) return null;
-    return data.presets.filter(function (p) { return p.id === data.activeId; })[0] || null;
+    var id = data.activeOnlineId || data.activeOfflineId || '';
+    if (!id) return null;
+    return data.presets.filter(function (p) { return p.id === id; })[0] || null;
   }
 
   function getActiveFor(mode, charId) {
-    var p = active();
-    if (!p) return null;
-    if (mode === 'online' && p.online === false) return null;
-    if (mode === 'offline' && p.offline === false) return null;
+    var data = read();
     try {
       var map = JSON.parse(localStorage.getItem('nano_chat_preset_bindings_v1') || '{}') || {};
       var bound = charId ? map[String(charId)] : '';
       if (bound) {
-        var bp = read().presets.filter(function (x) { return x.id === bound; })[0];
-        if (bp) {
-          if (mode === 'online' && bp.online === false) return null;
-          if (mode === 'offline' && bp.offline === false) return null;
-          return bp;
-        }
+        var bp = data.presets.filter(function (x) { return x.id === bound; })[0];
+        if (bp) return bp;
       }
     } catch (e) {}
-    return p;
+    var id = mode === 'offline' ? data.activeOfflineId : data.activeOnlineId;
+    if (!id) return null;
+    return data.presets.filter(function (p) { return p.id === id; })[0] || null;
   }
 
   function renderText(text, ctx) {

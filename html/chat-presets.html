@@ -18,6 +18,8 @@
   html body main.cp-wrap{padding:12px 12px 36px !important;max-width:none !important;width:100% !important;margin:0 !important;box-sizing:border-box}
   .cp-panel{background:#fff;border:1px solid #e8e8ea;border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(17,17,19,.03)}
   .cp-field + .cp-field{margin-top:14px}
+  .cp-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:14px}
+  .cp-pair .cp-field + .cp-field{margin-top:0}
   .cp-label{display:block;font-size:12px;font-weight:600;letter-spacing:.06em;color:#8a8a8f;margin:0 0 7px}
   .cp-label.mt{margin-top:18px}
   .cp-control,.cp-input,.cp-textarea{width:100%;box-sizing:border-box;border:1px solid #e4e4e7;border-radius:12px;background:#fafafa;padding:11px 13px;font-size:14px;line-height:1.5;color:#111;outline:none;font-family:inherit;-webkit-appearance:none;appearance:none;transition:border-color .15s,background .15s}
@@ -86,9 +88,15 @@
 
   <main class="scroll cp-wrap">
     <section class="cp-panel">
-      <div class="cp-field">
-        <label class="cp-label" for="cpActive">启用</label>
-        <div class="cp-select-wrap"><select class="cp-control" id="cpActive"></select></div>
+      <div class="cp-pair">
+        <div class="cp-field">
+          <label class="cp-label" for="cpActiveOnline">线上预设</label>
+          <div class="cp-select-wrap"><select class="cp-control" id="cpActiveOnline"></select></div>
+        </div>
+        <div class="cp-field">
+          <label class="cp-label" for="cpActiveOffline">线下预设</label>
+          <div class="cp-select-wrap"><select class="cp-control" id="cpActiveOffline"></select></div>
+        </div>
       </div>
       <div class="cp-field">
         <label class="cp-label" for="cpEditList">编辑</label>
@@ -122,12 +130,6 @@
     <section class="cp-panel">
       <label class="cp-label" for="cpName">名称</label>
       <input class="cp-input" id="cpName" placeholder="名称">
-
-      <label class="cp-label mt">范围</label>
-      <div class="cp-checks">
-        <label class="cp-check"><input type="checkbox" id="cpOnline"> 线上</label>
-        <label class="cp-check"><input type="checkbox" id="cpOffline"> 线下</label>
-      </div>
 
       <div class="cp-section-head">
         <span class="cp-label">Prompt 块</span>
@@ -185,7 +187,7 @@
 </div>
 <div class="cp-toast" id="cpToast"></div>
 
-<script src="../js/chat-presets.js?v=20261215e"></script>
-<script src="../js/chat-presets-page.js?v=20261215g"></script>
+<script src="../js/chat-presets.js?v=20261215f"></script>
+<script src="../js/chat-presets-page.js?v=20261215h"></script>
 </body>
 </html>

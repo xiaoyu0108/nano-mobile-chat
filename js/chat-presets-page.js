@@ -38,7 +38,8 @@
 
   function renderSelectors(preferEditId) {
     var data = CP.read();
-    fillSelect($('cpActive'), data.presets, data.activeId, '不启用（使用内置默认）');
+    fillSelect($('cpActiveOnline'), data.presets, data.activeOnlineId, '不启用');
+    fillSelect($('cpActiveOffline'), data.presets, data.activeOfflineId, '不启用');
     if (preferEditId && data.presets.some(function (p) { return p.id === preferEditId; })) editingId = preferEditId;
     if (!editingId || !data.presets.some(function (p) { return p.id === editingId; })) {
       editingId = data.presets[0] ? data.presets[0].id : '';
@@ -138,8 +139,6 @@
     var p = data.presets.filter(function (x) { return x.id === id; })[0] || null;
     editingId = p ? p.id : '';
     $('cpName').value = p ? p.name : '';
-    $('cpOnline').checked = p ? p.online !== false : true;
-    $('cpOffline').checked = p ? p.offline !== false : true;
     $('cpMain').value = p ? p.main : '';
     $('cpRules').value = p ? p.rules : '';
     $('cpPost').value = p ? p.post : '';
@@ -157,8 +156,8 @@
     return CP.normalize({
       id: editingId || CP.uid(),
       name: $('cpName').value,
-      online: $('cpOnline').checked,
-      offline: $('cpOffline').checked,
+      online: true,
+      offline: true,
       st: editingBlocks.length > 0,
       main: $('cpMain').value,
       rules: $('cpRules').value,
@@ -181,7 +180,10 @@
     data.presets.forEach(function (x, i) { if (x.id === p.id) idx = i; });
     if (idx >= 0) data.presets[idx] = p;
     else data.presets.push(p);
-    if (makeActive) data.activeId = p.id;
+    if (makeActive) {
+      data.activeOnlineId = p.id;
+      data.activeOfflineId = p.id;
+    }
     CP.write(data);
     editingId = p.id;
     if (!silent) {
@@ -227,7 +229,8 @@
     if (!cur) { toast('没有可删除的预设'); return; }
     if (!confirm('删除预设「' + cur.name + '」？')) return;
     data.presets = data.presets.filter(function (x) { return x.id !== editingId; });
-    if (data.activeId === editingId) data.activeId = '';
+    if (data.activeOnlineId === editingId) data.activeOnlineId = '';
+    if (data.activeOfflineId === editingId) data.activeOfflineId = '';
     CP.write(data);
     editingId = data.presets[0] ? data.presets[0].id : '';
     renderSelectors(editingId);
@@ -355,11 +358,17 @@
   }
 
   function bind() {
-    $('cpActive').addEventListener('change', function () {
+    $('cpActiveOnline').addEventListener('change', function () {
       var data = CP.read();
-      data.activeId = $('cpActive').value || '';
+      data.activeOnlineId = $('cpActiveOnline').value || '';
       CP.write(data);
-      toast(data.activeId ? '已启用预设' : '已关闭预设，使用内置默认');
+      toast('线上预设已更新');
+    });
+    $('cpActiveOffline').addEventListener('change', function () {
+      var data = CP.read();
+      data.activeOfflineId = $('cpActiveOffline').value || '';
+      CP.write(data);
+      toast('线下预设已更新');
     });
     $('cpEditList').addEventListener('change', function () {
       loadEditor($('cpEditList').value);
