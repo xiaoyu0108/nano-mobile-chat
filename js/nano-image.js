@@ -461,18 +461,37 @@
     }
     // 把聊天设置里的中文外貌转成一次英文固定 tag，并按原文 hash 缓存。
     // 原文不变就一直复用同一套 tag；你改设定后 hash 变了才重新生成。
+    function asksExposureInText(text) {
+        var s = String(text || '');
+        s = s.replace(/(?:不要|不能|不许|禁止|不得|没有|别|不|未)\s*(?:敞开|敞着|解开|露出|脱掉|脱下|裸露|拉开拉链|半裸|赤膊)/g, '');
+        return /(?:敞开|敞着|衣襟.{0,2}开|没拉上?拉链|拉链没拉|拉开.{0,4}(?:拉链|衣|外套|衬衫)|没扣|解开.{0,4}(?:扣子?|衬衫|衣)|脱掉.{0,4}(?:上衣|衬衫|衣服|外套)|脱下.{0,4}(?:上衣|衬衫|衣服|外套)|裸露|赤膊|半裸|裸上身|露出.{0,6}(?:腹肌|胸肌|胸口|上身|锁骨|腰腹)|腹肌|八块腹肌|shirtless|topless|\bnude\b|\bnaked\b|unbuttoned|open[\s-]*(?:shirt|jacket|coat|clothes)|bare[\s-]*(?:chest|torso)|\babs\b|six[\s-]*pack|midriff|exposed[\s-]*(?:chest|abs|midriff))/i.test(s);
+    }
+    function stripExposureTags(text) {
+        return String(text || '').split(',').map(function (t) { return t.trim(); }).filter(function (t) {
+            if (!t) return false;
+            var low = t.toLowerCase().replace(/^[\(（\s]+|[\)）\s]+$/g, '').replace(/\s*:\s*[\d.]+$/, '').trim();
+            if (/^(?:shirtless|topless|nude|naked|bare ?chest|bare ?torso|exposed ?(?:chest|abs|midriff|skin)|abs(?: visible)?|defined abs|toned abs|six[- ]pack(?: abs)?|muscular(?: male)?|muscled|pectorals|open ?(?:shirt|jacket|coat|clothes|clothing|collar)|unbuttoned(?: (?:shirt|jacket|coat))?|half[- ]open (?:shirt|jacket|coat)|shirt open|jacket open|clothes open|shirt lift|clothes lift|midriff|partially undressed|undressing|undressed)$/i.test(low)) return false;
+            if (/(?:^|[\s(（])(?:shirtless|topless|open shirt|open jacket|open clothes|unbuttoned|bare chest|bare torso|exposed chest|midriff|muscular)\b|\b(?:abs|six-pack|nude|naked)\b/i.test(t)) return false;
+            return true;
+        }).join(', ');
+    }
     async function ensureLookTags(source, opts) {
         var text = String(source || '').trim();
         if (!text) return '';
-        if (!/[\u3400-\u9fff]/.test(text)) return text;
+        var sourceAllowsExposure = asksExposureInText(text);
+        if (!/[\u3400-\u9fff]/.test(text)) return sourceAllowsExposure ? text : stripExposureTags(text);
         var cache = {};
         try { cache = JSON.parse(localStorage.getItem(NAI_LOOK_CACHE_KEY) || '{}') || {}; } catch (e) { cache = {}; }
         var key = hashLookText(text);
-        if (cache[key]) return String(cache[key]);
+        if (cache[key]) {
+            var cached = String(cache[key]);
+            return sourceAllowsExposure ? cached : stripExposureTags(cached);
+        }
         try {
             var out = await rewriteForNai(text, { characterOnly: true, useNaiTagApi: !!(opts && opts.useNaiTagApi) });
             var clean = sanitizeEnglishTagLine(out) || out;
             if (clean && !/[\u3400-\u9fff]/.test(clean)) {
+                if (!sourceAllowsExposure) clean = stripExposureTags(clean);
                 // 本地词表兜底不算正式翻译，不缓存，下次继续尝试模型。
                 if (clean !== characterTags(text)) {
                     cache[key] = clean;
@@ -481,7 +500,8 @@
                 return clean;
             }
         } catch (e) {}
-        return characterTags(text) || text;
+        var fallback = characterTags(text) || text;
+        return sourceAllowsExposure ? fallback : stripExposureTags(fallback);
     }
     function readNaiRoster() {
         try {
@@ -594,6 +614,7 @@
                     ? ('你是 Danbooru / NovelAI 人物外貌 tag 工程师。把下面的中文人物外貌设定改写成一行英文 tag，用英文逗号分隔。\n'
                         + '必须逐项保留所有外貌细节：性别、发色、发型、发长、瞳色、肤色、脸型、耳钉/耳环/穿刺/项链/戒指/纹身/眼镜、体型、服装与配饰。\n'
                         + '不能漏掉耳钉、首饰、发色等任何一项；不能把「棕色头发」改成红色，颜色必须准确。\n'
+                        + '服装与身体必须克制：默认衣着完整、扣好/拉好；除非原文明确写到敞开、脱下或裸露，禁止擅自添加 shirtless、topless、open shirt、open jacket、open clothes、unbuttoned、abs、muscular、bare chest、exposed chest、midriff 等暴露或肌肉 tag；也不要主动编造腹肌/肌肉描写。\n'
                         + '不要写场景、地点、动作、镜头、表情、光线；不要输出画师串、质量词、模型名或参数；不要输出中文、解释、引号、换行、字幕、水印、logo。')
                     : (opts.hasCastCaptions
                         ? ('你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 base tag，用英文逗号分隔。\n'
@@ -601,6 +622,7 @@
                             + '不要在 base tag 里重复或改写发色、发型、瞳色、肤色、耳钉、首饰、服装等外貌细节；画面里没有的人不要写。\n'
                             + '必须是可拍摄的具体画面：保留原描述里的地点、物件、动作和互动；不要只写心情、氛围或抽象形容。\n'
                             + '方括号【】里是拍摄约束，只用来决定取舍，不要把它们本身复述成 tag。\n'
+                            + '服装只按原文写：原文没有写敞开、脱下或裸露时，保持完整着装；禁止擅自添加 open shirt、open jacket、open clothes、unbuttoned、shirtless、topless、abs、muscular、bare chest、exposed chest、midriff 等 tag，也不要主动加腹肌/肌肉描写。\n'
                             + '不要输出画师串、质量词、模型名或参数（这些由代码单独拼接）。\n'
                             + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。')
                         : ('你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 tag，用英文逗号分隔。\n'
@@ -608,6 +630,7 @@
                             + '纯场景（例如窗边茶几、咖啡杯、海湾夜景）不要硬加人物；画面里没有的人不要写。人物性别、发色、服装禁止互换。\n'
                             + '必须是可拍摄的具体画面：原描述里写了地点、物件、动作时必须在 tag 里出现；不要只写心情、氛围或抽象形容。\n'
                             + '方括号【】里是拍摄约束，只用来决定取舍，不要把它们本身复述成 tag。\n'
+                            + '服装只按原文写：原文没有写敞开、脱下或裸露时，保持完整着装；禁止擅自添加 open shirt、open jacket、open clothes、unbuttoned、shirtless、topless、abs、muscular、bare chest、exposed chest、midriff 等 tag，也不要主动加腹肌/肌肉描写。\n'
                             + '不要输出画师串、质量词、模型名或参数（这些由代码单独拼接）。\n'
                             + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。'));
                 var usr = opts.characterOnly
@@ -640,6 +663,7 @@
                     if (text && /(?:i'?m sorry|i cannot|i can'?t|unable to|as an ai|sorry,)/i.test(text)) {
                         return localTags(src);
                     }
+                    if (text && !asksExposureInText(src)) text = sanitizeEnglishTagLine(stripExposureTags(text));
                     if (text && /[a-z]/i.test(text)) return text.slice(0, 1200);
                 }
             }
@@ -681,7 +705,11 @@
             var keepActions = !!(c && c.keepActions);
             // NAI 的中文外貌不要在这里用本地词表硬翻：本地词表会丢掉耳钉、把棕色
             // 发色译错。保留中文，稍后用主文本模型逐角色改写成英文 tag。
-            if (nai && !/[\u3400-\u9fff]/.test(raw)) prompt = cleanCharacterTags(raw, keepActions);
+            if (!/[\u3400-\u9fff]/.test(raw) && !asksExposureInText(raw)) prompt = stripExposureTags(raw);
+            if (nai && !/[\u3400-\u9fff]/.test(prompt)) {
+                prompt = cleanCharacterTags(prompt, keepActions);
+                if (!asksExposureInText(raw)) prompt = stripExposureTags(prompt);
+            }
             return { name: String(c && c.name || ''), isUser: !!(c && c.isUser), prompt: prompt, keepActions: keepActions };
         }).filter(function (c) { return c && c.prompt; });
     }
@@ -703,6 +731,7 @@
             } catch (e) { tags = ''; }
             tags = cleanCharacterTags(String(tags || '').trim(), !!(c && c.keepActions));
             if (!tags || /[\u3400-\u9fff]/.test(tags)) tags = characterTags(raw) || raw;
+            if (!asksExposureInText(raw)) tags = stripExposureTags(tags);
             if (origGender && !new RegExp('\\b' + origGender + '\\b', 'i').test(tags)) tags = origGender + ', ' + tags;
             return { name: c.name, isUser: !!c.isUser, prompt: tags };
         }));
@@ -882,12 +911,17 @@
         if (isNai) {
             width = Number(cfg.imgNaiWidth) || 832;
             height = Number(cfg.imgNaiHeight) || 1216;
-        } else if (opts.size) {
-            var wh = String(opts.size).match(/(\d+)\s*[x×]\s*(\d+)/i) || [];
+        } else {
+            var sizeWanted = opts.size || cfg.imgSize || '1024x1024';
+            var wh = String(sizeWanted).match(/(\d+)\s*[x×]\s*(\d+)/i) || [];
             width = Number(wh[1]) || 1024;
             height = Number(wh[2]) || 1024;
         }
         var size = width + 'x' + height;
+        var nearestOpenAiSize = function (w, h) {
+            if (!w || !h || Math.abs(Math.log(w / h)) < 0.08) return '1024x1024';
+            return w > h ? '1536x1024' : '1024x1536';
+        };
         // NAI 的负面词是独立参数，不能像普通模型那样并进正面提示词。
         if (negative && !isNai && finalPrompt.indexOf(negative) < 0) finalPrompt += '\n避免：' + negative;
         try {
@@ -1016,6 +1050,30 @@
                     body: JSON.stringify(simple)
                 });
             } catch (e) {}
+        }
+        // GPT Image / DALL·E 官方接口只支持 1024x1024、1024x1536、1536x1024。
+        // 用户选了 4:3、9:16 等自定义比例时，如果上游明确因为尺寸报错，就退到最接近的官方尺寸再试一次。
+        if (!resp.ok && !isNai) {
+            var sizeErrText = '';
+            try { sizeErrText = await resp.clone().text(); } catch (e) {}
+            if (/size|dimension|resolution|aspect|width|height/i.test(sizeErrText)) {
+                var fallbackSize = nearestOpenAiSize(width, height);
+                if (fallbackSize !== size) {
+                    var fwh = fallbackSize.split('x');
+                    var fbBody = {};
+                    for (var bk in body) { if (Object.prototype.hasOwnProperty.call(body, bk)) fbBody[bk] = body[bk]; }
+                    fbBody.size = fallbackSize;
+                    fbBody.width = Number(fwh[0]) || 1024;
+                    fbBody.height = Number(fwh[1]) || 1024;
+                    try {
+                        resp = await fetch(base + '/images/generations', {
+                            method: 'POST',
+                            headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+                            body: JSON.stringify(fbBody)
+                        });
+                    } catch (e) {}
+                }
+            }
         }
         return await readImageResponse(resp, persist);
     }

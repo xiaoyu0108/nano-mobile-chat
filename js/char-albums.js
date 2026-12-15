@@ -407,16 +407,22 @@
     if ((it.type === 'video' || it.type === 'live') && it.videoUrl) {
       const live = it.type === 'live';
       vid.hidden = false;
-      vid.src = it.videoUrl;
+      vid.playsInline = true;
+      vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
       if (it.url) vid.poster = it.url;
       img.hidden = true;
       if (live) {
-        vid.muted = true; vid.loop = true; vid.autoplay = true; vid.controls = false; vid.playsInline = true;
-        vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+        vid.muted = true; vid.defaultMuted = true; vid.loop = true; vid.autoplay = true; vid.controls = false; vid.preload = 'auto';
+        vid.setAttribute('muted', ''); vid.setAttribute('autoplay', ''); vid.setAttribute('loop', '');
       } else {
-        vid.muted = false; vid.loop = false; vid.controls = true;
+        vid.muted = false; vid.loop = false; vid.autoplay = false; vid.controls = true;
+        vid.removeAttribute('muted'); vid.removeAttribute('autoplay'); vid.removeAttribute('loop');
       }
-      try { vid.play().catch(function () {}); } catch (e) {}
+      vid.src = it.videoUrl;
+      const replay = function () { if (live) { try { vid.play().catch(function () {}); } catch (e) {} } };
+      if (live) { vid.onloadeddata = replay; vid.oncanplay = replay; }
+      try { vid.load(); } catch (e) {}
+      replay();
     } else {
       img.src = it.url;
     }
@@ -497,15 +503,19 @@
     if ((draft.type === 'video' || draft.type === 'live') && draft.videoUrl) {
       const live = draft.type === 'live';
       img.hidden = true; vid.hidden = false;
-      vid.src = draft.videoUrl;
+      vid.playsInline = true;
+      vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
       if (draft.url) vid.poster = draft.url;
       if (live) {
-        vid.muted = true; vid.loop = true; vid.autoplay = true; vid.controls = false; vid.playsInline = true;
-        vid.setAttribute('muted', ''); vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
-        try { vid.play().catch(function () {}); } catch (e) {}
+        vid.muted = true; vid.defaultMuted = true; vid.loop = true; vid.autoplay = true; vid.controls = false; vid.preload = 'auto';
+        vid.setAttribute('muted', ''); vid.setAttribute('autoplay', ''); vid.setAttribute('loop', '');
       } else {
-        vid.muted = false; vid.loop = false; vid.controls = true;
+        vid.muted = false; vid.loop = false; vid.autoplay = false; vid.controls = true;
+        vid.removeAttribute('muted'); vid.removeAttribute('autoplay'); vid.removeAttribute('loop');
       }
+      vid.src = draft.videoUrl;
+      const replay = function () { if (live) { try { vid.play().catch(function () {}); } catch (e) {} } };
+      if (live) { vid.onloadeddata = replay; vid.oncanplay = replay; try { vid.load(); } catch (e) {} replay(); }
     } else {
       vid.hidden = true; img.hidden = false;
       img.src = draft.url;

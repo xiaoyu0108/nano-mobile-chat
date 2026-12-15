@@ -14,6 +14,7 @@
     const imgPaneFile = document.getElementById('imgPaneFile');
     const imgPaneAlbum = document.getElementById('imgPaneAlbum');
     const imageAlbumGrid = document.getElementById('imageAlbumGrid');
+    const imageAlbumTabs = document.getElementById('imageAlbumTabs');
     const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
     const MAX_VIDEO_SECONDS = 60;
     let selectedMedia = [];
@@ -242,11 +243,48 @@
         });
     }
 
-    // 第三个 tab：角色相册（直接嵌在弹窗里，点一张就发送）
+    // 第三个 tab：角色相册（按相册分组切换，像表情包面板一样展开，不堆叠）
     let albumRenderSeq = 0;
+    let albumGroupKey = '';
+    function paintAlbumGroup(items, groupKey) {
+        const grid = imageAlbumGrid;
+        if (!grid) return;
+        const list = items.filter(function (it) { return String(it.group || '') === groupKey; });
+        grid.innerHTML = list.length
+            ? list.map(function (it) {
+                const isGif = /^data:image\/gif/i.test(String(it.url || ''));
+                const thumb = it.url ? ('<img src="' + albumEsc(it.url) + '" alt="" loading="lazy">') : '<span class="album-pick-empty">' + (it.type === 'video' ? '视频' : '实况') + '</span>';
+                const badge = it.type === 'live'
+                    ? '<span class="album-pick-badge">' + (isGif ? 'GIF' : 'LIVE') + '</span>'
+                    : (it.type === 'video' ? '<span class="album-pick-badge">视频</span>' : '');
+                return '<div class="album-pick-item" role="button" tabindex="0" data-id="' + albumEsc(it.id) + '">' + thumb + badge
+                    + '<span class="album-pick-name">' + albumEsc(it.name || it.group || '未命名照片') + '</span></div>';
+            }).join('')
+            : '<div class="album-pick-empty-tip">这个分组还没有照片。</div>';
+        const pick = function (el) {
+            const it = items.find(function (x) { return String(x.id) === String(el.getAttribute('data-id')); });
+            if (!it) return;
+            if ((it.type === 'video' || it.type === 'live') && it.videoUrl) {
+                selectedMedia = [{ kind: 'video', url: it.videoUrl, poster: it.url || '', duration: it.duration || 0, live: it.type === 'live' }];
+            } else if (it.url) {
+                selectedMedia = [{ kind: 'image', url: it.url }];
+            } else {
+                window.__chat.showAlert('提示', '这张照片没有可用文件'); return;
+            }
+            renderThumbs();
+            imageConfirm.click();
+        };
+        grid.querySelectorAll('.album-pick-item').forEach(function (el) {
+            el.onclick = function () { pick(el); };
+            el.onkeydown = function (e) {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(el); }
+            };
+        });
+    }
     async function renderAlbumTab() {
         const grid = imageAlbumGrid;
         if (!grid) return;
+        if (imageAlbumTabs) imageAlbumTabs.innerHTML = '';
         const seq = ++albumRenderSeq;
         if (!window.NanoAlbumStore) {
             grid.innerHTML = '<div class="album-pick-empty-tip">相册存储未加载</div>';
@@ -257,28 +295,34 @@
         let items = [];
         try { items = await window.NanoAlbumStore.listForChar(chatId); } catch (e) { items = []; }
         if (seq !== albumRenderSeq || imgTab !== 'album') return;
-        grid.innerHTML = items.length
-            ? items.map(function (it) {
-                const thumb = it.url ? ('<img src="' + albumEsc(it.url) + '" alt="">') : '<span class="album-pick-empty">' + (it.type === 'video' ? '视频' : '实况') + '</span>';
-                const badge = it.type === 'live' ? '<span class="album-pick-badge">LIVE</span>' : (it.type === 'video' ? '<span class="album-pick-badge">视频</span>' : '');
-                return '<button type="button" class="album-pick-item" data-id="' + albumEsc(it.id) + '">' + thumb + badge
-                    + '<span class="album-pick-name">' + albumEsc(it.name || it.group || '未命名照片') + '</span></button>';
-            }).join('')
-            : '<div class="album-pick-empty-tip">相册还是空的，先去「我的 → 相册」添加。</div>';
-        grid.querySelectorAll('.album-pick-item').forEach(function (btn) {
-            btn.onclick = function () {
-                const it = items.find(function (x) { return String(x.id) === String(btn.getAttribute('data-id')); });
-                if (!it) return;
-                if ((it.type === 'video' || it.type === 'live') && it.videoUrl) {
-                    selectedMedia = [{ kind: 'video', url: it.videoUrl, poster: it.url || '', duration: it.duration || 0, live: it.type === 'live' }];
-                } else if (it.url) {
-                    selectedMedia = [{ kind: 'image', url: it.url }];
-                } else {
-                    window.__chat.showAlert('提示', '这张照片没有可用文件'); return;
-                }
-                renderThumbs();
-                imageConfirm.click();
-            };
+        if (!items.length) {
+            grid.innerHTML = '<div class="album-pick-empty-tip">相册还是空的，先去「我的 → 相册」添加。</div>';
+            return;
+        }
+        const groups = [];
+        const counts = {};
+        items.forEach(function (it) {
+            const key = String(it.group || '');
+            if (!Object.prototype.hasOwnProperty.call(counts, key)) { groups.push(key); counts[key] = 0; }
+            counts[key]++;
         });
+        if (albumGroupKey !== '' && groups.indexOf(albumGroupKey) < 0) albumGroupKey = groups[0];
+        if (albumGroupKey === '' && groups.indexOf('') < 0) albumGroupKey = groups[0];
+        if (imageAlbumTabs && groups.length > 1) {
+            imageAlbumTabs.innerHTML = groups.map(function (g) {
+                const label = (g || '未分组') + ' ' + counts[g];
+                return '<button type="button" class="album-group-tab' + (g === albumGroupKey ? ' active' : '') + '" data-group="' + albumEsc(g) + '">' + albumEsc(label) + '</button>';
+            }).join('');
+            imageAlbumTabs.querySelectorAll('.album-group-tab').forEach(function (btn) {
+                btn.onclick = function () {
+                    albumGroupKey = btn.getAttribute('data-group') || '';
+                    imageAlbumTabs.querySelectorAll('.album-group-tab').forEach(function (b2) {
+                        b2.classList.toggle('active', b2 === btn);
+                    });
+                    paintAlbumGroup(items, albumGroupKey);
+                };
+            });
+        }
+        paintAlbumGroup(items, albumGroupKey);
     }
 })();

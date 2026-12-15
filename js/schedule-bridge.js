@@ -851,6 +851,7 @@
     if (cfg.imgKey) headers.Authorization = 'Bearer ' + cfg.imgKey;
     var note = lock.note || (faceRef ? faceNote() : '');
     var fullPrompt = note ? (note + '\n' + prompt) : prompt;
+    var imgSize = (cfg && cfg.imgSize) || '1024x1024';
     function viaEdits() {
       var dataRefs = faceRefs.filter(function (x) { return String(x).indexOf('data:') === 0; });
       if (!dataRefs.length) return Promise.reject(new Error('no data ref'));
@@ -858,7 +859,7 @@
       fd.append('model', cfg.imgModel || '');
       fd.append('prompt', fullPrompt);
       fd.append('n', '1');
-      fd.append('size', '1024x1024');
+      fd.append('size', imgSize);
       dataRefs.forEach(function (ref, idx) {
         fd.append('image', dataUrlToBlob(ref), 'reference-' + (idx + 1) + '.png');
       });
@@ -872,7 +873,7 @@
       });
     }
     function viaJson() {
-      var payload = { model: cfg.imgModel || undefined, prompt: fullPrompt, n: 1, size: '1024x1024' };
+      var payload = { model: cfg.imgModel || undefined, prompt: fullPrompt, n: 1, size: imgSize };
       var refs = faceRefs.filter(Boolean);
       var singleRef = faceRef || refs[0] || '';
       var body = JSON.stringify(Object.assign(payload,

@@ -833,6 +833,7 @@
                 imageApi: cfg.imgUrl || '',
                 imageKey: cfg.imgKey || '',
                 imageModel: cfg.imgModel || '',
+                imageSize: cfg.imgSize || '1024x1024',
                 imageEnabled: !!(cfg.imgUrl && cfg.imgKey),
                 imagePositivePrompt: pos,
                 imageNegativePrompt: neg
@@ -1234,6 +1235,7 @@
         var apiUrl = settings.imageApi;
         var apiKey = settings.imageKey;
         var model = settings.imageModel || '';
+        var imgSize = settings.imageSize || '1024x1024';
         var positivePrompt = settings.imagePositivePrompt || '';
         var negativePrompt = settings.imageNegativePrompt || '';
         var persist = async function (u) {
@@ -1334,7 +1336,7 @@
                 ffd.append('model', model);
                 ffd.append('prompt', ([positivePrompt, promptText, subject, faceNote, negativePrompt ? ('避免：' + negativePrompt) : ''].filter(Boolean)).join('，'));
                 ffd.append('n', '1');
-                ffd.append('size', '1024x1024');
+                ffd.append('size', imgSize);
                 dataRefs.forEach(function (ref, idx) {
                     var fc = ref.indexOf(',');
                     var fbin = atob(ref.slice(fc + 1));
@@ -1363,7 +1365,7 @@
         if (faceNote) fullPrompt = fullPrompt + '\n' + faceNote;
         if (negativePrompt) fullPrompt = fullPrompt + '，避免：' + negativePrompt;
 
-        var genBody = { model: model, prompt: fullPrompt, n: 1, size: '1024x1024' };
+        var genBody = { model: model, prompt: fullPrompt, n: 1, size: imgSize };
         var refPayload = faceRefs.filter(Boolean);
         if (refPayload.length) {
             var singleRef = faceRef || refPayload[0];

@@ -1766,6 +1766,7 @@
             var imgUrl = config && (config.imgUrl || '').trim();
             var imgKey = config && (config.imgKey || '').trim();
             var imgModel = config && (config.imgModel || '').trim();
+            var imgSize = (config && config.imgSize) || '1024x1024';
             if (!imgUrl || !imgKey || !imgModel) { fallback(); return; }
             var baseUrl = toV1Base(resolveApiHost(imgUrl));
             var fullDesc = (aug && aug.prompt) || desc;
@@ -1802,7 +1803,7 @@
                 pushMsg({ type:'left', senderId:member.id, isImage:true, imageData:{ url: url, desc: desc, genPrompt: desc } });
             };
             var runTextToImage = function(){
-                var body = { model:imgModel, prompt:fullDesc, n:1, size:'1024x1024' };
+                var body = { model:imgModel, prompt:fullDesc, n:1, size:imgSize };
                 if (faceRefs.length) {
                     var singleRef = faceRef || faceRefs[0];
                     body.image = singleRef;

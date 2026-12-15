@@ -4797,7 +4797,7 @@ document.getElementById("checkLogClose").onclick = () =>
 async function openHostedApp(appId, file, renderName){
   const hostCharId = (typeof currentChar !== "undefined" && currentChar) ? currentChar.id : "";
   if(!hostCharId){ showGenToast("请先进入一个角色的手机"); setTimeout(hideGenToast, 1600); return; }
-  appHost.innerHTML = `<iframe class="app-frame" data-frame src="${file}" title=""></iframe>`;
+    appHost.innerHTML = `<iframe class="app-frame" data-frame src="${file}" title="" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>`;
   const frame = appHost.querySelector("[data-frame]");
   if(!frame) return;
   frame.addEventListener("load", async () => {
@@ -4873,7 +4873,7 @@ async function openWallet(){
 async function openScreenSetup(){
   currentAppId = "screensetup";
   const url = "ios-setting.html?chat=" + encodeURIComponent(currentChar.id) + "&name=" + encodeURIComponent(currentChar.name || "");
-  appHost.innerHTML = `<iframe class="app-frame" data-frame src="${url}" title=""></iframe>`;
+    appHost.innerHTML = `<iframe class="app-frame" data-frame src="${url}" title="" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>`;
   const frame = appHost.querySelector("[data-frame]");
   if(!frame) return;
   frame.addEventListener("load", () => {

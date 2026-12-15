@@ -259,6 +259,7 @@
     imgPreset: (document.getElementById('imgPreset') || {}).value || '',
     imgModel: (document.getElementById('imgModelSelect') || {}).value || '',
     imgApiMode: (document.getElementById('imgApiMode') || {}).value || 'openai',
+    imgSize: (document.getElementById('imgSize') || {}).value || '1024x1024',
     imgNaiModelCustom: (document.getElementById('imgNaiModelCustom') || {}).value || '',
     imgNaiWidth: parseInt((document.getElementById('imgNaiWidth') || {}).value, 10) || 832,
     imgNaiHeight: parseInt((document.getElementById('imgNaiHeight') || {}).value, 10) || 1216,
@@ -495,6 +496,7 @@
         setVal('linkParserUrl', data.linkParserUrl); setVal('linkParserToken', data.linkParserToken);
         setVal('imgUrl', data.imgUrl); setVal('imgKey', data.imgKey); setVal('imgPreset', data.imgPreset); setVal('imgModelSelect', data.imgModel);
         setVal('imgApiMode', data.imgApiMode || 'openai');
+        setVal('imgSize', data.imgSize || '1024x1024');
         setVal('imgNaiModelCustom', data.imgNaiModelCustom || '');
         // 兼容旧配置：直连/代理以前把 NAI 模型存在下拉里，迁移到手填模型 ID。
         if (data.imgApiMode && data.imgApiMode.indexOf('nai-') === 0 && !data.imgNaiModelCustom && /^nai-/i.test(String(data.imgModel || ''))) {
@@ -577,6 +579,10 @@
 
         if (config.url) document.getElementById(urlId).value = config.url;
         if (config.key) document.getElementById(keyId).value = config.key;
+        if (prefix === 'img_' && config.size) {
+            var imgSizeSel = document.getElementById('imgSize');
+            if (imgSizeSel) imgSizeSel.value = config.size;
+        }
 
         var modelSelect = document.getElementById(modelSelectId);
         var searchInput = document.getElementById(getSearchId(modelSelectId));
@@ -1223,6 +1229,8 @@
         // 预设切换
         document.getElementById('mainPreset').addEventListener('change', function () { loadPreset('main_', 'mainPreset', 'mainUrl', 'mainKey', 'mainModelSelect'); });
         document.getElementById('imgPreset').addEventListener('change', function () { loadPreset('img_', 'imgPreset', 'imgUrl', 'imgKey', 'imgModelSelect'); });
+        var imgSizeEl = document.getElementById('imgSize');
+        if (imgSizeEl) imgSizeEl.addEventListener('change', function () { saveAllToStorage(); });
         document.getElementById('ttsPreset').addEventListener('change', async function () {
             await loadPreset('tts_', 'ttsPreset', 'ttsUrl', 'ttsKey', 'ttsModelSelect');
             // TTS 额外字段
@@ -1577,7 +1585,9 @@
 
         // 保存预设
         setupSavePreset('main_', 'mainSavePreset', 'mainPresetName', 'mainPreset', 'mainUrl', 'mainKey', 'mainModelSelect');
-        setupSavePreset('img_', 'imgSavePreset', 'imgPresetName', 'imgPreset', 'imgUrl', 'imgKey', 'imgModelSelect');
+        setupSavePreset('img_', 'imgSavePreset', 'imgPresetName', 'imgPreset', 'imgUrl', 'imgKey', 'imgModelSelect', function () {
+            return { size: (document.getElementById('imgSize') || {}).value || '1024x1024' };
+        });
         setupSavePreset('tts_', 'ttsSavePreset', 'ttsPresetName', 'ttsPreset', 'ttsUrl', 'ttsKey', 'ttsModelSelect', function () {
             return {
                 groupId: document.getElementById('ttsGroupId').value,
@@ -1589,7 +1599,9 @@
 
         // 修改预设
         setupEditPreset('main_', 'mainEditPreset', 'mainPresetName', 'mainPreset', 'mainUrl', 'mainKey', 'mainModelSelect');
-        setupEditPreset('img_', 'imgEditPreset', 'imgPresetName', 'imgPreset', 'imgUrl', 'imgKey', 'imgModelSelect');
+        setupEditPreset('img_', 'imgEditPreset', 'imgPresetName', 'imgPreset', 'imgUrl', 'imgKey', 'imgModelSelect', function () {
+            return { size: (document.getElementById('imgSize') || {}).value || '1024x1024' };
+        });
         setupEditPreset('tts_', 'ttsEditPreset', 'ttsPresetName', 'ttsPreset', 'ttsUrl', 'ttsKey', 'ttsModelSelect', function () {
             return {
                 groupId: document.getElementById('ttsGroupId').value,
@@ -1606,7 +1618,9 @@
 
         // 保存配置
         setupSave('mainSave', 'main_', 'mainPreset', 'mainUrl', 'mainKey', 'mainModelSelect');
-        setupSave('imgSave', 'img_', 'imgPreset', 'imgUrl', 'imgKey', 'imgModelSelect');
+        setupSave('imgSave', 'img_', 'imgPreset', 'imgUrl', 'imgKey', 'imgModelSelect', function () {
+            return { size: (document.getElementById('imgSize') || {}).value || '1024x1024' };
+        });
         setupSave('ttsSave', 'tts_', 'ttsPreset', 'ttsUrl', 'ttsKey', 'ttsModelSelect', function () {
             return {
                 groupId: document.getElementById('ttsGroupId').value,

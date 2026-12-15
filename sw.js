@@ -77,7 +77,7 @@ self.addEventListener('fetch', function (event) {
         var isHome = /\/home\.html$/i.test(url.pathname);
         // 图库删除逻辑改动后必须拿到新页面，否则旧 HTML 会继续引用旧的 nano-gallery/gallery 脚本。
         var isGallery = /\/gallery\.html$/i.test(url.pathname);
-        var isEntry = isRoot || isHome || isGallery;
+        var isEntry = isRoot || isHome || isGallery || /\/chat-presets\.html$/i.test(url.pathname) || /\/settings\.html$/i.test(url.pathname);
         var versioned = url.searchParams.has('v');
         event.respondWith(
             caches.open(CACHE).then(function (cache) {

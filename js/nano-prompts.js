@@ -231,10 +231,11 @@
     write(data);
   }
 
-  function buildBlock(catId) {
-    var out = STYLE_RULES;
+  function buildBlock(catId, opts) {
+    opts = opts || {};
+    var out = opts.skipStyleRules ? '' : STYLE_RULES;
     var globalText = activeText('global');
-    if (globalText) out += '\n\n【全局行为 · 必须遵守】\n' + globalText;
+    if (globalText) out += (out ? '\n\n' : '') + '【全局行为 · 必须遵守】\n' + globalText;
     if (catId && catId !== 'global') {
       // 社交 App：先通用社交补充，再叠加该 App 自己的场景文本。
       if (SOCIAL_APPS.indexOf(catId) >= 0) {

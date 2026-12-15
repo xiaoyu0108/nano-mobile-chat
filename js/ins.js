@@ -432,6 +432,7 @@ async function generateInsImage(prompt, opts) {
   const imgUrl = cfg && (cfg.imgUrl || '').trim();
   const imgKey = cfg && (cfg.imgKey || '').trim();
   const imgModel = cfg && (cfg.imgModel || '').trim();
+  const imgSize = (cfg && cfg.imgSize) || '1024x1024';
   if (!imgUrl || !imgKey || !imgModel) throw new Error('未配置生图 API');
   let base = imgUrl.replace(/\/+$/, '');
   if (/\/images\/generations$/i.test(base)) base = base.replace(/\/images\/generations$/i, '');
@@ -498,7 +499,7 @@ async function generateInsImage(prompt, opts) {
       ffd.append('model', imgModel);
       ffd.append('prompt', [pos, prompt, subject, faceNote].filter(Boolean).join('，') + (neg ? ('，避免：' + neg) : ''));
       ffd.append('n', '1');
-      ffd.append('size', '1024x1024');
+      ffd.append('size', imgSize);
       dataRefs.forEach(function (ref, idx) {
         const fc = ref.indexOf(',');
         const fbin = atob(ref.slice(fc + 1));
@@ -524,7 +525,7 @@ async function generateInsImage(prompt, opts) {
   }
 
   const full = (pos ? pos + '，' : '') + (subject ? subject + '，' : '') + prompt + (faceNote ? ('\n' + faceNote) : '') + (neg ? ('，避免：' + neg) : '');
-  const body = { model: imgModel, prompt: full, n: 1, size: '1024x1024' };
+  const body = { model: imgModel, prompt: full, n: 1, size: imgSize };
   const refPayload = faceRefs.filter(Boolean);
   if (refPayload.length) {
     const singleRef = faceRef || refPayload[0];

@@ -1117,7 +1117,7 @@
 
 <div class="home-shell pre-splash" id="homeShell">
     <!-- 首页地址保持固定，SW 直接缓存秒开、后台静默更新；不再因构建号变化而整页重新下载。 -->
-    <iframe id="homeFrame" data-src="html/home.html?v=20261204a" title="Nano桌面" loading="eager" fetchpriority="high"></iframe>
+    <iframe id="homeFrame" data-src="html/home.html?v=20261204a" title="Nano桌面" loading="eager" fetchpriority="high" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
 </div>
 <script>
 (function () {
@@ -1129,9 +1129,9 @@
 <div class="app hidden-shell" id="legacyShell" aria-hidden="true">
   <div class="app-container">
     <div class="app-content" id="appContent">
-      <div class="iframe-container" id="iframeChat"><iframe data-src="html/chat.html?v=20261204a"></iframe></div>
-      <div class="iframe-container" id="iframeApi"><iframe data-src="html/api.html?v=20261207c"></iframe></div>
-      <div class="iframe-container" id="iframeDiscover"><iframe data-src="html/discover.html"></iframe></div>
+      <div class="iframe-container" id="iframeChat"><iframe data-src="html/chat.html?v=20261204a" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe></div>
+      <div class="iframe-container" id="iframeApi"><iframe data-src="html/api.html?v=20261207c" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe></div>
+      <div class="iframe-container" id="iframeDiscover"><iframe data-src="html/discover.html" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe></div>
     </div>
     <div class="bottom-actions" id="bottomBar" style="display:none">
       <div class="capsule-group">
@@ -1764,17 +1764,17 @@ setTimeout(function () {
             <div class="placeholder"></div>
         </div>
         <div class="overlay-content">
-            <iframe id="overlayFrame" src="about:blank"></iframe>
-            <iframe id="overlayFrame2" src="about:blank"></iframe>
-            <iframe id="overlayFrame3" src="about:blank"></iframe>
-            <iframe id="overlayFrame4" src="about:blank"></iframe>
-            <iframe id="voiceCallFrame" src="about:blank"></iframe>
-            <iframe id="chatInnerFrame" class="chat-inner-frame" src="about:blank"></iframe>
-            <iframe id="chatInnerFrame2" class="chat-inner-frame" src="about:blank"></iframe>
-            <iframe id="chatInnerFrame3" class="chat-inner-frame" src="about:blank"></iframe>
-            <iframe id="musicFrame" src="about:blank"></iframe>
-            <iframe id="momentsFrame" src="about:blank"></iframe>
-            <iframe id="insFrame" src="about:blank"></iframe>
+            <iframe id="overlayFrame" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="overlayFrame2" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="overlayFrame3" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="overlayFrame4" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="voiceCallFrame" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="chatInnerFrame" class="chat-inner-frame" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="chatInnerFrame2" class="chat-inner-frame" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="chatInnerFrame3" class="chat-inner-frame" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="musicFrame" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="momentsFrame" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
+            <iframe id="insFrame" src="about:blank" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; clipboard-read"></iframe>
             <div class="overlay-loading" id="overlayLoading">
                 <div class="overlay-loading-spin"></div>
                 <b id="overlayLoadingText">正在打开…</b>
@@ -5849,7 +5849,7 @@ setTimeout(function () {
 <script src="js/user-scope.js?v=20261102a"></script>
 <script src="js/nano-notify.js?v=20261112a"></script>
 <script src="js/nano-push.js?v=20261117a"></script>
-<script src="js/nano-prompts.js?v=20261213b"></script>
+<script src="js/nano-prompts.js?v=20261215a"></script>
 <script src="js/ios-bridge.js?v=20261027k"></script>
 <script src="js/auto-push-bridge.js?v=20261214g"></script>
 <script>
@@ -6090,7 +6090,7 @@ body.dark #nanoCardWin .ncw-close{background:#3a3a3c;color:#d1d1d6;}
     <div class="ncw-title" id="nanoCardWinTitle">角色悄悄话</div>
     <button type="button" class="ncw-close" id="nanoCardWinClose" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;vertical-align:middle"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
-  <iframe id="nanoCardWinFrame" title="角色悄悄话小窗"></iframe>
+  <iframe id="nanoCardWinFrame" title="角色悄悄话小窗" allow="autoplay; fullscreen; picture-in-picture"></iframe>
 </div>
 <script>
 (function(){

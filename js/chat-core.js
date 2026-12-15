@@ -370,7 +370,15 @@
         const id = charId || chatId;
         const globalOnly = !!(opts && opts.globalOnly);
         const excludeGlobal = !!(opts && opts.excludeGlobal);
-        const recentText = getRecentChatText();
+        const recentText = [
+            getRecentChatText(),
+            characterData && characterData.name,
+            characterData && characterData.setting,
+            characterData && characterData.persona,
+            characterData && characterData.desc,
+            displayName,
+            chatName
+        ].filter(function (v) { return v != null && String(v).trim() !== ''; }).map(String).join('\n');
         // 绑定可能写在角色身上（worldbookBindings），也可能写在世界书本体的 boundCharacters
         const idCandidates = [id, characterData && characterData.id, characterData && characterData.name, displayName, chatName]
             .filter(function (v) { return v != null && String(v).trim() !== ''; })
@@ -1457,6 +1465,7 @@
             // buildBlock 现在已包含「全场景表达红线」和当前板块的内置提示词，直接整块注入。
             if (__gbp) prompt += '\n' + __gbp + '\n';
         } catch (e) {}
+        // 对话预设：主指令 + 规则/文风 + 酒馆 Prompt 块统一在最终系统提示末尾注入（保证优先级）
         prompt += '【阅读规则】\n';
         prompt += '对话记录按时间顺序从上往下：最早的话在最上面，最新的一句话在最后。回复前先从头读到尾，不许倒着读。\n';
         prompt += '若对方把名字或某个词拆开打（例如“楚 闻声”），那就是“楚闻声”，字形顺序不能调换，更不许说成“声闻楚”。\n';
@@ -5147,50 +5156,84 @@
                 vb.className = 'image-bubble video ' + type + (isLive ? ' live' : '');
                 const video = document.createElement('video');
                 const vurl = imageData.url;
+                let blobUrl = '';
+                let liveUserPaused = false;
+                let liveTries = 0;
                 const tryPlay = function () {
-                    if (!isLive) return;
-                    try { video.play().catch(function () {}); } catch (e) {}
-                };
-                if (/^data:/i.test(vurl)) {
+                    if (!isLive || liveUserPaused) return;
                     try {
-                        fetch(vurl).then(function (r) { return r.blob(); }).then(function (b) {
-                            try { video.src = URL.createObjectURL(b); } catch (e) { video.src = vurl; }
-                            tryPlay();
-                        }).catch(function () { video.src = vurl; tryPlay(); });
-                    } catch (e) { video.src = vurl; tryPlay(); }
-                } else {
-                    video.src = vurl;
-                }
+                        const p = video.play();
+                        if (p && p.catch) p.catch(function () {
+                            if (liveTries++ < 8) setTimeout(tryPlay, 180);
+                        });
+                    } catch (e) {
+                        if (liveTries++ < 8) setTimeout(tryPlay, 180);
+                    }
+                };
+                // 属性必须在 src / 挂载之前就设好，否则 iOS 会判定为不允许自动播放
+                video.playsInline = true;
+                video.setAttribute('playsinline', '');
+                video.setAttribute('webkit-playsinline', '');
                 if (imageData.poster) video.poster = imageData.poster;
                 if (isLive) {
-                    // 实况照片：像动图一样静音自动循环播放，不再是静态封面等点击
                     video.muted = true;
                     video.defaultMuted = true;
                     video.loop = true;
                     video.autoplay = true;
                     video.controls = false;
-                    video.playsInline = true;
+                    video.preload = 'auto';
                     video.setAttribute('muted', '');
-                    video.setAttribute('playsinline', '');
-                    video.setAttribute('webkit-playsinline', '');
+                    video.setAttribute('autoplay', '');
+                    video.setAttribute('loop', '');
+                    video.addEventListener('loadedmetadata', tryPlay);
                     video.addEventListener('loadeddata', tryPlay);
                     video.addEventListener('canplay', tryPlay);
-                    vb.addEventListener('click', function (e) {
-                        e.stopPropagation();
-                        if (video.paused) tryPlay(); else { try { video.pause(); } catch (err) {} }
+                    video.addEventListener('canplaythrough', tryPlay);
+                    video.addEventListener('playing', function () { liveTries = 0; });
+                    video.addEventListener('error', function () {
+                        if (blobUrl && video.src !== vurl) {
+                            try { video.src = vurl; video.load(); tryPlay(); } catch (e) {}
+                        }
                     });
+                } else {
+                    video.controls = true;
+                    video.preload = 'metadata';
+                }
+                if (isLive) {
                     const liveBadge = document.createElement('span');
                     liveBadge.className = 'live-badge';
                     liveBadge.textContent = 'LIVE';
                     vb.appendChild(liveBadge);
-                    setTimeout(tryPlay, 80);
-                } else {
-                    video.controls = true;
-                    video.preload = 'metadata';
-                    video.setAttribute('playsinline', '');
-                    video.setAttribute('webkit-playsinline', '');
                 }
                 vb.appendChild(video);
+                const setVideoSrc = function (src) {
+                    try { video.src = src; video.load(); } catch (e) { try { video.src = src; } catch (e2) {} }
+                    tryPlay();
+                };
+                if (/^data:/i.test(vurl)) {
+                    try {
+                        fetch(vurl).then(function (r) { return r.blob(); }).then(function (b) {
+                            try {
+                                blobUrl = URL.createObjectURL(b);
+                                setVideoSrc(blobUrl);
+                            } catch (e) { setVideoSrc(vurl); }
+                        }).catch(function () { setVideoSrc(vurl); });
+                    } catch (e) { setVideoSrc(vurl); }
+                } else {
+                    setVideoSrc(vurl);
+                }
+                if (isLive) {
+                    // 实况照片：像动图一样静音自动循环播放；点气泡可暂停/继续
+                    vb.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        if (video.paused) { liveUserPaused = false; liveTries = 0; tryPlay(); }
+                        else { liveUserPaused = true; try { video.pause(); } catch (err) {} }
+                    });
+                    setTimeout(tryPlay, 80);
+                    setTimeout(tryPlay, 350);
+                    setTimeout(tryPlay, 900);
+                    setTimeout(tryPlay, 1800);
+                }
                 const secs = Math.max(0, Math.round(Number(imageData.duration) || 0));
                 if (secs && !isLive) {
                     const dur = document.createElement('span');
@@ -11725,7 +11768,8 @@
             try { faceRef = (await localforage.getItem('chat_setting_faceRef_' + chatId)) || ''; } catch (e) {}
         }
         let faceRefs = [];
-        let body = { model: imgModel, prompt: prompt, n: 1, size: '1024x1024' };
+        const imgSize = String((config && config.imgSize) || '1024x1024');
+        let body = { model: imgModel, prompt: prompt, n: 1, size: imgSize };
         // 普通模型的反面词已经并进 prompt；negative_prompt 只给 NAI，避免严格 OpenAI 站拒绝未知字段。
         if (imagePresets.negative && naiImage) body.negative_prompt = imagePresets.negative;
         // 单人 / 双人 / 多人锁脸统一走 NanoFaceLock：
@@ -11781,7 +11825,7 @@
         if (window.NanoImage && NanoImage.generate) {
             try {
                 const u = await NanoImage.generate(prompt, {
-                    size: '1024x1024',
+                    size: imgSize,
                     faceRef: faceRef,
                     faceRefs: refs,
                     characters: lockChars,
@@ -13248,6 +13292,26 @@
                     userAvatarChangedNote = false;
                 }
             } catch (e) {}
+            // 对话预设：主指令 / 规则文风 / 酒馆 Prompt 块 / 末尾强指令压在最终系统提示最后
+            try {
+                if (window.NanoChatPresets && NanoChatPresets.getActiveFor) {
+                    var __nanoCpPost = NanoChatPresets.getActiveFor('online', chatId);
+                    if (__nanoCpPost) {
+                        var __cpCtx2 = {
+                            char: displayName || chatName || (characterData && characterData.name) || '角色',
+                            user: currentUserName || '用户',
+                            description: (characterData && (characterData.setting || characterData.desc || characterData.persona)) || '',
+                            personality: (characterData && characterData.personality) || '',
+                            scenario: (characterData && characterData.scenario) || '',
+                            persona: (currentUser && (currentUser.setting || currentUser.persona || currentUser.desc)) || ''
+                        };
+                        var __nanoCpBlock = NanoChatPresets.buildBlock ? NanoChatPresets.buildBlock(__nanoCpPost, 'online', __cpCtx2) : '';
+                        if (__nanoCpBlock) __sys += '\n\n' + __nanoCpBlock;
+                        var __nanoCpPostText = NanoChatPresets.buildPost ? NanoChatPresets.buildPost(__nanoCpPost, __cpCtx2) : '';
+                        if (__nanoCpPostText) __sys += '\n\n' + __nanoCpPostText;
+                    }
+                }
+            } catch (e) {}
             history.push({ role: 'system', content: __sys });
             if (avatarImageMsg) history.push(avatarImageMsg);
 
@@ -13378,15 +13442,34 @@
                 const m = messages[i];
                 if (m && m.type === 'right' && !m.recalled) { __lastUserId = m.id || ''; break; }
             }
-            const __temp = (typeof config.mainTemp === 'number' ? config.mainTemp : parseFloat(config.mainTemp)) || 0.7;
+            let __nanoCpActive = null;
+            let __nanoCpParams = null;
+            try {
+                if (window.NanoChatPresets && NanoChatPresets.getActiveFor) {
+                    __nanoCpActive = NanoChatPresets.getActiveFor('online', chatId);
+                    __nanoCpParams = NanoChatPresets.getParams ? NanoChatPresets.getParams(__nanoCpActive) : null;
+                }
+            } catch (e) {}
+            const __temp = (__nanoCpParams && typeof __nanoCpParams.temperature === 'number')
+                ? __nanoCpParams.temperature
+                : ((typeof config.mainTemp === 'number' ? config.mainTemp : parseFloat(config.mainTemp)) || 0.7);
             const __isAnthropic = String(config.mainApiType || '').toLowerCase() === 'anthropic';
             // 流式输出（实验）：请求带 stream:true，由 parseChatPayload 把 SSE 增量拼回正文。
             // 某些中转站的「非流式」聚合会把正文弄丢（空 content + 计费），流式可绕过这类问题。
             const __streamOut = (function () { try { return getChatSetting('streamOutput', false) === true; } catch (e) { return false; } })();
             // 不限制主聊天输出的 max_tokens：OpenAI 兼容接口直接省略该字段，让模型用它自己的上限。
             // Anthropic 的接口强制要求 max_tokens，按模型给到该模型支持的较高值。
-            const __maxTokens = __isAnthropic ? anthropicMaxOutput(model) : 0;
+            const __maxTokens = (__nanoCpParams && __nanoCpParams.maxTokens > 0)
+                ? __nanoCpParams.maxTokens
+                : (__isAnthropic ? anthropicMaxOutput(model) : 0);
+            const __stopSeqs = (__nanoCpParams && Array.isArray(__nanoCpParams.stop) && __nanoCpParams.stop.length) ? __nanoCpParams.stop : null;
+            const __topP = (__nanoCpParams && typeof __nanoCpParams.topP === 'number') ? __nanoCpParams.topP : null;
+            const __freqPenalty = (__nanoCpParams && typeof __nanoCpParams.frequencyPenalty === 'number') ? __nanoCpParams.frequencyPenalty : null;
+            const __presPenalty = (__nanoCpParams && typeof __nanoCpParams.presencePenalty === 'number') ? __nanoCpParams.presencePenalty : null;
             const __token = 'creq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+            const __anthropicBody = Object.assign(buildAnthropicBody(model, history, __maxTokens, __temp), { stream: __streamOut === true });
+            if (__stopSeqs) __anthropicBody.stop_sequences = __stopSeqs;
+            if (__topP != null) __anthropicBody.top_p = __topP;
             const payload = __isAnthropic ? {
                 token: __token,
                 __chatId: chatId,
@@ -13399,7 +13482,7 @@
                     'anthropic-dangerous-direct-browser-access': 'true',
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify(Object.assign(buildAnthropicBody(model, history, __maxTokens, __temp), { stream: __streamOut === true }))
+                body: JSON.stringify(__anthropicBody)
             } : {
                 token: __token,
                 __chatId: chatId,
@@ -13411,8 +13494,21 @@
                     model: model,
                     messages: history,
                     temperature: __temp
-                }, { stream: __streamOut === true }, __maxTokens > 0 ? { max_tokens: __maxTokens } : {}))
+                }, { stream: __streamOut === true }, __maxTokens > 0 ? { max_tokens: __maxTokens } : {}, __stopSeqs ? { stop: __stopSeqs } : {}, __topP != null ? { top_p: __topP } : {}, __freqPenalty != null ? { frequency_penalty: __freqPenalty } : {}, __presPenalty != null ? { presence_penalty: __presPenalty } : {}))
             };
+            try {
+                if (window.NanoChatPresets && NanoChatPresets.recordDebug) {
+                    NanoChatPresets.recordDebug({
+                        mode: 'online',
+                        charName: displayName || chatName || '',
+                        model: model,
+                        preset: __nanoCpActive ? (__nanoCpActive.name || '未命名预设') : '',
+                        params: { temperature: __temp, maxTokens: __maxTokens || null, stop: __stopSeqs || null },
+                        system: __sys,
+                        messages: history
+                    });
+                }
+            } catch (e) {}
             storeChatRequest(payload);
             // 强制一次请求：不再因为 max_tokens 400 自动降档重试，避免一次回复偷偷扣多次 API。
             let result = await sendChatRequest(payload, streamOpts && streamOpts.onDelta);
