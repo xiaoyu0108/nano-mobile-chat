@@ -5,9 +5,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>相册</title>
-<link rel="stylesheet" href="../css/char-albums.css?v=20261214c">
+<link rel="stylesheet" href="../css/char-albums.css?v=20261216a">
 <script defer src="../js/appearance.js?v=20261205b"></script>
-<script defer src="../js/album-store.js?v=20261214c"></script>
+<script defer src="../js/album-store.js?v=20261216a"></script>
 </head>
 <body>
 <div class="album-page">
@@ -166,14 +166,32 @@
 
 <div class="album-lightbox" id="albumLightbox">
   <button class="album-lightbox-close" id="albumLightboxClose" type="button">×</button>
+  <button class="album-lightbox-del" id="albumLightboxDelete" type="button">删除</button>
   <img id="albumLightboxImg" alt="">
   <video id="albumLightboxVideo" controls playsinline hidden></video>
   <div class="album-lightbox-cap" id="albumLightboxCap"></div>
 </div>
 
+<div class="album-modal" id="albumConfirmModal">
+  <div class="album-modal-card">
+    <div class="album-modal-head">
+      <div class="album-modal-title" id="albumConfirmTitle">确认删除</div>
+      <button class="album-modal-close" id="albumConfirmClose" type="button">×</button>
+    </div>
+    <div class="album-form">
+      <div class="album-confirm-text" id="albumConfirmText"></div>
+      <div class="album-form-actions">
+        <div class="album-form-space"></div>
+        <button id="albumConfirmCancel" class="album-secondary" type="button">取消</button>
+        <button id="albumConfirmOk" class="album-primary album-confirm-danger" type="button">删除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <input type="file" id="albumImportFile" accept="application/json,.json" hidden>
 <div class="album-toast" id="albumToast"></div>
 
-<script defer src="../js/char-albums.js?v=20261215a"></script>
+<script defer src="../js/char-albums.js?v=20261216a"></script>
 </body>
 </html>

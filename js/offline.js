@@ -473,28 +473,120 @@ try {
   }
 } catch (e) { offlineScene = 'story'; }
 
-// 线上 → 线下：新开一份「这次见面」的剧情存档，避免把上一次线下的旧剧情带进来。
-// 用 meet 时间戳做一次性标记，页面刷新不会重复新建；线下 → 线下仍继续当前存档。
-if (offlineFromOnline && offlineMeetAt && !OFFLINE_PREVIEW) {
+// 线上 → 线下（角色邀请 / 点击进入线下 / 聊天页菜单）：始终进入主线 story。
+// 不再自动新开「见面」存档；只有用户自己在「存档」菜单里新开 / 切换时才使用其它存档。
+if (offlineFromOnline && !OFFLINE_PREVIEW) {
   try {
-    const seenKey = 'nano_offline_meet_seen_' + (offlineChatId || 'none');
-    const seen = localStorage.getItem(seenKey) || '';
-    if (seen !== String(offlineMeetAt)) {
-      const _d = new Date();
-      const _nm = '见面 · ' + (_d.getMonth() + 1) + '/' + _d.getDate() + ' '
-        + String(_d.getHours()).padStart(2, '0') + ':' + String(_d.getMinutes()).padStart(2, '0');
-      // 记住上一段线下存档：线上邀请进入的新「见面」是空的，但模型仍必须
-      // 知道上一次线下已经发生过什么（例如已经订婚），不能把关系倒退回去。
-      try {
-        if (isStoryScene(offlineScene)) {
-          localStorage.setItem('nano_offline_prev_scene_' + (offlineChatId || 'none'), offlineScene);
-        }
-      } catch (e) {}
-      offlineScene = newStory(_nm);
-      localStorage.setItem(SCENE_KEY, offlineScene);
-      localStorage.setItem(seenKey, String(offlineMeetAt));
+    offlineScene = 'story';
+    localStorage.setItem(SCENE_KEY, 'story');
+    try { localStorage.removeItem('nano_offline_prev_scene_' + (offlineChatId || 'none')); } catch (e2) {}
+  } catch (e) {}
+}
+
+// 兼容旧版数据：以前从线上进入线下会自动生成「见面 · 日期 时间」存档，
+// 这会导致下次点进线下打开的是存档而不是主线。这里把这类非手动存档恢复回主线。
+if (!OFFLINE_PREVIEW && offlineScene !== 'story' && offlineScene.indexOf('story:') === 0) {
+  try {
+    const _sid = offlineScene.slice(6);
+    const _autoStory = loadStories().find(function (x) { return x && x.id === _sid; });
+    if (_autoStory && /^见面 · /.test(String(_autoStory.name || ''))) {
+      offlineScene = 'story';
+      localStorage.setItem(SCENE_KEY, 'story');
     }
   } catch (e) {}
+}
+
+// 把旧版自动生成的「见面 · ...」存档里的聊天记录按时间顺序合并进主线 story，
+// 并从存档列表里移除这些自动存档（返回当前角色合并了几份）。
+async function migrateAutoMeetingStoriesToMain() {
+  if (OFFLINE_PREVIEW) return 0;
+  let mergedCurrent = 0;
+  try {
+    const all = await getAllMessagesRaw();
+    const rawKeys = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf('offline_stories_') === 0) rawKeys.push(k);
+      }
+    } catch (e) {}
+    const autoByCid = {};
+    rawKeys.forEach(function (k) {
+      const cidKey = k.slice('offline_stories_'.length);
+      const cid = cidKey === 'none' ? '' : cidKey;
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(k) || '[]') || []; } catch (e) { return; }
+      if (!Array.isArray(list) || !list.length) return;
+      const auto = list.filter(function (x) { return x && /^见面 · /.test(String(x.name || '')); });
+      if (!auto.length) return;
+      const autoIds = {};
+      auto.forEach(function (x) { autoIds[String(x.id)] = 1; });
+      autoByCid[cid] = { key: k, ids: autoIds, count: auto.length };
+      try { localStorage.setItem(k, JSON.stringify(list.filter(function (x) { return !(x && autoIds[String(x.id)]); }))); } catch (e) {}
+    });
+    const cids = Object.keys(autoByCid);
+    if (!cids.length) return 0;
+    const dropKeys = {};
+    const mergedByCid = {};
+    cids.forEach(function (cid) {
+      const info = autoByCid[cid];
+      const chatMsgs = all.filter(function (m) { return (m.chatId || '') === cid; });
+      const autoScenes = {};
+      Object.keys(info.ids).forEach(function (sid) { autoScenes['story:' + sid] = 1; });
+      const mainMsgs = chatMsgs.filter(function (m) { const sc = String(m.scene || 'story'); return sc === 'story'; });
+      const moveMsgs = chatMsgs.filter(function (m) { return !!autoScenes[String(m.scene || '')]; });
+      const combined = [];
+      const seen = {};
+      mainMsgs.concat(moveMsgs).forEach(function (m) {
+        const id = String(m.id || '');
+        if (id && seen[id]) return;
+        if (id) seen[id] = 1;
+        combined.push(Object.assign({}, m, { scene: 'story' }));
+      });
+      combined.sort(function (a, b) {
+        const ta = offMsgTsStrict(a), tb = offMsgTsStrict(b);
+        if (ta !== tb) return ta - tb;
+        return String(a.id || '').localeCompare(String(b.id || ''));
+      });
+      // 原数组里移除该角色主线 + 所有自动存档消息，稍后统一写回合并后的主线。
+      all.forEach(function (m, idx) {
+        if ((m.chatId || '') !== cid) return;
+        const sc = String(m.scene || 'story');
+        if (sc === 'story' || autoScenes[sc]) dropKeys[idx] = 1;
+      });
+      mergedByCid[cid] = combined;
+      // 这个角色如果上次停留场景指向自动存档，也改回主线。
+      try {
+        const cidKey = cid || 'none';
+        const scKey = 'offline_scene_' + cidKey;
+        let curScene = localStorage.getItem(scKey) || '';
+        if (autoScenes[curScene]) {
+          localStorage.setItem(scKey, 'story');
+          if ((offlineChatId || '') === cid) { offlineScene = 'story'; }
+        }
+        const lpKey = 'nano_offline_last_position_' + cidKey;
+        try {
+          const lp = JSON.parse(localStorage.getItem(lpKey) || 'null');
+          if (lp && autoScenes[lp.scene]) { lp.scene = 'story'; lp.ts = Date.now(); localStorage.setItem(lpKey, JSON.stringify(lp)); }
+        } catch (e2) {}
+      } catch (e3) {}
+      if ((offlineChatId || '') === cid) mergedCurrent = info.count;
+    });
+    const out = [];
+    all.forEach(function (m, idx) { if (!dropKeys[idx]) out.push(m); });
+    cids.forEach(function (cid) { (mergedByCid[cid] || []).forEach(function (m) { out.push(m); }); });
+    const db = await openDB();
+    await new Promise(function (resolve, reject) {
+      const tx = db.transaction(MESSAGES_STORE, 'readwrite');
+      const store = tx.objectStore(MESSAGES_STORE);
+      store.clear();
+      out.forEach(function (m) { try { store.put(m); } catch (e) {} });
+      tx.oncomplete = resolve;
+      tx.onerror = function () { reject(tx.error); };
+    });
+    try { if (offlineChatId && isStoryScene(offlineScene)) saveOfflineRecentMirror(mergedByCid[offlineChatId] || []); } catch (e) {}
+  } catch (e) {}
+  return mergedCurrent;
 }
 
 let offlineIsGroup = false;
@@ -522,6 +614,36 @@ function isTavernMode() {
     return false;
 }
 
+// 旧版导入的角色记录可能只存了 tavernCard 原始扩展而没解析出 regexScripts，
+// 或者旧解析器漏掉了部分脚本：这里自动从 tavernCard 里补全，保留用户已经手动开关过的状态。
+function backfillCharRegexFromCard(rec) {
+    if (!rec || !window.NanoTavernRegex || !NanoTavernRegex.extract) return false;
+    var src = rec.tavernCard;
+    if (!src || typeof src !== 'object') return false;
+    var extracted = [];
+    try {
+        extracted = NanoTavernRegex.extract({ data: src }) || [];
+        if (!extracted.length) extracted = NanoTavernRegex.extract(src) || [];
+    } catch (e) { extracted = []; }
+    if (!extracted.length) return false;
+    var cur = Array.isArray(rec.regexScripts) ? rec.regexScripts : [];
+    if (extracted.length <= cur.length) return false;
+    var byKey = {};
+    cur.forEach(function (s) {
+        if (!s) return;
+        var key = String(s.name || '') + '|' + String(s.findRegex || '');
+        byKey[key] = s;
+    });
+    rec.regexScripts = extracted.map(function (s) {
+        var key = String(s.name || '') + '|' + String(s.findRegex || '');
+        var old = byKey[key];
+        if (old) s.enabled = old.enabled !== false;
+        return s;
+    });
+    if (rec.regexEnabled == null) rec.regexEnabled = true;
+    return true;
+}
+
 function refreshActiveCharRegex() {
     refreshOfflineCharMode();
     activeCharRegexScripts = [];
@@ -530,19 +652,40 @@ function refreshActiveCharRegex() {
     if (offlineIsGroup || offlineInvitedChars.length) return;
     var rec = offlineCharRecord || charRecordCache || null;
     if (!rec) return;
+    backfillCharRegexFromCard(rec);
     activeCharRegexEnabled = rec.regexEnabled !== false;
     activeCharRegexScripts = Array.isArray(rec.regexScripts)
         ? rec.regexScripts.filter(function (s) { return s && s.enabled !== false; })
         : [];
 }
 
+// 对话预设里携带的酒馆正则：只在离线生成时生效，线上聊天（chat-core）完全不读取。
+function getOfflinePresetRegexScripts() {
+    try {
+        if (offlineIsGroup || offlineInvitedChars.length) return [];
+        if (!window.NanoChatPresets || !NanoChatPresets.getActiveFor) return [];
+        var p = NanoChatPresets.getActiveFor('offline', offlineChatId || (settings && settings.chatId) || '');
+        if (!p || p.regexEnabled === false) return [];
+        var list = Array.isArray(p.regexScripts) ? p.regexScripts : [];
+        return list.filter(function (s) { return s && s.enabled !== false && String(s.findRegex || '').trim(); });
+    } catch (e) { return []; }
+}
+
+function activeOfflineRegexScripts() {
+    var out = [];
+    if (activeCharRegexEnabled && activeCharRegexScripts.length) out = out.concat(activeCharRegexScripts);
+    var presetScripts = getOfflinePresetRegexScripts();
+    if (presetScripts.length) out = out.concat(presetScripts);
+    return out;
+}
+
 function applyActiveCharRegex(text, placement) {
     try {
         if (offlineIsGroup || offlineInvitedChars.length) return text;
-        if (!activeCharRegexEnabled) return text;
-        if (!activeCharRegexScripts.length) return text;
+        var scripts = activeOfflineRegexScripts();
+        if (!scripts.length) return text;
         if (!window.NanoTavernRegex || !NanoTavernRegex.apply) return text;
-        return NanoTavernRegex.apply(text, activeCharRegexScripts, placement, {
+        return NanoTavernRegex.apply(text, scripts, placement, {
             charName: settings.charName || '',
             userName: settings.userName || ''
         });
@@ -550,15 +693,14 @@ function applyActiveCharRegex(text, placement) {
 }
 
 function charRegexPromptBlock() {
-    // 已回退 Nano 线下：不再让模型输出酒馆正则状态栏占位符。
-    return '';
     try {
         if (offlineIsGroup || offlineInvitedChars.length) return '';
-        if (!activeCharRegexEnabled || !activeCharRegexScripts.length) return '';
+        var scripts = activeOfflineRegexScripts();
+        if (!scripts.length) return '';
         if (!window.NanoTavernRegex || !NanoTavernRegex.placeholderPrompt) return '';
-        var list = NanoTavernRegex.placeholderPrompt(activeCharRegexScripts) || [];
+        var list = NanoTavernRegex.placeholderPrompt(scripts) || [];
         if (!list.length) return '';
-        return '【角色卡正则 · 输出占位符】本轮必须原样保留下面的占位符（不要替换成实际内容，不要放进 thinking / heart / 代码块），系统会用它渲染状态栏：\n' + list.join('\n');
+        return '【酒馆正则 · 输出占位符】本轮必须原样保留下面的占位符（不要替换成实际内容，不要放进 thinking / heart / 代码块），系统会用它渲染状态栏：\n' + list.join('\n');
     } catch (e) { return ''; }
 }
 
@@ -857,6 +999,16 @@ async function loadCharGreetings() {
       });
     charGreetings = expanded;
   }
+  // 兼容旧记录/只存了 tavernCard 没存 greetings 的情况。
+  if ((!charGreetings || !charGreetings.length) && charRecordCache && charRecordCache.tavernCard) {
+    try {
+      let gs = [];
+      if (window.NanoTavernRegex && NanoTavernRegex.extractGreetings) {
+        gs = NanoTavernRegex.extractGreetings(charRecordCache.tavernCard) || [];
+      }
+      if (gs.length) charGreetings = gs;
+    } catch (e) {}
+  }
 }
 
 // 有些角色卡把多条开场白塞进同一个字段，用「开场白1 / 开场白2」这类行首小标题分隔。
@@ -908,6 +1060,46 @@ function saveCharGreetings(list) {
 }
 
 // 角色页里的「正则 / 状态栏」开关：直接写回角色卡，不需要再进角色编辑页。
+function openRegexFilePicker(after) {
+  if (!window.NanoTavernRegex) { showToast('正则模块未加载'); return; }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.png,.json,image/png,application/json';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.onchange = async function () {
+    const file = input.files && input.files[0];
+    try { input.remove(); } catch (e) {}
+    if (!file) return;
+    try {
+      let card = null;
+      if (/\.json$/i.test(file.name)) {
+        card = JSON.parse(await file.text());
+      } else if (window.NanoPngJson && NanoPngJson.extractJson) {
+        const found = await NanoPngJson.extractJson(await file.arrayBuffer(),
+          ['ccv3', 'character_card_v3', 'chara', 'character', 'card', 'data', 'json', 'chub', 'character_card']);
+        card = found && found.value;
+      }
+      const scripts = card ? (NanoTavernRegex.extract(card) || []) : [];
+      if (!scripts.length) { showToast('这个文件里没有找到正则脚本'); return; }
+      const target = offlineCharRecord || charRecordCache;
+      if (!target) { showToast('没有找到当前角色记录'); return; }
+      target.regexScripts = scripts;
+      target.regexEnabled = true;
+      offlineCharRecord = target;
+      charRecordCache = target;
+      refreshActiveCharRegex();
+      saveCharRegexState();
+      showToast('已导入 ' + scripts.length + ' 条正则');
+      if (typeof after === 'function') after(scripts.length);
+      else setTimeout(function () { try { reprocessMessagesWithRegex(); } catch (e) {} }, 60);
+    } catch (e) {
+      showToast('导入失败：' + (e && e.message ? e.message : '文件无法解析'));
+    }
+  };
+  input.click();
+}
+
 function saveCharRegexState() {
   if (!offlineChatId) return;
   const rec = offlineCharRecord || charRecordCache;
@@ -923,7 +1115,6 @@ function saveCharRegexState() {
         if (!row) return;
         row.regexScripts = Array.isArray(rec.regexScripts) ? rec.regexScripts.map(function (s) { return Object.assign({}, s); }) : [];
         row.regexEnabled = rec.regexEnabled !== false;
-        row.charMode = 'nano';
         if (rec.tavernCard) row.tavernCard = rec.tavernCard;
         store.put(row);
       };
@@ -950,6 +1141,7 @@ function appendOpeningToStory(content) {
     role: 'assistant',
     name: settings.charName,
     avatar: settings.charAvatar,
+    rawContent: text,
     content: f.content,
     heart: f.heart,
     thinking: f.thinking,
@@ -995,6 +1187,7 @@ function switchStoryOpening(text) {
   let idx = -1;
   for (let i = 0; i < messages.length; i++) { if (messages[i] && messages[i].isOpening) { idx = i; break; } }
   if (idx >= 0) {
+    messages[idx].rawContent = content;
     messages[idx].content = f.content;
     messages[idx].isOpening = true;
     messages[idx].heart = f.heart;
@@ -1011,6 +1204,7 @@ function switchStoryOpening(text) {
       role: 'assistant',
       name: settings.charName,
       avatar: settings.charAvatar,
+      rawContent: content,
       content: f.content,
       heart: f.heart,
       thinking: f.thinking,
@@ -1027,8 +1221,8 @@ function switchStoryOpening(text) {
   render();
 }
 
-// 恢复 Nano 线下原本的开场白选择：只列开场白，不再显示酒馆正则 / 模式 / 世界书开关。
-function openOpeningPicker(opts) {
+// 简洁版开场白选择（保留作为兼容备用；默认使用酒馆角色页样式）
+function openOpeningPickerSimple(opts) {
   opts = opts || {};
   const switchMode = opts.mode === 'switch';
   const old = document.getElementById('openingPicker');
@@ -1102,6 +1296,11 @@ function openOpeningPicker(opts) {
   if (th) th.onclick = function () { close(); openTheaterPicker(); };
 }
 
+// 开场白选择 / 换开场白：使用酒馆角色页样式（角色信息 + 开场白 + 正则开关 + 世界书开关）。
+function openOpeningPicker(opts) {
+  return openOpeningPickerLegacy(opts);
+}
+
 function openOpeningPickerLegacy(opts) {
   opts = opts || {};
   const switchMode = opts.mode === 'switch';
@@ -1124,9 +1323,15 @@ function openOpeningPickerLegacy(opts) {
   };
 
   const rows = charGreetings.map(function (g, i) {
-    return '<button class="op-row tv-opening" data-open="' + i + '">'
+    const pv = openingPreviewParsed(g);
+    const media = pv.barsHtml ? '<div class="op-preview-media">' + pv.barsHtml + '</div>' : '';
+    const cur = openingCurrentIndex() === i ? ' current' : '';
+    const switchModeCls = switchMode ? ' switch-mode' : '';
+    return '<button class="op-row tv-opening' + cur + switchModeCls + '" type="button" data-open="' + i + '" data-opening-jump="' + i + '">'
       + '<span class="op-idx">开场白 ' + (i + 1) + '</span>'
-      + '<span class="op-text">' + escapeHTML(openingPreview(g)) + '</span></button>';
+      + (pv.text ? '<span class="op-text">' + escapeHTML(pv.text) + '</span>' : '')
+      + media
+      + '</button>';
   }).join('');
   const pick = switchMode ? switchStoryOpening : startStoryWithOpening;
 
@@ -1179,9 +1384,10 @@ function openOpeningPickerLegacy(opts) {
         + (regexList.length
             ? '<label class="tv-toggle-row tv-master-row"><input type="checkbox" id="tvRegexMaster"' + (regexOn ? ' checked' : '') + '>'
               + '<span class="tv-toggle-main"><span class="tv-toggle-name">启用此角色的正则</span>'
-              + '<span class="tv-toggle-sub">关闭后本角色卡的内嵌正则全部暂停，状态栏也不会生成</span></span></label>'
+              + '<span class="tv-toggle-sub">关闭后本角色卡的内嵌正则全部暂停，状态栏也不会再生成</span></span></label>'
               + '<div class="tv-toggle-list">' + regexRows + '</div>'
-            : '<div class="tv-empty">没有检测到这张卡的内嵌正则。角色卡的正则通常存放在 extensions.regex_scripts；可以直接选原始角色卡文件补导一次。<button class="tv-add" id="tvRegexImport" type="button">从角色卡导入正则</button></div>')
+            : '<div class="tv-empty">没有检测到这张卡的内嵌正则。可以直接选角色卡 PNG / 酒馆预设 / 酒馆正则 JSON 补导一次。</div>')
+        + '<button class="tv-add" id="tvRegexImport" type="button">从角色卡 / 正则文件导入正则</button>'
       + '</div>'
       + '<div class="tv-section">'
         + '<div class="tv-sec-head"><span>世界书</span><span class="tv-count">' + wbList.length + '</span></div>'
@@ -1205,10 +1411,7 @@ function openOpeningPickerLegacy(opts) {
   ov.querySelectorAll('[data-open]').forEach(function (b) {
     b.onclick = function () {
       const i = parseInt(this.getAttribute('data-open'), 10);
-      const t = charGreetings[i];
-      openingPickerDismissed = true;
-      close();
-      if (t) pick(t);
+      jumpToOpeningIndex(i);
     };
   });
 
@@ -1216,30 +1419,34 @@ function openOpeningPickerLegacy(opts) {
   const master = ov.querySelector('#tvRegexMaster');
   if (master) {
     master.onchange = function () {
-      rec.regexEnabled = !!this.checked;
+      const on = !!this.checked;
+      rec.regexEnabled = on;
       offlineCharRecord = rec;
       charRecordCache = rec;
       refreshActiveCharRegex();
       saveCharRegexState();
-      if (this.checked) setTimeout(function () {
+      setTimeout(function () {
         let ok = false;
-        try { ok = reprocessLastAssistantWithRegex(); } catch (e) {}
-        showToast(ok ? '正则已开启，已重新美化最近一条回复' : '正则已开启，下一轮回复生效');
+        try { ok = reprocessMessagesWithRegex(); } catch (e) {}
+        showToast(on ? (ok ? '正则已开启，已重新渲染当前剧情' : '正则已开启，下一轮回复生效') : '正则已关闭');
       }, 60);
     };
   }
   ov.querySelectorAll('[data-regex-idx]').forEach(function (box) {
     box.onchange = function () {
       const i = parseInt(box.getAttribute('data-regex-idx'), 10);
-      if (Array.isArray(rec.regexScripts) && rec.regexScripts[i]) rec.regexScripts[i].enabled = !!box.checked;
+      const on = !!box.checked;
+      if (Array.isArray(rec.regexScripts) && rec.regexScripts[i]) rec.regexScripts[i].enabled = on;
       offlineCharRecord = rec;
       charRecordCache = rec;
       refreshActiveCharRegex();
       saveCharRegexState();
-      if (box.checked) setTimeout(function () {
+      const row = box.closest('.tv-toggle-row');
+      if (row) row.classList.toggle('off', !on);
+      setTimeout(function () {
         let ok = false;
-        try { ok = reprocessLastAssistantWithRegex(); } catch (e) {}
-        showToast(ok ? '正则已开启，已重新美化最近一条回复' : '正则已开启，下一轮回复生效');
+        try { ok = reprocessMessagesWithRegex(); } catch (e) {}
+        showToast(on ? (ok ? '正则已开启，已重新渲染当前剧情' : '正则已开启，下一轮回复生效') : '正则已关闭');
       }, 60);
     };
   });
@@ -1279,7 +1486,7 @@ function openOpeningPickerLegacy(opts) {
           saveCharRegexState();
           close();
           openOpeningPicker({ mode: switchMode ? 'switch' : undefined });
-          setTimeout(function () { try { reprocessLastAssistantWithRegex(); } catch (e) {} }, 80);
+          setTimeout(function () { try { reprocessMessagesWithRegex(); } catch (e) {} }, 80);
           showToast('已导入 ' + scripts.length + ' 条正则');
         } catch (e) {
           showToast('导入失败：' + (e && e.message ? e.message : '文件无法解析'));
@@ -2031,9 +2238,19 @@ function maybeDecodeMarkup(s) {
   }
   return t;
 }
+// 去掉 markdown 代码围栏标记（```html / ~~~ 等），保留里面的内容。
+// 之前只处理首尾围栏，导致开场白/状态栏里的 ```html 残留在正文里。
+function stripMarkdownFences(s) {
+  let t = String(s == null ? '' : s);
+  t = t.replace(/```[ \t]*[a-zA-Z0-9_-]*[ \t]*\r?\n?([\s\S]*?)```/g, '$1');
+  t = t.replace(/~~~[ \t]*[a-zA-Z0-9_-]*[ \t]*\r?\n?([\s\S]*?)~~~/g, '$1');
+  t = t.replace(/^[ \t]*(?:```|~~~)[ \t]*[a-zA-Z0-9_-]*[ \t]*$/gm, '');
+  t = t.replace(/```[ \t]*[a-zA-Z0-9_-]*/g, '').replace(/~~~/g, '');
+  return t;
+}
 // 模型偶尔把状态栏内容包在 ```html … ``` 里，去掉代码围栏再渲染
 function stripCodeFence(s) {
-  return String(s == null ? '' : s)
+  return stripMarkdownFences(String(s == null ? '' : s))
     .replace(/^```[a-zA-Z0-9_-]*[ \t]*\r?\n?/, '')
     .replace(/\r?\n?```[ \t]*$/, '')
     .trim();
@@ -2074,18 +2291,61 @@ function renderOfflineContent(text, role) {
   if (!s) return '';
   // 先去掉 markdown 代码围栏标记（```lang / ~~~），但保留里面可读内容——
   // 否则模型把状态栏 HTML 包在代码块里时，正文会显示成一段代码。
-  s = s.replace(/```[a-zA-Z0-9_-]*[ \t]*\n?([\s\S]*?)```/g, '$1')
-       .replace(/~~~[a-zA-Z0-9_-]*[ \t]*\n?([\s\S]*?)~~~/g, '$1');
+  s = stripMarkdownFences(s);
   s = maybeDecodeMarkup(stripStrayMacros(s));
   return parseContent(offlineNormalizeSpecialTags(stripCardMarkup(s)), role);
 }
 // 开场白在列表里的预览：始终去掉代码，只给人看文字
 function openingPreview(text) {
-  const t = stripCardMarkup(maybeDecodeMarkup(stripStrayMacros(fillOpening(text))));
-  return t
+  const raw = fillOpening(text);
+  const hadMarkup = looksLikeTavernHtml(stripMarkdownFences(raw));
+  const t = stripCardMarkup(maybeDecodeMarkup(stripStrayMacros(stripMarkdownFences(raw))));
+  const out = t
     .replace(/^[\s\u3000]*[\[【]\s*(?:环境|心理|对话|动作|内心|旁白|思考)\s*[\]】]\s*/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  if (!out && hadMarkup) return '（Tavern 开场白 · 含 HTML/状态栏，开始后按酒馆样式显示）';
+  return out;
+}
+
+// 解析后的开场白预览：真正跑一遍酒馆正则 / 状态栏解析，返回正文和酒馆 HTML 预览。
+function openingPreviewParsed(text) {
+  const raw = String(text == null ? '' : text);
+  let f = null;
+  try { f = buildCharMessageFields(raw, {}); } catch (e) { f = null; }
+  let out = '';
+  if (f) {
+    out = String(f.content || '')
+      .replace(/^[\s\u3000]*[\[【]\s*(?:环境|心理|对话|动作|内心|旁白|思考)\s*[\]】]\s*/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+  if (!out && !(f && f.bars && f.bars.length)) out = openingPreview(raw);
+  let barsHtml = '';
+  if (f && f.bars && f.bars.length) {
+    try { barsHtml = renderCustomBars(f, 'after'); } catch (e) { barsHtml = ''; }
+  }
+  return { text: out, barsHtml: barsHtml };
+}
+
+// 直接跳转到第 i 条开场白（点击开场预览 / 底部切换都走这里）。
+function jumpToOpeningIndex(i) {
+  const idx = Number(i);
+  if (!(idx >= 0 && idx < charGreetings.length)) return;
+  const t = charGreetings[idx];
+  if (!t) return;
+  openingPickerDismissed = true;
+  const picker = document.getElementById('openingPicker');
+  if (picker) picker.remove();
+  const hasMessages = Array.isArray(messages) && messages.length > 0;
+  if (hasMessages || !isStoryScene(offlineScene)) switchStoryOpening(t);
+  else startStoryWithOpening(t);
+  setTimeout(function () {
+    try {
+      const first = chat && chat.querySelector('.message');
+      if (first && first.scrollIntoView) first.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } catch (e) {}
+  }, 60);
 }
 
 // ============================================================
@@ -2274,6 +2534,7 @@ function graySakuraCardHTML(m, i, avatarHTML, displayName, isChar, showPlot, par
       ${renderCustomBars(m, 'after')}
       ${renderBodyStatusBar(m)}
       ${renderCustomBars(m, 'bottom')}
+      ${renderOpeningSwitcher(m)}
 
       <div class="gs-foot">
         ${showPlot
@@ -2502,6 +2763,7 @@ function render() {
       }) : ''}
 
       ${renderCustomBars(m, 'bottom')}
+      ${renderOpeningSwitcher(m)}
       <div class="actions">
         <button class="action" data-action="edit">
           <svg class="action-icon" viewBox="0 0 24 24" fill="currentColor">
@@ -2869,6 +3131,21 @@ chat.addEventListener('click', function(e) {
   else if (action === 'cancelEdit') cancelEdit(i);
   else if (action === 'doneEdit') finishEdit(i);
 });
+
+// 开场白底部左右切换 / 点击打开选择页
+document.addEventListener('click', function (e) {
+  const t = e.target && e.target.closest ? e.target : null;
+  if (!t) return;
+  const jumpEl = t.closest('[data-opening-jump]');
+  if (jumpEl) {
+    e.preventDefault(); e.stopPropagation();
+    jumpToOpeningIndex(parseInt(jumpEl.getAttribute('data-opening-jump'), 10));
+    return;
+  }
+  if (t.closest('[data-opening-prev]')) { e.preventDefault(); e.stopPropagation(); cycleOpening(-1); return; }
+  if (t.closest('[data-opening-next]')) { e.preventDefault(); e.stopPropagation(); cycleOpening(1); return; }
+  if (t.closest('[data-opening-pick]')) { e.preventDefault(); e.stopPropagation(); openOpeningPicker({ mode: 'switch' }); return; }
+}, true);
 
 // 卡片「•••」小菜单：点页面其它任何地方都收起
 document.addEventListener('click', function (e) {
@@ -3702,6 +3979,8 @@ function extractMeta(content) {
     .replace(/[\[【]\/?\s*(?:bar|状态栏|status)(?:\s*[:：][^\]】\n]*)?[\]】]/gi, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  // 清理残留的 ```html / ``` 围栏，避免正文里出现代码块标记。
+  text = stripMarkdownFences(text).trim();
   text = scrubBannedAckOffline(text);
   heart = scrubBannedAckOffline(heart);
   return { text, heart, thinking, plots, bars, body };
@@ -3999,11 +4278,47 @@ function decodeTavernB64(b64) {
 }
 
 let __tavernFrameSeq = 0;
+// 读取当前美化后的正文/状态栏字号与左右边距，让酒馆原始状态栏自动适配用户的美化大小。
+function getTavernFrameContext() {
+  let mx = 18, scale = 1;
+  try {
+    const host = document.querySelector('.chat') || document.body;
+    const probeMsg = document.createElement('div');
+    probeMsg.className = 'message';
+    probeMsg.style.cssText = 'position:absolute;left:-9999px;top:-9999px;visibility:hidden;width:320px;height:0;overflow:hidden;pointer-events:none';
+    const probeContent = document.createElement('div');
+    probeContent.className = 'content';
+    const probeBar = document.createElement('div');
+    probeBar.className = 'nano-status';
+    probeMsg.appendChild(probeContent);
+    probeMsg.appendChild(probeBar);
+    host.appendChild(probeMsg);
+    const csContent = getComputedStyle(probeContent);
+    const csBar = getComputedStyle(probeBar);
+    const fs = parseFloat(csContent.fontSize) || 15;
+    const ml = parseFloat(csBar.marginLeft);
+    if (isFinite(ml) && ml >= 0) mx = Math.min(60, ml);
+    let custom = 0;
+    try {
+      custom = parseFloat(getComputedStyle(document.body).getPropertyValue('--tavern-frame-scale'))
+        || parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tavern-frame-scale'))
+        || 0;
+    } catch (e2) {}
+    scale = custom > 0 ? custom : (fs / 15);
+    scale = Math.max(0.6, Math.min(2, scale));
+    probeMsg.remove();
+  } catch (e) {}
+  return { mx: mx, scale: scale };
+}
+
 // 把酒馆原始 HTML 放进独立 iframe：CSS / 定位 / 表格都在它自己的视口里，格式原样保留，
 // 同时不会污染 Nano 页面或撑破屏幕。只移除脚本和事件属性，样式一律不动。
-function prepareTavernFrameDoc(raw) {
+function prepareTavernFrameDoc(raw, frameCtx) {
   try {
-    const src = String(raw == null ? '' : raw);
+    // 酒馆正则的 replaceString 有时自带 ```html … ``` 围栏；必须在塞进 iframe 前去掉，
+    // 否则围栏文字会显示在状态栏里。
+    const src = stripMarkdownFences(String(raw == null ? '' : raw)).trim();
+    if (!src) return null;
     const doc = new DOMParser().parseFromString(src, 'text/html');
     doc.querySelectorAll('script,iframe,object,embed,meta[http-equiv="refresh" i]').forEach(function (n) {
       try { n.remove(); } catch (e) {}
@@ -4020,10 +4335,13 @@ function prepareTavernFrameDoc(raw) {
     const head = doc.head ? doc.head.innerHTML : '';
     const body = doc.body ? doc.body.innerHTML : doc.documentElement.innerHTML;
     const id = 'nano-tavern-frame-' + (++__tavernFrameSeq) + '-' + Date.now();
-    const measure = '<script>(function(){function h(){try{var b=document.body,e=document.documentElement,m=Math.max(b.scrollHeight,b.offsetHeight,e.scrollHeight,e.offsetHeight);for(var i=0;i<b.children.length;i++){try{var r=b.children[i].getBoundingClientRect();m=Math.max(m,r.bottom+(window.scrollY||0))}catch(x){}}return Math.ceil(m)}catch(x){return 0}}function s(){try{parent.postMessage({type:"nano-tavern-frame-height",id:"' + id + '",height:h()},"*")}catch(e){}}s();window.addEventListener("load",s);setTimeout(s,120);setTimeout(s,600);setTimeout(s,1500);if(window.ResizeObserver){try{new ResizeObserver(s).observe(document.body)}catch(e){}}})();<\/script>';
+    const ctx = frameCtx || getTavernFrameContext();
+    const baseScale = Math.max(0.6, Math.min(2, Number(ctx && ctx.scale) || 1)).toFixed(3);
+    // 自动适配：按美化字号缩放；超过容器宽度时等比缩到刚好放下；高度由内容决定，不出现滚动条。
+    const measure = '<script>(function(){var BASE=' + baseScale + ';var lastH=-1,lastVW=-1,scale=1,fitRaf=0;function getVW(){var e=document.documentElement;return e.clientWidth||window.innerWidth||0;}function measure(){try{var b=document.body,e=document.documentElement;if(!b)return;b.style.overflow="hidden";e.style.overflow="hidden";var H=0;var br=b.getBoundingClientRect();if(br&&br.height)H=Math.ceil(br.height);for(var i=0;i<b.children.length;i++){try{var r=b.children[i].getBoundingClientRect();H=Math.max(H,Math.ceil(r.bottom+(window.scrollY||0)));}catch(x){}}if(!H)H=Math.max(b.scrollHeight||0,e.scrollHeight||0,1);H=Math.max(1,H);if(H!==lastH){lastH=H;try{parent.postMessage({type:"nano-tavern-frame-height",id:"' + id + '",height:H},"*");}catch(x){}}}catch(x){}}function fit(){try{var b=document.body,e=document.documentElement;if(!b)return;e.style.overflow="hidden";e.style.margin="0";e.style.padding="0";b.style.overflow="hidden";b.style.margin="0";b.style.transform="none";b.style.transformOrigin="top left";b.style.width="100%";var vw=getVW();var sw=Math.max(b.scrollWidth||0,e.scrollWidth||0);var s=BASE;if(vw>0&&sw>vw+1)s=Math.min(BASE,vw/sw);s=Math.max(0.25,Math.min(2,s));scale=s;lastVW=vw;b.style.width=(vw>0?(vw/s):100)+"px";b.style.transform="scale("+s+")";}catch(x){}measure();}function scheduleFit(){if(fitRaf)return;fitRaf=requestAnimationFrame(function(){fitRaf=0;fit();});}function onMutate(){try{if(getVW()!==lastVW)scheduleFit();else measure();}catch(x){}}scheduleFit();window.addEventListener("load",scheduleFit);setTimeout(scheduleFit,50);setTimeout(scheduleFit,180);setTimeout(scheduleFit,600);setTimeout(scheduleFit,1500);setTimeout(scheduleFit,3200);if(window.ResizeObserver){try{new ResizeObserver(onMutate).observe(document.body);}catch(x){}}if(window.MutationObserver){try{new MutationObserver(onMutate).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});}catch(x){}}Array.prototype.forEach.call(document.images||[],function(img){img.addEventListener("load",scheduleFit);img.addEventListener("error",scheduleFit);});window.addEventListener("resize",scheduleFit);})();<\/script>';
     const html = '<!doctype html><html><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-      '<style>html,body{margin:0;padding:0;background:transparent;}html{overflow:auto;}body{min-height:1px;}</style>' +
+      '<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden !important;}html{width:100%;}body{min-height:1px;}</style>' +
       head + '</head><body>' + body + measure + '</body></html>';
     return { id: id, doc: html };
   } catch (e) { return null; }
@@ -4033,13 +4351,14 @@ function renderTavernFrameBars(content) {
   const re = /\[\[\s*nano-tavern-raw\s*:\s*([A-Za-z0-9+/=]+)\s*\]\]/g;
   let out = '';
   let m;
+  const frameCtx = getTavernFrameContext();
   while ((m = re.exec(String(content == null ? '' : content)))) {
     const raw = decodeTavernB64(m[1]);
     if (!raw) continue;
-    const frame = prepareTavernFrameDoc(raw);
+    const frame = prepareTavernFrameDoc(raw, frameCtx);
     if (!frame) continue;
-    out += '<div class="tavern-frame-wrap"><iframe id="' + frame.id + '" sandbox="allow-scripts" srcdoc="' +
-      escapeHTML(frame.doc) + '" scrolling="auto"></iframe></div>';
+    out += '<div class="tavern-frame-wrap" style="--tavern-mx:' + frameCtx.mx + 'px"><iframe id="' + frame.id + '" sandbox="allow-scripts" allow="autoplay; encrypted-media; fullscreen" srcdoc="' +
+      escapeHTML(frame.doc) + '" scrolling="no"></iframe></div>';
   }
   return out;
 }
@@ -4054,8 +4373,8 @@ function bindTavernFrameHeight() {
     if (!f || String(f.tagName || '').toUpperCase() !== 'IFRAME') return;
     const h = Number(d.height) || 0;
     if (h <= 0) return;
-    const max = Math.max(180, Math.round(window.innerHeight * 0.8));
-    f.style.height = Math.min(Math.max(h, 40), max) + 'px';
+    // 高度完全跟随内容，避免状态栏内部再出现竖向滚动条。
+    f.style.height = Math.min(Math.max(h, 20), 12000) + 'px';
   });
 }
 bindTavernFrameHeight();
@@ -4073,9 +4392,9 @@ function renderCustomBars(m, pos) {
     const barPos = (found && found.pos) ? found.pos : 'after';
     if (barPos !== pos) return '';
     const name = b.name;
-    // 已回退 Nano 线下：不再渲染酒馆原始状态栏（历史里残留的标记直接忽略）。
+    // 酒馆原始状态栏：完全按它自己的 HTML/CSS 渲染在独立 iframe 里，不做格式改写。
     if (/\[\[\s*nano-tavern-raw\s*:/.test(String(b.content == null ? '' : b.content))) {
-      return '';
+      return renderTavernFrameBars(b.content);
     }
     // 有些接口会把内容里的 HTML 转义成 &lt;div&gt;；先还原，
     // 否则 looksLikeMarkup 判断失败，美化内容会被当成纯文字显示。
@@ -4174,6 +4493,47 @@ function statusMergeThinkHeart() {
   } catch (e) { return false; }
 }
 // 心声 / 思维链两个内置栏：默认分开渲染；模板加 @merge-status 标记时合成一栏。
+function openingCurrentIndex() {
+  try {
+    const op = messages.find(function (m) { return m && m.isOpening && m.role !== 'user'; });
+    if (!op) return -1;
+    const raw = String(op.rawContent != null ? op.rawContent : (op.content || '')).trim();
+    if (!raw) return -1;
+    for (let i = 0; i < charGreetings.length; i++) {
+      const g = String(fillOpening(charGreetings[i]) || '').trim();
+      if (g && g === raw) return i;
+    }
+    const head = raw.slice(0, 80);
+    for (let i = 0; i < charGreetings.length; i++) {
+      const g = String(fillOpening(charGreetings[i]) || '').trim();
+      if (g && g.slice(0, 80) === head) return i;
+    }
+  } catch (e) {}
+  return -1;
+}
+
+function renderOpeningSwitcher(m) {
+  if (!m || !m.isOpening || !isStoryScene(offlineScene)) return '';
+  if (!Array.isArray(charGreetings) || charGreetings.length < 2) return '';
+  const idx = openingCurrentIndex();
+  const cur = idx >= 0 ? idx : 0;
+  return '<div class="opening-switcher">'
+    + '<button type="button" class="opening-sw-btn" data-opening-prev aria-label="上一个开场白">‹</button>'
+    + '<button type="button" class="opening-sw-count" data-opening-pick title="选择开场白">' + (cur + 1) + ' / ' + charGreetings.length + '</button>'
+    + '<button type="button" class="opening-sw-btn" data-opening-next aria-label="下一个开场白">›</button>'
+    + '</div>';
+}
+
+function cycleOpening(dir) {
+  if (!Array.isArray(charGreetings) || charGreetings.length < 2) return;
+  let idx = openingCurrentIndex();
+  if (idx < 0) idx = 0;
+  idx = (idx + (dir < 0 ? -1 : 1) + charGreetings.length) % charGreetings.length;
+  const g = charGreetings[idx];
+  if (!g) return;
+  switchStoryOpening(g);
+}
+
 function renderHeartThinkBars(m, part) {
   // 心声默认常显：只要本轮有心声就不需要再点头像展开。
   const showHeart = !!(m && (m.heart || m.showHeart));
@@ -4312,18 +4672,28 @@ function scrubForbiddenAddress(text, userName, mode) {
 // 兜底：有些卡的开场白/正则结果直接就是一段状态栏 HTML，但没有包 [bar:]。
 // 如果直接留在正文里会被 stripCardMarkup 当标签剥掉，只剩一堆纯文本。
 // 这里把顶层块级 HTML 收进状态栏，保证“卡里带 HTML 的状态栏”也能渲染。
+function looksLikeTavernHtml(v) {
+  const s = String(v == null ? '' : v);
+  if (!s || s.indexOf('<') === -1) return false;
+  if (/<\s*(?:div|section|article|header|footer|aside|main|figure|blockquote|table|thead|tbody|tr|td|th|ul|ol|li|p|h[1-6]|details|summary|style|link|svg|canvas)\b/i.test(s)) return true;
+  if (/class\s*=\s*["'][^"']*(?:status|panel|bar|card|meter|affection|好感|状态|面板|属性)/i.test(s)) return true;
+  return s.length > 40 && /<[a-z][^>]*\b(?:style|class)\s*=/i.test(s);
+}
+
 function autoWrapHtmlStatusBar(text) {
-  const s = String(text == null ? '' : text);
-  if (!s || /\[\s*bar\s*[:：]/i.test(s)) return s;
-  if (!/<\s*(?:div|section|article|table|ul|ol|details|style|header|footer|aside|p)\b/i.test(s) &&
-      !/<[a-z][^>]*(?:class|style)\s*=/i.test(s)) return s;
+  let s = String(text == null ? '' : text);
+  if (!s) return s;
+  // 先把 ```html … ``` 围栏去掉，否则围栏会残留成正文里的 ```html```。
+  s = stripMarkdownFences(s);
+  if (/\[\s*bar\s*[:：]/i.test(s)) return s;
+  if (!looksLikeTavernHtml(s)) return s;
   try {
     const tmp = document.createElement('div');
     tmp.innerHTML = s;
     const blocks = Array.prototype.slice.call(tmp.children).filter(function (el) {
       const outer = el.outerHTML || '';
       if (outer.length <= 20) return false;
-      if (/^(DIV|SECTION|ARTICLE|TABLE|UL|OL|DETAILS|STYLE|HEADER|FOOTER|ASIDE)$/.test(el.tagName)) return true;
+      if (/^(DIV|SECTION|ARTICLE|TABLE|UL|OL|DETAILS|STYLE|LINK|HEADER|FOOTER|ASIDE|SVG|CANVAS|P)$/.test(el.tagName)) return true;
       // p / 其它带 class/style 的长节点，也可能是状态栏根节点
       return outer.length > 60 && !!(el.getAttribute('class') || el.getAttribute('style'));
     });
@@ -4331,6 +4701,7 @@ function autoWrapHtmlStatusBar(text) {
     let html = '';
     blocks.forEach(function (el) { html += el.outerHTML; el.remove(); });
     if (!html) return s;
+    if (!looksLikeTavernHtml(html)) return s;
     const rest = tmp.textContent.replace(/[ \t]+\n/g, '\n').trim();
     // 原样保留酒馆状态栏 HTML/CSS，用独立 iframe 渲染；不改写它的格式。
     const marker = (window.NanoTavernRegex && NanoTavernRegex.rawBarMarker)
@@ -4345,9 +4716,23 @@ function autoWrapHtmlStatusBar(text) {
 // 开场白、切换开场白、正常回复都必须走这里，否则开场白里的占位符不会被美化。
 function buildCharMessageFields(content, extra) {
   extra = extra || {};
-  // Nano 线下：只解析 Nano 自己的 thinking / heart / plot / 状态栏。
-  // 不再执行酒馆正则，也不解析酒馆 HTML 状态栏。
-  const meta = extractMeta(String(content == null ? '' : content));
+  let rawContent = String(content == null ? '' : content);
+  // 仅线下：先跑酒馆正则（角色卡内嵌正则 + 离线预设携带的正则），再解析 thinking / heart / plot / 状态栏。
+  // 已经有状态栏 / 原始状态栏标记的消息不再重复补占位符，避免重复生成状态栏。
+  try {
+    const scripts = activeOfflineRegexScripts();
+    if (scripts.length && window.NanoTavernRegex) {
+      if (NanoTavernRegex.ensurePlaceholders &&
+          !/\[\[\s*nano-tavern-raw\s*:/.test(rawContent) &&
+          !/\[\s*bar\s*[:：]/i.test(rawContent)) {
+        try { rawContent = NanoTavernRegex.ensurePlaceholders(rawContent, scripts); } catch (e) {}
+      }
+      rawContent = applyActiveCharRegex(rawContent, 'AI_OUTPUT');
+    }
+  } catch (e) {}
+  // 即使没有酒馆正则，也要自动识别开场白 / 回复里的酒馆 HTML 状态栏（含 ```html 代码块）。
+  try { rawContent = autoWrapHtmlStatusBar(rawContent); } catch (e) {}
+  const meta = extractMeta(rawContent);
   const cleanContent = scrubForbiddenAddress(scrubForbiddenAddress(meta.text, settings.userName, 'dialogue'), settings.userName, 'body');
   const heart = extra.heart ? extra.heart : scrubForbiddenAddress(meta.heart, settings.userName, 'all');
   const thinking = extra.thinking ? extra.thinking : scrubForbiddenAddress(meta.thinking, settings.userName, 'all');
@@ -4365,34 +4750,68 @@ function buildCharMessageFields(content, extra) {
 // 已经处理过、正文里不再有占位符的消息不会被改动；已有的状态栏也会保留。
 function reprocessLastAssistantWithRegex() {
   try {
-    if (!isTavernMode()) return false;
     if (offlineIsGroup || offlineInvitedChars.length) return false;
-    let idx = -1;
+      let idx = -1;
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
       if (m && (m.role === 'assistant' || m.role === 'char') && String(m.content || '').trim()) { idx = i; break; }
     }
     if (idx < 0) return false;
     const m = messages[idx];
+    if (m.rawContent == null) return false;
     const before = String(m.content || '');
-    const f = buildCharMessageFields(before, { heart: m.heart, thinking: m.thinking });
+    const f = buildCharMessageFields(String(m.rawContent), { heart: m.heart, thinking: m.thinking });
     const hasNewBars = !!(f.bars && f.bars.length);
     if (f.content === before && !hasNewBars) return false;
     m.content = f.content;
-    if (hasNewBars) {
-      m.bars = f.bars;
-      m.body = f.body;
-    }
+    m.bars = f.bars || [];
+    m.body = f.body || [];
     saveMessages(messages);
     render();
     return true;
   } catch (e) { return false; }
 }
 
+// 切换正则开关后，把开场白和最近一条回复（有 rawContent 的）按新开关重新渲染/收起状态栏。
+function reprocessMessagesWithRegex() {
+  try {
+    if (offlineIsGroup || offlineInvitedChars.length) return false;
+    let changed = false;
+    const targets = [];
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      if (m && m.isOpening && m.role !== 'user' && m.rawContent != null) { targets.push(m); break; }
+    }
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m && (m.role === 'assistant' || m.role === 'char') && !m.isOpening && m.rawContent != null) { targets.push(m); break; }
+    }
+    if (!targets.length) {
+      return reprocessLastAssistantWithRegex();
+    }
+    targets.forEach(function (m) {
+      const f = buildCharMessageFields(String(m.rawContent), { heart: m.heart, thinking: m.thinking });
+      m.content = f.content;
+      if (f.heart) m.heart = f.heart;
+      if (f.thinking) m.thinking = f.thinking;
+      m.plots = f.plots && f.plots.length ? f.plots : (m.plots || []);
+      m.bars = f.bars || [];
+      m.body = f.body || [];
+      changed = true;
+    });
+    if (changed) {
+      saveMessages(messages);
+      render();
+    }
+    return changed;
+  } catch (e) { return false; }
+}
+
 function addMessage(role, content, extra = {}) {
   const name = extra.name || (role === 'user' ? settings.userName : settings.charName);
   const avatar = extra.avatar || (role === 'user' ? settings.userAvatar : settings.charAvatar);
-  let cleanContent = String(content ?? '');
+  const originalContent = String(content ?? '');
+  let cleanContent = originalContent;
   let heart = extra.heart || '';
   let thinking = extra.thinking || '';
   let plots = [];
@@ -4418,6 +4837,7 @@ function addMessage(role, content, extra = {}) {
     role,
     name,
     avatar,
+    rawContent: (role === 'assistant' || role === 'char') ? originalContent : undefined,
     content: cleanContent,
     heart,
     thinking,
@@ -4722,7 +5142,7 @@ async function requestReply(opts) {
     sendBtn.style.opacity = '.55';
     const history = messages.map(m => ({
       role: m.role === 'user' ? 'user' : 'assistant',
-      content: m.content,
+      content: m.role === 'user' ? applyActiveCharRegex(String(m.content || ''), 'USER_INPUT') : String(m.content || ''),
       name: m.name,
       ts: Number(m.ts) || Number(String(m.id || '').split('-')[0]) || 0
     }));
@@ -5436,10 +5856,10 @@ ${offlineStyleLibrary()}
       }
     } catch (e) {}
 
-    // 上一次线下发生过什么：线上邀请会新开一份空的「见面」存档，如果不把上一段
-    // 线下读进来，模型就会忘记已经订婚/结婚/同居等既成事实，重新演一遍确认关系。
+    // 上一次线下发生过什么：从线上进入主线时，主线本身就带着历史，不需要再从其它存档拼接；
+    // 仅当用户主动停留在某个非主线存档时，才注入其它存档里的关系事实做兜底。
     let prevOfflineBlock = '';
-    if (offlineFromOnline && isStoryScene(offlineScene)) {
+    if (offlineFromOnline && isStoryScene(offlineScene) && offlineScene !== 'story') {
       try {
         const cid = offlineChatId || '';
         const allRaw = await getAllMessagesRaw();
@@ -6060,6 +6480,7 @@ const omBuiltinItems = [
   { id: 'reroll', label: '重roll', icon: '<svg viewBox="0 0 24 24"><path d="M19 8a7.5 7.5 0 0 0-13.5-1.9L4 8.5"/><path d="M4 5v3.5h3.5"/><path d="M5 16a7.5 7.5 0 0 0 13.5 1.9l1.5-2.4"/><path d="M20 19v-3.5h-3.5"/></svg>', run: function () { doReroll(); } },
   { id: 'continue', label: '续写', icon: '<svg viewBox="0 0 24 24"><path d="M4 7h9"/><path d="M4 12h13"/><path d="M4 17h7"/><path d="m18 14 3 3-3 3"/><path d="M21 17h-6"/></svg>', run: function () { continueWriting(); } },
   { id: 'opening', label: '换开场白', icon: '<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>', run: function () { openOpeningPicker({ mode: 'switch' }); } },
+  { id: 'regex', label: '酒馆正则', icon: '<svg viewBox="0 0 24 24"><path d="M4 7V5a1 1 0 0 1 1-1h2"/><path d="M20 7V5a1 1 0 0 0-1-1h-2"/><path d="M4 17v2a1 1 0 0 0 1 1h2"/><path d="M20 17v2a1 1 0 0 1-1 1h-2"/><path d="M8 9h8"/><path d="M8 13h5"/><path d="M8 17h8"/></svg>', run: function () { openRegexMenu(); } },
   { id: 'invite', label: '邀请角色', icon: '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>', run: function () { omOpenInvite(); } },
   { id: 'stories', label: '存档', icon: '<svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>', run: function () { openStorySessions(); } },
   { id: 'tidy', label: '整理楼层', icon: '<svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h10"/><path d="M4 17h7"/><path d="M16 14l2 2 3-3"/></svg>', run: function () { omOpenTidy(); } },
@@ -6220,6 +6641,82 @@ function render() {
         });
     }
     render();
+}
+
+function openRegexMenu() {
+  const old = document.getElementById('omRegexModal');
+  if (old) old.remove();
+  if (offlineIsGroup || offlineInvitedChars.length) {
+    omToast('多人场景暂只应用对话预设正则');
+  }
+  const rec = offlineCharRecord || charRecordCache || {};
+  backfillCharRegexFromCard(rec);
+  refreshActiveCharRegex();
+  const scripts = Array.isArray(rec.regexScripts) ? rec.regexScripts : [];
+  const masterOn = rec.regexEnabled !== false;
+  const rows = scripts.map(function (s, i) {
+    s = s || {};
+    return '<label class="om-regex-row">'
+      + '<input type="checkbox" data-om-regex-idx="' + i + '"' + (s.enabled !== false ? ' checked' : '') + '>'
+      + '<span class="om-regex-main"><span class="om-regex-name">' + escapeHTML(s.name || ('正则 ' + (i + 1))) + '</span>'
+      + '<span class="om-regex-sub">' + escapeHTML((Array.isArray(s.placement) ? s.placement.join(' / ') : 'AI_OUTPUT')) + '</span></span>'
+      + '</label>';
+  }).join('');
+  const ov = document.createElement('div');
+  ov.className = 'om-modal open';
+  ov.id = 'omRegexModal';
+  ov.innerHTML = '<div class="om-card">'
+    + '<div class="om-card-head">酒馆正则（仅线下）</div>'
+    + '<div class="om-regex-body">'
+      + (scripts.length
+        ? '<label class="om-regex-row om-regex-master"><input type="checkbox" id="omRegexMaster"' + (masterOn ? ' checked' : '') + '><span class="om-regex-name">启用此角色的正则 / 状态栏</span></label>'
+          + '<div class="om-regex-list">' + rows + '</div>'
+        : '<div class="om-regex-empty">没有检测到角色卡正则。可以导入酒馆正则 JSON / 角色卡。</div>')
+      + '<button class="om-regex-import" id="omRegexImportBtn" type="button">导入酒馆正则 / 角色卡</button>'
+    + '</div>'
+    + '<div class="om-card-foot"><button class="om-close" id="omRegexCloseBtn" type="button">完成</button></div>'
+    + '</div>';
+  document.body.appendChild(ov);
+  const close = function () { try { ov.remove(); } catch (e) {} };
+  ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+  const closeBtn = ov.querySelector('#omRegexCloseBtn');
+  if (closeBtn) closeBtn.onclick = close;
+  const master = ov.querySelector('#omRegexMaster');
+  if (master) master.onchange = function () {
+    const on = !!this.checked;
+    rec.regexEnabled = on;
+    offlineCharRecord = rec;
+    charRecordCache = rec;
+    refreshActiveCharRegex();
+    saveCharRegexState();
+    setTimeout(function () {
+      try { reprocessMessagesWithRegex(); } catch (e) {}
+      omToast(on ? '正则已开启' : '正则已关闭');
+    }, 60);
+  };
+  ov.querySelectorAll('[data-om-regex-idx]').forEach(function (box) {
+    box.onchange = function () {
+      const i = parseInt(box.getAttribute('data-om-regex-idx'), 10);
+      const on = !!box.checked;
+      if (Array.isArray(rec.regexScripts) && rec.regexScripts[i]) rec.regexScripts[i].enabled = on;
+      offlineCharRecord = rec;
+      charRecordCache = rec;
+      refreshActiveCharRegex();
+      saveCharRegexState();
+      setTimeout(function () {
+        try { reprocessMessagesWithRegex(); } catch (e) {}
+        omToast(on ? '已开启：' + ((rec.regexScripts[i] && rec.regexScripts[i].name) || '正则') : '已关闭');
+      }, 60);
+    };
+  });
+  const importBtn = ov.querySelector('#omRegexImportBtn');
+  if (importBtn) importBtn.onclick = function () {
+    openRegexFilePicker(function () {
+      close();
+      openRegexMenu();
+      setTimeout(function () { try { reprocessMessagesWithRegex(); } catch (e) {} }, 80);
+    });
+  };
 }
 
 function omOpenMenu() {
@@ -7991,6 +8488,12 @@ async function init() {
       offlineCharRecord = chars.find(c => c && (String(c.id) === String(offlineChatId) || c.name === settings.charName)) || null;
     } catch (e) { offlineCharRecord = null; }
     refreshActiveCharRegex();
+    try {
+      if (offlineCharRecord && backfillCharRegexFromCard(offlineCharRecord)) {
+        refreshActiveCharRegex();
+        saveCharRegexState();
+      }
+    } catch (e) {}
   }
   const dbSettings = await loadSettingsFromDB();
   settings = { ...dbSettings, userName: settings.userName || dbSettings.userName, charName: settings.charName || dbSettings.charName, userAvatar: settings.userAvatar || dbSettings.userAvatar, charAvatar: settings.charAvatar || dbSettings.charAvatar };
@@ -8001,6 +8504,8 @@ async function init() {
   try { await offLoadWorldbooks(); } catch (e) { offWorldbooks = []; }
   refreshActiveCharRegex();
 
+  let __mergedAutoMeetings = 0;
+  try { __mergedAutoMeetings = await migrateAutoMeetingStoriesToMain(); } catch (e) {}
   let stored = await getMessages();
   // 导入单角色备份后：回到备份里最后一条线下消息所在的存档（剧情 / 番外 / 多存档）。
   // 用一次性标记触发，避免用户平时主动切换存档时被强制跳回。
@@ -8036,6 +8541,27 @@ async function init() {
     } catch (e) {}
   }
   messages = stored || [];
+
+  // 修复旧版本存下来的开场白：里面残留的 ```html 围栏 / 未转换的酒馆 HTML 状态栏
+  // 重新按酒馆样式提取成独立状态栏（只修开场白，不动用户正常聊天正文）。
+  try {
+    let openingFixed = false;
+    messages.forEach(function (m) {
+      if (!m || !m.isOpening || m.role === 'user') return;
+      const c = String(m.content || '');
+      if (!/```|~~~/.test(c) && !looksLikeTavernHtml(c)) return;
+      const f = buildCharMessageFields(c, {});
+      m.rawContent = c;
+      m.content = f.content || '';
+      if (f.heart) m.heart = f.heart;
+      if (f.thinking) m.thinking = f.thinking;
+      if (f.plots && f.plots.length) m.plots = f.plots;
+      if (f.bars && f.bars.length) m.bars = f.bars;
+      if (f.body && f.body.length) m.body = f.body;
+      openingFixed = true;
+    });
+    if (openingFixed) try { await saveMessages(messages); } catch (e) {}
+  } catch (e) {}
 
   if (OFFLINE_PREVIEW) {
     document.body.classList.add('offline-preview');
@@ -8092,7 +8618,13 @@ async function init() {
   try { reprocessLastAssistantWithRegex(); } catch (e) {}
   try { omUpdateAvatar(); } catch (e) {}
   try { applySceneLabels(); } catch (e) {}
-  if (!OFFLINE_PREVIEW) { setTimeout(function () { showToast('已进入线下'); }, 400); }
+  if (!OFFLINE_PREVIEW) {
+    if (typeof __mergedAutoMeetings === 'number' && __mergedAutoMeetings > 0) {
+      setTimeout(function () { showToast('已将 ' + __mergedAutoMeetings + ' 份「见面」存档合并到主线'); }, 700);
+    } else {
+      setTimeout(function () { showToast('已进入线下'); }, 400);
+    }
+  }
 
   // 断点续生成：上次离开时若 AI 还没回完，回来自动继续并显示三连点
   try {
@@ -8127,9 +8659,16 @@ async function init() {
         try { requestReply({ autoOpen: true, forceOpen: offlineForceEnter }); } catch (e) {}
       }, 500);
     }
-  } else {
-    // 剧情第一页：有开场白就先让用户选择进入方式
-    try { maybeShowOpeningPicker(); } catch (e) {}
+  } else if (!offlineFromOnline || !offHasOnlineChatHistory()) {
+    // 酒馆式开场白：直接显示第一条开场白，底部左右箭头切换；
+    // 只有“确实在线上聊过”才保持主线原样不显示开场白，新导入还没聊过的角色仍要显示开场白。
+    try {
+      if (!messages.length && isStoryScene(offlineScene) && charGreetings.length) {
+        startStoryWithOpening(charGreetings[0]);
+      } else if (!offlineFromOnline) {
+        maybeShowOpeningPicker();
+      }
+    } catch (e) {}
   }
 }
 

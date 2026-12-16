@@ -805,7 +805,18 @@ function postMediaHTML(p, media) {
   const list = media || normalizePostMedia(p);
   if (!list.length) return '';
   const cells = list.map(function (m, i) {
-    const thumb = m.kind === 'video' ? (m.url || '') : m.url;
+    const isVid = (m.kind === 'live' || m.kind === 'video') && !!m.videoUrl;
+    if (isVid) {
+      const live = m.kind === 'live';
+      const videoHtml = '<video src="' + String(m.videoUrl || '').replace(/"/g, '&quot;') + '"'
+        + (m.url ? (' poster="' + String(m.url).replace(/"/g, '&quot;') + '"') : '')
+        + ' playsinline webkit-playsinline'
+        + (live ? ' muted loop autoplay preload="auto"' : ' controls preload="metadata"')
+        + ' onclick="event.stopPropagation()"></video>';
+      return '<div class="post-media-cell' + (live ? ' is-live' : '') + '" onclick="event.stopPropagation();openInsImageViewer(' + p.id + ',' + i + ')">'
+        + videoHtml + mediaBadge(m) + '</div>';
+    }
+    const thumb = m.url || '';
     return '<div class="post-media-cell" onclick="event.stopPropagation();openInsImageViewer(' + p.id + ',' + i + ')">'
       + '<img src="' + String(thumb || '').replace(/"/g, '&quot;') + '" alt="" onerror="insImgFallback(this)">'
       + mediaBadge(m)
@@ -942,9 +953,20 @@ function renderInsViewer() {
   try { vid.pause(); vid.removeAttribute('src'); } catch (e) {}
   const isVideo = (m.kind === 'video' || m.kind === 'live') && !!m.videoUrl;
   if (isVideo) {
+    const live = m.kind === 'live';
     img.hidden = true; vid.hidden = false;
+    vid.playsInline = true;
+    vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+    if (live) {
+      vid.muted = true; vid.loop = true; vid.autoplay = true; vid.controls = false;
+      vid.setAttribute('muted', ''); vid.setAttribute('autoplay', ''); vid.setAttribute('loop', '');
+    } else {
+      vid.muted = false; vid.loop = false; vid.autoplay = false; vid.controls = true;
+      vid.removeAttribute('muted'); vid.removeAttribute('autoplay'); vid.removeAttribute('loop');
+    }
     vid.src = m.videoUrl;
     if (m.url) vid.poster = m.url;
+    try { vid.load(); } catch (e) {}
     try { vid.play().catch(function () {}); } catch (e) {}
   } else {
     vid.hidden = true; img.hidden = false;
@@ -4143,8 +4165,14 @@ function renderPublishMedia() {
   box.innerHTML = publishMedia.map(function (m, i) {
     const badge = m.kind === 'live' ? 'LIVE' : (m.kind === 'video' ? '视频' : (m.kind === 'text' ? '文字图' : ''));
     const src = m.kind === 'video' ? (m.poster || '') : m.url;
+    const isVid = (m.kind === 'live' || m.kind === 'video') && !!m.videoUrl;
+    const previewHtml = isVid
+      ? ('<video src="' + String(m.videoUrl || '').replace(/"/g, '&quot;') + '"'
+        + (src ? (' poster="' + String(src).replace(/"/g, '&quot;') + '"') : '')
+        + ' playsinline webkit-playsinline muted' + (m.kind === 'live' ? ' loop autoplay' : ' controls') + '></video>')
+      : '<img src="' + String(src || '').replace(/"/g, '&quot;') + '" alt="">';
     return '<div class="publish-media-cell">'
-      + '<img src="' + String(src || '').replace(/"/g, '&quot;') + '" alt="">'
+      + previewHtml
       + (badge ? '<span class="pm-badge">' + badge + '</span>' : '')
       + '<button type="button" class="pm-del" onclick="removePublishMedia(' + i + ')">×</button>'
       + (m.kind !== 'text' ? '<select class="pm-type" onchange="setPublishMediaType(' + i + ', this.value)">'

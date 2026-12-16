@@ -32,6 +32,12 @@
     function applyKeepAlive(on) {
         try { localStorage.setItem(KEEP_KEY, on ? '1' : '0'); } catch (e) {}
         post('keepAlive', { enabled: !!on });
+        if (!on) {
+            try {
+                var na = window.NanoApp || (window.top && window.top.NanoApp) || (window.parent && window.parent.NanoApp);
+                if (na && na.setKeepAlive) na.setKeepAlive(false);
+            } catch (e) {}
+        }
         if (on && navigator.wakeLock && navigator.wakeLock.request) {
             navigator.wakeLock.request('screen').then(function (s) {
                 _wakeLock = s;

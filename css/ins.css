@@ -544,7 +544,7 @@ body:not(.fullscreen-active) .content{padding-bottom:68px}
 /* ===== 多图 / 实况 / 视频 / 投票 / 接龙 ===== */
 .publish-media-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:10px}
 .publish-media-cell{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#eee}
-.publish-media-cell img{width:100%;height:100%;object-fit:cover;display:block}
+.publish-media-cell img,.publish-media-cell video{width:100%;height:100%;object-fit:cover;display:block}
 .pm-badge{position:absolute;left:5px;top:5px;background:rgba(0,0,0,.62);color:#fff;font-size:9px;font-weight:800;letter-spacing:.4px;padding:2px 5px;border-radius:5px}
 .pm-badge.live{background:rgba(255,45,85,.9)}
 .pm-del{position:absolute;right:4px;top:4px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.58);color:#fff;font-size:15px;line-height:1;display:flex;align-items:center;justify-content:center}
@@ -563,7 +563,8 @@ body:not(.fullscreen-active) .content{padding-bottom:68px}
 .post-media-grid.single{display:block}
 .post-media-grid.single .post-media-cell{aspect-ratio:1;max-height:none}
 .post-media-cell{position:relative;aspect-ratio:1;overflow:hidden;background:#e8e8e8}
-.post-media-cell img{width:100%;height:100%;object-fit:cover;display:block}
+.post-media-cell img,.post-media-cell video{width:100%;height:100%;object-fit:cover;display:block}
+.post-media-cell video{background:#000}
 .post-poll{margin:10px 12px 0;padding:11px 12px;border:1px solid #ececf0;border-radius:13px;background:#fbfbfc}
 .poll-question{font-size:13px;font-weight:800;color:#222;margin-bottom:8px;line-height:1.4}
 .poll-option{position:relative;display:flex;align-items:center;width:100%;min-height:34px;margin-top:6px;padding:6px 9px;border-radius:9px;background:#f2f2f4;overflow:hidden;text-align:left;border:0}

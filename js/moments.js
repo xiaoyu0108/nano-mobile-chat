@@ -8,6 +8,61 @@
     var SETTINGS_STORAGE_KEY = 'nano_settings_data';
     var MOMENTS_STORAGE_KEY = 'nano_moments_data';
 
+    function momentMediaKindOf(item) {
+        if (!item) return 'image';
+        var k = String(item.mediaKind || item.kind || '').toLowerCase();
+        if (k === 'live' || k === 'video') return k;
+        return item.videoUrl ? 'video' : 'image';
+    }
+    function momentPostIsVideo(item) {
+        return !!(item && item.videoUrl && (item.images && item.images.length ? momentMediaKindOf(item) === 'live' || momentMediaKindOf(item) === 'video' : true));
+    }
+    function escHtmlAttr(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function buildMomentMediaEl(item, idx) {
+        var url = (item.images && item.images.length) ? item.images[idx] : '';
+        var kind = momentMediaKindOf(item);
+        var useVideo = !!(item.videoUrl && (kind === 'live' || kind === 'video') && idx === 0);
+        if (useVideo) {
+            var video = document.createElement('video');
+            video.src = item.videoUrl;
+            if (url && url !== item.videoUrl) video.poster = url;
+            video.playsInline = true;
+            video.setAttribute('playsinline', '');
+            video.setAttribute('webkit-playsinline', '');
+            if (kind === 'live') {
+                video.muted = true; video.defaultMuted = true; video.loop = true; video.autoplay = true; video.controls = false; video.preload = 'auto';
+                video.setAttribute('muted', ''); video.setAttribute('autoplay', ''); video.setAttribute('loop', '');
+                setTimeout(function () { try { video.play().catch(function () {}); } catch (e) {} }, 80);
+            } else {
+                video.muted = false; video.loop = false; video.autoplay = false; video.controls = true; video.preload = 'metadata';
+            }
+            video.onclick = function (e) { e.stopPropagation(); };
+            return video;
+        }
+        var img = document.createElement('img');
+        img.src = url;
+        img.onclick = function (e) { e.stopPropagation(); openImageViewer(item.id, idx); };
+        return img;
+    }
+    function momentMediaHTML(item, idx, extraStyle) {
+        var url = (item.images && item.images.length) ? item.images[idx] : '';
+        var kind = momentMediaKindOf(item);
+        if (item.videoUrl && (kind === 'live' || kind === 'video') && idx === 0) {
+            var attrs = ' src="' + escHtmlAttr(item.videoUrl) + '"'
+                + (url && url !== item.videoUrl ? ' poster="' + escHtmlAttr(url) + '"' : '')
+                + ' playsinline webkit-playsinline'
+                + (kind === 'live' ? ' muted loop autoplay preload="auto"' : ' controls preload="metadata"')
+                + (extraStyle ? ' style="' + extraStyle + '"' : '')
+                + ' onclick="event.stopPropagation()"';
+            return '<video' + attrs + '></video>';
+        }
+        return '<img src="' + escHtmlAttr(url) + '"'
+            + (extraStyle ? ' style="' + extraStyle + '"' : '')
+            + ' onclick="openImageViewer(\'' + escHtmlAttr(item.id) + '\',' + idx + ')">';
+    }
+
     // ===== IndexedDB 封装 =====
     var DB_NAME = 'NanoMomentsDB';
     var DB_VERSION = 1;
@@ -1676,10 +1731,7 @@
                 var grid = document.createElement('div');
                 grid.className = 'grid-photos ' + gridClass;
                 item.images.forEach(function(img, ii) {
-                    var imgEl = document.createElement('img');
-                    imgEl.src = img;
-                    imgEl.onclick = function(e) { e.stopPropagation(); openImageViewer(item.id, ii); };
-                    grid.appendChild(imgEl);
+                    grid.appendChild(buildMomentMediaEl(item, ii));
                 });
                 contentBox.appendChild(grid);
             } else if (item.imageText) {
@@ -3105,7 +3157,7 @@
             var cid = byName[normName(p.author)];
             if (!cid) return;
             var item = (albumMap[cid] || []).find(function (it) {
-                return it && String(it.id) === String(p.albumId) && it.share !== 'private' && !!it.url;
+                return it && String(it.id) === String(p.albumId) && it.share !== 'private' && !!(it.url || it.videoUrl);
             });
             if (item) p.albumItem = item;
         });
@@ -3440,6 +3492,7 @@
                 var comments = filterCommentList(p.comments || [], authorObj, selected, npcs, false).slice(0, 4);
 
                 var albumItem = (p.albumItem && (p.albumItem.url || p.albumItem.videoUrl)) ? p.albumItem : null;
+                var albumKind = albumItem ? (albumItem.type === 'live' ? 'live' : (albumItem.type === 'video' ? 'video' : 'image')) : '';
                 newPosts.push({
                     id: 'gen_' + Date.now() + '_' + i,
                     author: cn,
@@ -3448,6 +3501,8 @@
                     media: albumItem ? 'image' : (p.media || ''),
                     image: albumItem ? (albumItem.name || albumItem.desc || p.image || '') : (p.image || ''),
                     images: albumItem ? [albumItem.url || albumItem.videoUrl] : [],
+                    videoUrl: (albumKind === 'live' || albumKind === 'video') ? (albumItem.videoUrl || '') : '',
+                    mediaKind: albumKind,
                     albumId: albumItem ? albumItem.id : '',
                     time: new Date().toISOString(),
                     location: p.location || '',
@@ -3617,9 +3672,7 @@
                 if (m.images && m.images.length > 0) {
                     var imgBox = document.createElement('div');
                     imgBox.className = 'timeline-img-box';
-                    var img = document.createElement('img');
-                    img.src = m.images[0];
-                    imgBox.appendChild(img);
+                    imgBox.appendChild(buildMomentMediaEl(m, 0));
                     contentDiv.appendChild(imgBox);
                 }
                 var textDiv = document.createElement('div');
@@ -3642,7 +3695,7 @@
         v.id = 'mmImageViewer';
         v.className = 'mm-viewer';
         v.innerHTML =
-            '<div class="mm-viewer-stage"><img id="mmViewerImg" alt=""><div id="mmViewerText" class="mm-viewer-text"></div></div>' +
+            '<div class="mm-viewer-stage"><img id="mmViewerImg" alt=""><video id="mmViewerVideo" controls playsinline webkit-playsinline hidden></video><div id="mmViewerText" class="mm-viewer-text"></div></div>' +
             '<div class="mm-viewer-bar">' +
                 '<button class="mm-vbtn" data-mm="cancel" title="取消"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span>取消</span></button>' +
                 '<button class="mm-vbtn" data-mm="regen" title="重新生成（可改提示词）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>重roll</span></button>' +
@@ -3747,9 +3800,31 @@
         mmViewerState.idx = idx || 0;
         var v = ensureImageViewer();
         var img = document.getElementById('mmViewerImg');
+        var vid = document.getElementById('mmViewerVideo');
         var txt = document.getElementById('mmViewerText');
         var url = (item.images && item.images.length) ? item.images[mmViewerState.idx] : '';
-        if (url) {
+        try { if (vid) { vid.pause(); vid.removeAttribute('src'); vid.style.display = 'none'; vid.hidden = true; } } catch (e) {}
+        var useVideo = !!(vid && item.videoUrl && (momentMediaKindOf(item) === 'live' || momentMediaKindOf(item) === 'video') && mmViewerState.idx === 0);
+        if (useVideo) {
+            img.style.display = 'none'; img.removeAttribute('src');
+            txt.style.display = 'none'; txt.textContent = '';
+            var live = momentMediaKindOf(item) === 'live';
+            vid.hidden = false;
+            vid.style.display = 'block';
+            if (url && url !== item.videoUrl) vid.poster = url; else try { vid.removeAttribute('poster'); } catch (e) {}
+            vid.playsInline = true;
+            vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+            if (live) {
+                vid.muted = true; vid.loop = true; vid.autoplay = true; vid.controls = false;
+                vid.setAttribute('muted', ''); vid.setAttribute('autoplay', ''); vid.setAttribute('loop', '');
+            } else {
+                vid.muted = false; vid.loop = false; vid.autoplay = false; vid.controls = true;
+                vid.removeAttribute('muted'); vid.removeAttribute('autoplay'); vid.removeAttribute('loop');
+            }
+            vid.src = item.videoUrl;
+            try { vid.load(); } catch (e) {}
+            try { vid.play().catch(function () {}); } catch (e) {}
+        } else if (url) {
             img.src = url; img.style.display = 'block';
             txt.style.display = 'none'; txt.textContent = '';
             try { if (window.NanoSaveImage) { (item.images || []).forEach(function (u) { NanoSaveImage.warm(u); }); } } catch (e) {}
@@ -3762,6 +3837,8 @@
     function closeImageViewer() {
         var v = document.getElementById('mmImageViewer');
         if (v) v.classList.remove('show');
+        var vid = document.getElementById('mmViewerVideo');
+        if (vid) { try { vid.pause(); vid.removeAttribute('src'); } catch (e) {} }
     }
     // 重roll：弹底部半屏，展示并可修改当前生图提示词（不改也能直接重roll）
     async function doRegenViewerImage() {
@@ -3778,6 +3855,8 @@
             var url = await generateImage(val);
             if (url) {
                 item.images = [url];
+                item.videoUrl = '';
+                item.mediaKind = 'image';
                 item.genPrompt = val;
                 delete item.imageText;
                 try { if (window.NanoGallery) window.NanoGallery.add({ url: url, source: '朋友圈', charName: item.author || '', prompt: val, generated: true }); } catch (e) {}
@@ -3818,7 +3897,14 @@
         if (item.text) html += '<div class="detail-text">' + formatMomentText(item.text) + '</div>';
         if (item.images && item.images.length > 0) {
             html += '<div class="detail-images" style="grid-template-columns:' + (item.images.length === 1 ? '1fr' : 'repeat(2,1fr)') + ';">';
-            item.images.forEach(function(img, ii) { html += '<img src="' + img + '" style="' + (item.images.length === 1 ? 'max-height:300px;cursor:zoom-in;' : 'cursor:zoom-in;') + '" onclick="openImageViewer(\'' + item.id + '\',' + ii + ')">'; });
+            item.images.forEach(function(img, ii) {
+                var st = (item.images.length === 1 ? 'max-height:300px;cursor:zoom-in;' : 'cursor:zoom-in;');
+                if (momentPostIsVideo(item) && ii === 0) {
+                    html += momentMediaHTML(item, ii, 'width:100%;' + st);
+                } else {
+                    html += '<img src="' + img + '" style="' + st + '" onclick="openImageViewer(\'' + item.id + '\',' + ii + ')">';
+                }
+            });
             html += '</div>';
         } else if (item.imageText) {
             html += '<div class="mm-text-photo detail" onclick="openImageViewer(\'' + item.id + '\',0)">' + item.imageText + '</div>';

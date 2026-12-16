@@ -67,6 +67,9 @@
   .cp-block-content{width:100%;box-sizing:border-box;min-height:82px;max-height:280px;resize:vertical;border:1px solid #e6e6e9;border-radius:10px;background:#fff;padding:9px 10px;font-size:13px;line-height:1.6;color:#222;outline:none;font-family:inherit}
   .cp-block-content:focus{border-color:#c4c4ca}
   .cp-block-content.marker{background:#f7f7f8;color:#8a8a90}
+  .cp-block-content.mini{min-height:54px;max-height:160px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+  .cp-block-content + .cp-block-content{margin-top:7px}
+  .cp-rx-meta{font-size:10px;color:#8a8a90;flex:0 0 auto;white-space:nowrap}
   .cp-save-row{display:flex;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid #eeeef0}
   .cp-modal{position:fixed;inset:0;z-index:80;display:none;background:rgba(0,0,0,.32);align-items:flex-end;justify-content:center}
   .cp-modal.show{display:flex}
@@ -139,6 +142,12 @@
       </div>
       <div id="cpBlocks" class="cp-blocks"></div>
 
+      <div class="cp-section-head">
+        <span class="cp-label">酒馆正则（仅线下生效）</span>
+        <label class="cp-check"><input type="checkbox" id="cpRegexEnabled" checked> 启用</label>
+      </div>
+      <div id="cpRegexList" class="cp-blocks"></div>
+
       <label class="cp-label mt" for="cpMain">主指令</label>
       <textarea class="cp-textarea" id="cpMain"></textarea>
 
@@ -187,7 +196,7 @@
 </div>
 <div class="cp-toast" id="cpToast"></div>
 
-<script src="../js/chat-presets.js?v=20261215f"></script>
-<script src="../js/chat-presets-page.js?v=20261215h"></script>
+<script src="../js/chat-presets.js?v=20261216b"></script>
+<script src="../js/chat-presets-page.js?v=20261216a"></script>
 </body>
 </html>

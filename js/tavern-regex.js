@@ -42,22 +42,37 @@
     return out;
   }
 
+  function isScriptObject(v) {
+    return !!(v && typeof v === 'object' && !Array.isArray(v) && (
+      v.findRegex != null || v.find_regex != null || v.find != null || v.pattern != null || v.regex != null
+    ));
+  }
+
   function pickRawList(card) {
     if (!card) return [];
+    // 直接导入酒馆正则 JSON（数组 / {scripts:[]} / 单条正则对象）也要能识别。
+    if (Array.isArray(card)) {
+      var arrDirect = card.filter(function (x) { return x && typeof x === 'object'; });
+      if (arrDirect.some(isScriptObject)) return arrDirect;
+    }
+    if (typeof card === 'string' && card.trim()) {
+      try { return pickRawList(JSON.parse(card)); } catch (e) { return []; }
+    }
+    if (isScriptObject(card)) return [card];
     var lists = [];
     function push(v) {
-      if (Array.isArray(v)) lists.push(v);
-      else if (v && typeof v === 'object') {
-        if (Array.isArray(v.scripts)) lists.push(v.scripts);
-        else if (Array.isArray(v.regexes)) lists.push(v.regexes);
-        else {
-          // 少数卡把脚本存成 { id: { findRegex, replaceString } } 的对象
-          var vals = Object.keys(v).map(function (k) { return v[k]; }).filter(function (x) {
-            return x && typeof x === 'object' && (x.findRegex != null || x.find != null || x.pattern != null);
-          });
-          if (vals.length) lists.push(vals);
-        }
-      } else if (typeof v === 'string' && v.trim()) {
+      if (Array.isArray(v)) { lists.push(v); return; }
+      if (v && typeof v === 'object') {
+        if (isScriptObject(v)) { lists.push([v]); return; }
+        if (Array.isArray(v.scripts)) { lists.push(v.scripts); return; }
+        if (Array.isArray(v.regexes)) { lists.push(v.regexes); return; }
+        if (Array.isArray(v.regex_scripts)) { lists.push(v.regex_scripts); return; }
+        // 少数卡把脚本存成 { id: { findRegex, replaceString } } 的对象
+        var vals = Object.keys(v).map(function (k) { return v[k]; }).filter(isScriptObject);
+        if (vals.length) lists.push(vals);
+        return;
+      }
+      if (typeof v === 'string' && v.trim()) {
         try {
           var arr = JSON.parse(v);
           push(arr);
@@ -67,37 +82,65 @@
     push(card.regex_scripts);
     push(card.regexScripts);
     push(card.regex);
-    if (card.data) {
+    push(card.scripts);
+    if (card.data && typeof card.data === 'object' && card.data !== card) {
       push(card.data.regex_scripts);
       push(card.data.regexScripts);
       push(card.data.regex);
+      push(card.data.scripts);
     }
-    if (card.extensions) {
+    if (card.extensions && typeof card.extensions === 'object') {
       push(card.extensions.regex_scripts);
+      push(card.extensions.regexScripts);
       push(card.extensions.regex);
     }
-    if (card.data && card.data.extensions) {
+    if (card.data && card.data.extensions && typeof card.data.extensions === 'object') {
       push(card.data.extensions.regex_scripts);
+      push(card.data.extensions.regexScripts);
       push(card.data.extensions.regex);
     }
-    lists.sort(function (a, b) { return b.length - a.length; });
-    return lists[0] || [];
+    if (card.extension_settings && typeof card.extension_settings === 'object') {
+      push(card.extension_settings.regex);
+      push(card.extension_settings.regex_scripts);
+    }
+    if (!lists.length && card.preset && typeof card.preset === 'object') {
+      return pickRawList(card.preset);
+    }
+    // 有些卡把正则拆在多个位置（根字段 + data.extensions + extensions），
+    // 以前只取最长的一组会导致「有些正则漏识别」；现在合并全部候选并去重。
+    var out = [], seen = {};
+    lists.forEach(function (list) {
+      (Array.isArray(list) ? list : []).forEach(function (s) {
+        if (!isScriptObject(s)) return;
+        var fr = String(s.findRegex != null ? s.findRegex : (s.find_regex != null ? s.find_regex : (s.find != null ? s.find : s.pattern != null ? s.pattern : s.regex != null ? s.regex : '')));
+        var rs = String(s.replaceString != null ? s.replaceString : (s.replace_string != null ? s.replace_string : (s.replace != null ? s.replace : '')));
+        var key = String(s.id || '') + '|' + fr + '|' + rs;
+        if (seen[key]) return;
+        seen[key] = 1;
+        out.push(s);
+      });
+    });
+    return out;
   }
 
   function normalizeScript(raw, idx) {
     if (!raw || typeof raw !== 'object') return null;
     var findRegex = raw.findRegex != null ? raw.findRegex
-      : (raw.find != null ? raw.find : (raw.regex != null ? raw.regex : ''));
+      : (raw.find_regex != null ? raw.find_regex
+      : (raw.find != null ? raw.find
+      : (raw.pattern != null ? raw.pattern
+      : (raw.regex != null ? raw.regex : ''))));
     if (!findRegex) return null;
     var replaceString = raw.replaceString != null ? raw.replaceString
-      : (raw.replace != null ? raw.replace : '');
-    var placement = normalizePlacements(raw.placement);
+      : (raw.replace_string != null ? raw.replace_string
+      : (raw.replace != null ? raw.replace : ''));
+    var placement = normalizePlacements(raw.placement != null ? raw.placement : raw.placements);
     var trimStrings = Array.isArray(raw.trimStrings)
       ? raw.trimStrings.filter(function (x) { return typeof x === 'string' && x !== ''; })
       : [];
     return {
       id: String(raw.id || ('rx_' + idx + '_' + Math.random().toString(36).slice(2, 6))),
-      name: String(raw.scriptName || raw.name || raw.title || ('正则 ' + (idx + 1))).trim(),
+      name: String(raw.scriptName || raw.script_name || raw.name || raw.title || ('正则 ' + (idx + 1))).trim(),
       findRegex: String(findRegex),
       replaceString: String(replaceString),
       placement: placement,
@@ -106,6 +149,9 @@
       markdownOnly: raw.markdownOnly === true,
       promptOnly: raw.promptOnly === true,
       asBar: raw.asBar === true ? true : (raw.asBar === false ? false : null),
+      runOnEdit: raw.runOnEdit !== false,
+      minDepth: raw.minDepth != null ? raw.minDepth : null,
+      maxDepth: raw.maxDepth != null ? raw.maxDepth : null,
       source: 'tavern'
     };
   }
@@ -158,7 +204,7 @@
   function looksLikeBlockHtml(v) {
     var s = decodeEntities(v);
     if (!s || s.indexOf('<') === -1) return false;
-    if (/<\s*(?:div|section|article|header|footer|aside|main|figure|blockquote|table|thead|tbody|tr|td|th|ul|ol|li|p|h[1-6]|details|summary|style)\b/i.test(s)) return true;
+    if (/<\s*(?:div|section|article|header|footer|aside|main|figure|blockquote|table|thead|tbody|tr|td|th|ul|ol|li|p|h[1-6]|details|summary|style|audio|video)\b/i.test(s)) return true;
     if (/class\s*=\s*["'][^"']*(?:status|panel|bar|card|meter|affection|好感|状态|面板|属性)/i.test(s)) return true;
     // 有些状态栏只用 span + 内联样式 / 自定义 class，没有块级标签；长度够长时也按状态栏渲染。
     if (s.length > 40 && /<[a-z][^>]*\b(?:style|class)\s*=/i.test(s)) return true;
@@ -394,6 +440,7 @@
         return (named && named[key] != null) ? named[key] : '';
       }
       var n = parseInt(tok, 10);
+      if (n === 0) return match;
       if (n > 0 && n <= groups.length) return groups[n - 1] == null ? '' : groups[n - 1];
       if (tok.length === 2) {
         var n1 = parseInt(tok.charAt(0), 10);
@@ -449,35 +496,32 @@
       var re = parseRegex(script.findRegex, true);
       if (!re) return;
       var repl = macroReplace(script.replaceString, opts)
-        .replace(/\{\{\s*match\s*\}\}/gi, '$&')
-        .replace(/\{\{\s*original\s*\}\}/gi, '$&');
+        .replace(/\{\{\s*match\s*\}\}/gi, '$$&')
+        .replace(/\{\{\s*original\s*\}\}/gi, '$$&');
       var forceBar = script.asBar === true;
       var blockHtml = forceBar || (script.asBar !== false && looksLikeBlockHtml(repl));
-
-      if (!blockHtml) {
-        try { s = s.replace(re, repl); } catch (e) {}
-      } else {
-        var barName = safeBarName(script.name);
-        var out = '';
-        var last = 0;
-        var m;
-        re.lastIndex = 0;
-        while ((m = re.exec(s))) {
-          var html = decodeEntities(expandReplacement(repl, m[0], m.slice(1), m.groups, m.index, s));
-          // 匹配太长又引用了原文时，可能是“整段包一层”的脚本；不要吞掉正文。
-          var tooBroad = m[0].length > 240 && /\$[&`'\d]/.test(repl);
-          if (html && !tooBroad && looksLikeBlockHtml(html)) {
-            // 原样保留酒馆状态栏 HTML/CSS，渲染层用独立 iframe 承载，避免污染/撑破 Nano 页面。
-            out += s.slice(last, m.index) + '\n[bar:' + barName + ']\n' + rawBarMarker(html) + '\n[/bar]\n';
-          } else {
-            out += s.slice(last, m.index) + html;
-          }
-          last = m.index + m[0].length;
-          if (m[0] === '') re.lastIndex++;
+      var barName = safeBarName(script.name);
+      var out = '';
+      var last = 0;
+      var m;
+      re.lastIndex = 0;
+      while ((m = re.exec(s))) {
+        var expanded = expandReplacement(repl, m[0], m.slice(1), m.groups, m.index, s);
+        // SillyTavern 会在最后再替换一次 {{char}} / {{user}}；捕获内容里带宏时也要生效。
+        var html = macroReplace(decodeEntities(expanded), opts);
+        // 匹配太长又引用了原文时，可能是“整段包一层”的脚本；不要吞掉正文。
+        var tooBroad = m[0].length > 240 && /\$[&`'\d]/.test(repl);
+        if (blockHtml && html && !tooBroad && looksLikeBlockHtml(html)) {
+          // 原样保留酒馆状态栏 HTML/CSS，渲染层用独立 iframe 承载，避免污染/撑破 Nano 页面。
+          out += s.slice(last, m.index) + '\n[bar:' + barName + ']\n' + rawBarMarker(html) + '\n[/bar]\n';
+        } else {
+          out += s.slice(last, m.index) + html;
         }
-        out += s.slice(last);
-        s = out;
+        last = m.index + m[0].length;
+        if (m[0] === '') re.lastIndex++;
       }
+      out += s.slice(last);
+      s = out;
 
       if (script.trimStrings && script.trimStrings.length) {
         script.trimStrings.forEach(function (t) {

@@ -1397,6 +1397,12 @@ const APP_ICONS = {
       var on = this.checked;
       try { localStorage.setItem('nano_keep_alive', on ? '1' : '0'); } catch (e) {}
       post({ type: 'keepAlive', enabled: on });
+      if (!on) {
+        try {
+          var na = window.NanoApp || (window.top && window.top.NanoApp) || (window.parent && window.parent.NanoApp);
+          if (na && na.setKeepAlive) na.setKeepAlive(false);
+        } catch (e) {}
+      }
       if (on && navigator.wakeLock) { navigator.wakeLock.request('screen').catch(function () {}); }
     });
 

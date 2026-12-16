@@ -574,6 +574,7 @@
     function stop() {
         setFlag(false);
         npActive = false;
+        restarting = false;
         stopLoop();
         releaseWakeLock();
         // 必须彻底清媒体会话，否则「已关闭保活 / 已退出 App」后锁屏和通知栏还会留着
@@ -659,10 +660,15 @@
     window.addEventListener('storage', function (e) {
         if (e.key === KEY && e.newValue !== '1') {
             npActive = false;
+            restarting = false;
             stopLoop();
             releaseWakeLock();
             try { clearMediaSession(); } catch (err) {}
             try { writeState(false); } catch (err) {}
+            try {
+                var na = nativeApp();
+                if (na && na.setKeepAlive) na.setKeepAlive(false);
+            } catch (err) {}
             return;
         }
         if (e.key === OWNER_KEY) {
@@ -703,5 +709,11 @@
             try { enableLocal(); } catch (e) {}
             try { runDueTasks(Date.now()); } catch (e) {}
         }
+    } else if (isTop) {
+        // 已关闭保活但原生前台服务可能残留（如上次关闭失败/进程被重建）：打开外壳时强制同步停掉。
+        try {
+            var na = nativeApp();
+            if (na && na.setKeepAlive) na.setKeepAlive(false);
+        } catch (e) {}
     }
 })();

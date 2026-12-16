@@ -9607,7 +9607,7 @@
         let __albumItems = [];
         try {
             if (window.NanoAlbumStore && typeof NanoAlbumStore.listPublicForChar === 'function') {
-                __albumItems = (await NanoAlbumStore.listPublicForChar(chatId)).filter(function (it) { return it && it.url; }).slice(0, 4);
+                __albumItems = (await NanoAlbumStore.listPublicForChar(chatId)).filter(function (it) { return it && (it.url || it.videoUrl); }).slice(0, 4);
             }
         } catch (e) {}
         const __albumLines = __albumItems.map(function (it) {
@@ -9897,12 +9897,21 @@
         for (const a of (authors || [])) {
             if (!a || !a.name) continue;
             const cid = String(a.id || a.name);
-            try { map[cid] = (await NanoAlbumStore.listPublicForChar(cid)).filter(function (it) { return it && it.url; }).slice(0, 4); } catch (e) { map[cid] = []; }
+            try { map[cid] = (await NanoAlbumStore.listPublicForChar(cid)).filter(function (it) { return it && (it.url || it.videoUrl); }).slice(0, 4); } catch (e) { map[cid] = []; }
         }
         return map;
     }
     function autoMomentAlbumTypeLabel(it) {
         try { return NanoAlbumStore.typeLabel(it.type, it.url); } catch (e) { return '图片'; }
+    }
+    function applyAlbumItemToMomentPost(post, albumItem) {
+        if (!post || !albumItem) return;
+        var kind = albumItem.type === 'live' ? 'live' : (albumItem.type === 'video' ? 'video' : 'image');
+        post.images = [albumItem.url || albumItem.videoUrl || ''].filter(Boolean);
+        post.mediaKind = kind;
+        post.videoUrl = (kind === 'live' || kind === 'video') ? String(albumItem.videoUrl || '') : '';
+        post.albumId = albumItem.id || post.albumId || '';
+        post.genPrompt = albumItem.name || albumItem.desc || post.genPrompt || '';
     }
     async function generateAutoMomentBatch() {
         const config = await getApiConfig();
@@ -10162,7 +10171,7 @@
                     }
                     comments.push({ user: u, toUser: to, text: String(txt).trim().slice(0, 120) });
                 });
-                const albumItem = (obj.__albumItem && obj.__albumItem.url) ? obj.__albumItem : null;
+                const albumItem = (obj.__albumItem && (obj.__albumItem.url || obj.__albumItem.videoUrl)) ? obj.__albumItem : null;
                 const post = {
                     id: 'auto_' + (nowMs + k) + '_' + Math.random().toString(36).slice(2, 5),
                     author: au.name,
@@ -10178,8 +10187,7 @@
                 };
                 // 有相册原图就直接用原图，不再调用生图 API。
                 if (albumItem) {
-                    post.images = [albumItem.url];
-                    post.genPrompt = albumItem.name || albumItem.desc || '';
+                    applyAlbumItemToMomentPost(post, albumItem);
                 }
                 // 只给当前角色（有锁脸/头像参照）真正生图，其他角色用文字照片兜底
                 const isCurrent = String(au.id) === String(chatId);
@@ -10216,7 +10224,7 @@
         try {
             const obj = await generateAutoMoment();
             if (!obj) return;
-            const albumItem = (obj.__albumItem && obj.__albumItem.url) ? obj.__albumItem : null;
+            const albumItem = (obj.__albumItem && (obj.__albumItem.url || obj.__albumItem.videoUrl)) ? obj.__albumItem : null;
             const post = {
                 id: 'auto_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
                 author: displayName || chatName || '角色',
@@ -10233,8 +10241,7 @@
             const imgPrompt = String(obj.imagePrompt || obj.text || '').trim();
             const allowMomentImage = getChatSetting('allowImage', false) && getChatSetting('allowMomentImage', false);
             if (albumItem) {
-                post.images = [albumItem.url || albumItem.videoUrl];
-                post.genPrompt = albumItem.name || albumItem.desc || '';
+                applyAlbumItemToMomentPost(post, albumItem);
             }
             // 开启了朋友圈生图：严格按设置的频率判断是否到点，模型想要图也不绕过频率。
             if (!albumItem && allowMomentImage && momentImageRoundDue()) {
@@ -10266,7 +10273,7 @@
         try {
             const obj = await generateAutoMoment();
             if (!obj) return;
-            const albumItem = (obj.__albumItem && obj.__albumItem.url) ? obj.__albumItem : null;
+            const albumItem = (obj.__albumItem && (obj.__albumItem.url || obj.__albumItem.videoUrl)) ? obj.__albumItem : null;
             const cap = String(obj.text || '').slice(0, 200);
             const prompt = String(obj.imagePrompt || obj.text || '随手拍').slice(0, 100);
             const post = {
@@ -10284,8 +10291,7 @@
             };
             const allowMomentImage = getChatSetting('allowImage', false) && getChatSetting('allowMomentImage', false);
             if (albumItem) {
-                post.images = [albumItem.url];
-                post.genPrompt = albumItem.name || albumItem.desc || '';
+                applyAlbumItemToMomentPost(post, albumItem);
             }
             // 照片动态同样受「朋友圈生图频率」控制；没到点就退回文字照片。
             if (!albumItem && allowMomentImage && momentImageRoundDue()) {

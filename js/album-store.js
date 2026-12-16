@@ -13,7 +13,8 @@
   function openDb() {
     return new Promise(function (resolve, reject) {
       try {
-        const req = indexedDB.open(DB_NAME, DB_VER);
+        // 不锁死版本号：避免其它页面升级过数据库后这里打不开、删除/保存全部失败。
+        const req = indexedDB.open(DB_NAME);
         req.onupgradeneeded = function (e) {
           const db = e.target.result;
           if (!db.objectStoreNames.contains(STORE)) {
@@ -35,6 +36,7 @@
           const out = fn(store);
           tx.oncomplete = function () { db.close(); resolve(out); };
           tx.onerror = function () { db.close(); reject(tx.error); };
+          tx.onabort = function () { db.close(); reject(tx.error || new Error('aborted')); };
         } catch (e) { try { db.close(); } catch (e2) {} reject(e); }
       });
     });

@@ -221,6 +221,7 @@ public class MainActivity extends Activity {
                 if (target != null && !target.isEmpty()) {
                     view.postDelayed(() -> dispatchNotifyTarget(target), 650);
                 }
+                try { consumeForcedKeepAliveOff(); } catch (Throwable ignored) {}
             }
         });
 
@@ -901,6 +902,43 @@ public class MainActivity extends Activity {
         if (a != null) a.runScreenShareTick();
     }
 
+    private void consumeForcedKeepAliveOff() {
+        boolean off = false;
+        try {
+            off = getSharedPreferences("nano_native", MODE_PRIVATE).getBoolean("force_keep_alive_off", false);
+            if (off) {
+                getSharedPreferences("nano_native", MODE_PRIVATE).edit()
+                        .remove("force_keep_alive_off").apply();
+            }
+        } catch (Throwable ignored) {}
+        if (!off || webView == null) return;
+        try {
+            webView.evaluateJavascript(
+                "(function(){try{localStorage.setItem('nano_keep_alive','0');"
+                + "if(window.NanoKeepAlive&&window.NanoKeepAlive.stop)window.NanoKeepAlive.stop();"
+                + "}catch(e){}})()", null);
+        } catch (Throwable ignored) {}
+    }
+
+    // 原生通知栏点「停止」保活时回调，把网页侧的 localStorage 标记、静音音频和媒体会话一起关掉。
+    static void onNativeKeepAliveStopped() {
+        MainActivity a;
+        try { a = sInstance.get(); } catch (Throwable t) { a = null; }
+        if (a == null) return;
+        final MainActivity fa = a;
+        fa.runOnUiThread(() -> {
+            try {
+                if (fa.webView != null) {
+                    fa.webView.evaluateJavascript(
+                        "(function(){try{localStorage.setItem('nano_keep_alive','0');"
+                        + "if(window.NanoKeepAlive&&window.NanoKeepAlive.stop)window.NanoKeepAlive.stop();"
+                        + "}catch(e){}})()", null);
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
     private void runScreenShareTick() {
         runOnUiThread(() -> {
             if (webView == null || !ScreenCaptureService.isRunning()) return;
@@ -1139,8 +1177,15 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setKeepAlive(boolean on) {
-            if (on) KeepAliveService.start(MainActivity.this);
-            else KeepAliveService.stop(MainActivity.this);
+            if (on) {
+                try {
+                    getSharedPreferences("nano_native", MODE_PRIVATE).edit()
+                            .remove("force_keep_alive_off").apply();
+                } catch (Throwable ignored) {}
+                KeepAliveService.start(MainActivity.this);
+            } else {
+                KeepAliveService.stop(MainActivity.this);
+            }
         }
 
         @JavascriptInterface

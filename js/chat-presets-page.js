@@ -8,6 +8,7 @@
   var toastTimer = null;
   var editingId = '';
   var editingBlocks = [];
+  var editingRegex = [];
   var persistTimer = null;
 
   function esc(s) {
@@ -64,7 +65,7 @@
       var contentHtml = b.marker
         ? '<textarea class="cp-block-content marker" disabled placeholder="自动注入">' + esc(b.content || '') + '</textarea>'
         : '<textarea class="cp-block-content" data-blk-content="' + i + '" placeholder="{{char}} {{user}}">' + esc(b.content || '') + '</textarea>';
-      return '<div class="cp-block' + (b.marker ? ' marker' : '') + (b.collapsed === true ? ' collapsed' : '') + '" data-blk="' + i + '">'
+      return '<div class="cp-block' + (b.marker ? ' marker' : '') + (b.collapsed !== false ? ' collapsed' : '') + '" data-blk="' + i + '">'
         + '<div class="cp-block-head" data-blk-head="' + i + '">'
         + '<button class="cp-collapse-btn" type="button" data-blk-collapse="' + i + '" title="收起/展开" aria-label="收起/展开">' + icoChev + '</button>'
         + '<input type="checkbox" data-blk-toggle="' + i + '"' + (b.enabled !== false ? ' checked' : '') + '>'
@@ -98,7 +99,7 @@
     });
     function toggleBlockCollapse(i) {
       if (!editingBlocks[i]) return;
-      editingBlocks[i].collapsed = !editingBlocks[i].collapsed;
+      editingBlocks[i].collapsed = !(editingBlocks[i].collapsed !== false);
       renderBlocks();
       schedulePersist();
     }
@@ -134,6 +135,84 @@
     });
   }
 
+  function renderRegex() {
+    var wrap = $('cpRegexList');
+    if (!wrap) return;
+    if (!editingRegex.length) {
+      wrap.innerHTML = '<div class="cp-empty">暂无酒馆正则（导入酒馆预设或酒馆正则 JSON 即可，仅线下生效）</div>';
+      return;
+    }
+    var icoChev = '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
+    var icoX = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    wrap.innerHTML = editingRegex.map(function (r, i) {
+      var collapsed = r.collapsed !== false;
+      var pos = (r.placement && r.placement.length) ? r.placement.join('/') : 'AI_OUTPUT';
+      var flags = [];
+      if (r.markdownOnly) flags.push('仅显示');
+      if (r.promptOnly) flags.push('仅提示词');
+      return '<div class="cp-block' + (collapsed ? ' collapsed' : '') + '" data-rx="' + i + '">'
+        + '<div class="cp-block-head" data-rx-head="' + i + '">'
+        + '<button class="cp-collapse-btn" type="button" data-rx-collapse="' + i + '" title="收起/展开" aria-label="收起/展开">' + icoChev + '</button>'
+        + '<input type="checkbox" data-rx-toggle="' + i + '"' + (r.enabled !== false ? ' checked' : '') + '>'
+        + '<input class="cp-block-name" data-rx-name="' + i + '" value="' + esc(r.name || ('正则 ' + (i + 1))) + '">'
+        + '<span class="cp-rx-meta">' + esc(pos + (flags.length ? ' · ' + flags.join('/') : '')) + '</span>'
+        + '<span class="cp-block-ops"><button class="cp-icon-btn sm" type="button" data-rx-del="' + i + '" title="删除正则" aria-label="删除正则">' + icoX + '</button></span>'
+        + '</div>'
+        + '<div class="cp-block-body">'
+        + '<textarea class="cp-block-content mini" data-rx-find="' + i + '" placeholder="findRegex">' + esc(r.findRegex || '') + '</textarea>'
+        + '<textarea class="cp-block-content mini" data-rx-replace="' + i + '" placeholder="replaceString">' + esc(r.replaceString || '') + '</textarea>'
+        + '</div></div>';
+    }).join('');
+    wrap.querySelectorAll('[data-rx-find]').forEach(function (ta) {
+      ta.addEventListener('input', function () {
+        var i = parseInt(ta.getAttribute('data-rx-find'), 10);
+        if (editingRegex[i]) { editingRegex[i].findRegex = ta.value; schedulePersist(); }
+      });
+    });
+    wrap.querySelectorAll('[data-rx-replace]').forEach(function (ta) {
+      ta.addEventListener('input', function () {
+        var i = parseInt(ta.getAttribute('data-rx-replace'), 10);
+        if (editingRegex[i]) { editingRegex[i].replaceString = ta.value; schedulePersist(); }
+      });
+    });
+    wrap.querySelectorAll('[data-rx-name]').forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        var i = parseInt(inp.getAttribute('data-rx-name'), 10);
+        if (editingRegex[i]) { editingRegex[i].name = inp.value; schedulePersist(); }
+      });
+    });
+    wrap.querySelectorAll('[data-rx-toggle]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var i = parseInt(box.getAttribute('data-rx-toggle'), 10);
+        if (editingRegex[i]) { editingRegex[i].enabled = !!box.checked; schedulePersist(); }
+      });
+    });
+    function toggleRxCollapse(i) {
+      if (!editingRegex[i]) return;
+      editingRegex[i].collapsed = !(editingRegex[i].collapsed !== false);
+      renderRegex();
+      schedulePersist();
+    }
+    wrap.querySelectorAll('[data-rx-collapse]').forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        toggleRxCollapse(parseInt(btn.getAttribute('data-rx-collapse'), 10));
+      });
+    });
+    wrap.querySelectorAll('[data-rx-head]').forEach(function (head) {
+      head.addEventListener('click', function (e) {
+        if (e.target && /^(INPUT|BUTTON|SVG|PATH)$/i.test(e.target.tagName || '')) return;
+        toggleRxCollapse(parseInt(head.getAttribute('data-rx-head'), 10));
+      });
+    });
+    wrap.querySelectorAll('[data-rx-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var i = parseInt(btn.getAttribute('data-rx-del'), 10);
+        if (editingRegex[i]) { editingRegex.splice(i, 1); renderRegex(); schedulePersist(); }
+      });
+    });
+  }
+
   function loadEditor(id) {
     var data = CP.read();
     var p = data.presets.filter(function (x) { return x.id === id; })[0] || null;
@@ -149,7 +228,11 @@
     $('cpPresPenalty').value = p ? p.presencePenalty : '';
     $('cpStop').value = p ? p.stop : '';
     editingBlocks = p && Array.isArray(p.blocks) ? p.blocks.map(function (b) { return CP.normalizeBlock(b, 0); }) : [];
+    editingRegex = p && Array.isArray(p.regexScripts) ? p.regexScripts.map(function (r, i) { return CP.normalizeRegexScript(r, i); }).filter(Boolean) : [];
+    var rex = $('cpRegexEnabled');
+    if (rex) rex.checked = !p || p.regexEnabled !== false;
     renderBlocks();
+    renderRegex();
   }
 
   function collect() {
@@ -168,7 +251,9 @@
       frequencyPenalty: $('cpFreqPenalty').value,
       presencePenalty: $('cpPresPenalty').value,
       stop: $('cpStop').value,
-      blocks: editingBlocks
+      blocks: editingBlocks,
+      regexEnabled: $('cpRegexEnabled') ? $('cpRegexEnabled').checked : true,
+      regexScripts: editingRegex
     });
   }
 
@@ -283,6 +368,32 @@
     reader.onload = function () {
       try {
         var parsed = JSON.parse(String(reader.result || ''));
+        // 单独导入酒馆正则 JSON：并入当前正在编辑的预设；没有预设时新建一个仅线下使用的预设。
+        if (CP.isRegexFile(parsed)) {
+          var scripts = CP.extractRegexScripts(parsed);
+          if (!scripts.length) { toast('没有识别到酒馆正则'); return; }
+          scripts.forEach(function (s) { s.collapsed = true; });
+          var rdata = CP.read();
+          var curIdx = -1;
+          rdata.presets.forEach(function (x, i) { if (x.id === editingId) curIdx = i; });
+          var target;
+          if (curIdx >= 0) {
+            target = rdata.presets[curIdx];
+            target.regexScripts = (target.regexScripts || []).concat(scripts);
+            target.regexEnabled = true;
+          } else {
+            var baseName = String(file.name || '酒馆正则').replace(/\.[^.]+$/, '');
+            target = CP.create({ name: baseName || '酒馆正则', online: false, offline: true, st: false, regexEnabled: true, regexScripts: scripts });
+            rdata.presets.push(target);
+          }
+          rdata.activeOfflineId = target.id;
+          CP.write(rdata);
+          editingId = target.id;
+          renderSelectors(editingId);
+          loadEditor(editingId);
+          toast('已导入 ' + scripts.length + ' 条酒馆正则（仅线下生效，已设为线下预设）');
+          return;
+        }
         var rawList = [];
         if (Array.isArray(parsed)) rawList = parsed;
         else if (parsed && Array.isArray(parsed.presets)) rawList = parsed.presets;
@@ -304,7 +415,10 @@
         renderSelectors(editingId);
         loadEditor(editingId);
         var stCount = incoming.reduce(function (n, p) { return n + ((p.blocks && p.blocks.length) ? 1 : 0); }, 0);
-        toast('已导入 ' + incoming.length + ' 个预设' + (stCount ? '（含酒馆 Prompt 块）' : ''));
+        var rxCount = incoming.reduce(function (n, p) { return n + ((p.regexScripts && p.regexScripts.length) ? p.regexScripts.length : 0); }, 0);
+        toast('已导入 ' + incoming.length + ' 个预设'
+          + (stCount ? '（含酒馆 Prompt 块）' : '')
+          + (rxCount ? '（含 ' + rxCount + ' 条酒馆正则，仅线下生效）' : ''));
       } catch (e) {
         toast('导入失败：不是有效的预设 JSON');
       }
@@ -382,6 +496,7 @@
     $('cpSave').addEventListener('click', function () { savePreset(false, false); });
     $('cpSaveActive').addEventListener('click', function () { savePreset(true, false); });
     $('cpAddBlock').addEventListener('click', addBlock);
+    if ($('cpRegexEnabled')) $('cpRegexEnabled').addEventListener('change', schedulePersist);
     $('cpViewDebug').addEventListener('click', showDebug);
     $('cpDebugClose').addEventListener('click', function () { $('cpDebugModal').classList.remove('show'); });
     $('cpDebugModal').addEventListener('click', function (e) {

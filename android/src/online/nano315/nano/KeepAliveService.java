@@ -15,6 +15,7 @@ public class KeepAliveService extends Service {
     static final String ACTION_START = "online.nano315.nano.KEEPALIVE_START";
     static final String ACTION_STOP = "online.nano315.nano.KEEPALIVE_STOP";
     private static final int NOTIFICATION_ID = 0x4E414E4F;
+    private static volatile KeepAliveService instance;
     private PowerManager.WakeLock wakeLock;
 
     static void start(Context ctx) {
@@ -28,14 +29,17 @@ public class KeepAliveService extends Service {
     }
 
     static void stop(Context ctx) {
-        try {
-            Intent i = new Intent(ctx, KeepAliveService.class);
-            i.setAction(ACTION_STOP);
-            ctx.startService(i);
-        } catch (Exception ignored) {
+        // 不再用 startService(ACTION_STOP) 重新拉起服务：Android 8+ 后台限制下可能抛异常，
+        // 也不该为了“停止”再启动一次服务。直接停服务 + 撤掉前台通知。
+        KeepAliveService s = instance;
+        if (s != null) {
+            try {
+                s.releaseLock();
+                s.stopForegroundCompat();
+                s.stopSelf();
+            } catch (Exception ignored) {
+            }
         }
-        // 兜底：即使 ACTION_STOP 因为后台限制没能送达，也直接停掉服务，
-        // 避免用户关闭保活 / 退出 App 后前台通知还一直挂在通知栏。
         try {
             ctx.stopService(new Intent(ctx, KeepAliveService.class));
         } catch (Exception ignored) {
@@ -54,7 +58,13 @@ public class KeepAliveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent == null ? ACTION_START : String.valueOf(intent.getAction());
+        // intent == null 表示系统在进程被杀后按 START_STICKY 自动重启了服务。
+        // 用户已经关闭保活 / 划掉任务后绝不能再自己复活，否则通知栏的「保活」永远去不掉。
+        if (intent == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        String action = String.valueOf(intent.getAction());
         if (ACTION_STOP.equals(action)) {
             releaseLock();
             stopForegroundCompat();
@@ -63,13 +73,24 @@ public class KeepAliveService extends Service {
                 if (nm != null) nm.cancel(NOTIFICATION_ID);
             } catch (Exception ignored) {
             }
+            instance = null;
+            // 记住“用户主动关掉了保活”：即使此刻 WebView 已不在，下次打开 App 也要清掉网页侧标记，
+            // 避免又被自动续上、看起来像“保活去不掉”。
+            try {
+                getSharedPreferences("nano_native", MODE_PRIVATE).edit()
+                        .putBoolean("force_keep_alive_off", true).apply();
+            } catch (Throwable ignored) {}
+            // 用户点通知栏「停止」时，同步关掉网页侧的保活标记和静音音频/媒体会话。
+            try { MainActivity.onNativeKeepAliveStopped(); } catch (Throwable ignored) {}
             stopSelf();
             return START_NOT_STICKY;
         }
+        instance = this;
         NanoNotifications.ensureChannels(this);
         startForegroundCompat(buildNotification());
         acquireLock();
-        return START_STICKY;
+        // 不返回 START_STICKY：被系统/用户停掉后不要自动复活。
+        return START_NOT_STICKY;
     }
 
     private Notification buildNotification() {
@@ -150,6 +171,7 @@ public class KeepAliveService extends Service {
 
     @Override
     public void onDestroy() {
+        if (instance == this) instance = null;
         releaseLock();
         try {
             stopForegroundCompat();

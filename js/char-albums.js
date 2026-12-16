@@ -252,7 +252,7 @@
     if (!it.url && !it.videoUrl) {
       return '<div class="album-thumb album-thumb-empty">' + (it.type === 'video' ? '视频' : (it.type === 'live' ? '实况' : '图片')) + '</div>';
     }
-    if (it.type === 'live' && it.videoUrl) {
+    if ((it.type === 'live' || it.type === 'video') && it.videoUrl) {
       return '<video class="album-thumb" src="' + esc(it.videoUrl) + '"'
         + (it.url ? (' poster="' + esc(it.url) + '"') : '')
         + ' muted loop autoplay playsinline preload="metadata"></video>';
@@ -267,9 +267,12 @@
     const name = group || '未分组';
     const scope = scopeLabelOfList(list);
     const icon = '<svg class="album-folder-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg>';
+    const coverVideo = cover && (cover.type === 'live' || cover.type === 'video') && cover.videoUrl
+      ? '<video src="' + esc(cover.videoUrl) + '"' + (cover.url ? (' poster="' + esc(cover.url) + '"') : '') + ' muted loop autoplay playsinline preload="metadata"></video>'
+      : '';
     return '<div class="album-card album-folder" data-folder="' + esc(String(group || '')) + '">'
       + '<div class="album-folder-cover">'
-      + (cover ? '<img src="' + esc(cover.url) + '" alt="">' : '<div class="album-thumb album-thumb-empty">空分组</div>')
+      + (cover ? (coverVideo || ('<img src="' + esc(cover.url) + '" alt="">')) : '<div class="album-thumb album-thumb-empty">空分组</div>')
       + (second ? '<div class="album-folder-stack"><img src="' + esc(second.url) + '" alt=""></div>' : '')
       + icon + '</div>'
       + '<div class="album-card-meta"><div class="album-card-name">' + esc(name) + '</div>'
@@ -395,15 +398,17 @@
     });
   }
 
+  let lightboxId = '';
   function openLightbox(id) {
     const it = items.find(function (x) { return String(x.id) === String(id); });
     if (!it) return;
+    lightboxId = it.id;
     const box = $('albumLightbox');
     const img = $('albumLightboxImg');
     const vid = $('albumLightboxVideo');
     if (!box || !img || !vid) return;
     img.hidden = false; vid.hidden = true;
-    try { vid.pause(); vid.removeAttribute('src'); } catch (e) {}
+    try { vid.pause(); vid.removeAttribute('src'); vid.removeAttribute('poster'); } catch (e) {}
     if ((it.type === 'video' || it.type === 'live') && it.videoUrl) {
       const live = it.type === 'live';
       vid.hidden = false;
@@ -434,6 +439,7 @@
     const vid = $('albumLightboxVideo');
     if (vid) { try { vid.pause(); vid.removeAttribute('src'); } catch (e) {} }
     if (box) box.classList.remove('show');
+    lightboxId = '';
   }
 
   function resetDraft() {
@@ -498,7 +504,7 @@
     const box = $('albumPreview');
     const img = $('albumPreviewImg');
     const vid = $('albumPreviewVideo');
-    if (!draft.url) { box.hidden = true; return; }
+    if (!draft.url && !draft.videoUrl) { box.hidden = true; return; }
     box.hidden = false;
     if ((draft.type === 'video' || draft.type === 'live') && draft.videoUrl) {
       const live = draft.type === 'live';
@@ -532,19 +538,24 @@
       draft.url = meta.poster || '';
       draft.videoUrl = data;
       draft.duration = meta.duration || 0;
-      if ($('albumType').value === 'image') $('albumType').value = 'video';
-      if ($('albumType').value === 'live') $('albumLiveVideoField').hidden = true;
+      let selType = $('albumType').value;
+      if (selType === 'image') { selType = 'video'; $('albumType').value = 'video'; }
+      draft.type = selType === 'live' ? 'live' : 'video';
+      if (draft.type === 'live') $('albumLiveVideoField').hidden = true;
     } else if (isImageFile(file)) {
       if (isGifFile(file) && file.size > MAX_GIF_BYTES) { toast('GIF 超过 15MB，请压缩后再试'); return; }
       const raw = await readAsDataURL(file);
       if (isGifFile(file)) {
         // GIF 动图不能过 canvas，否则会被压成只有第一帧的静态 JPG。
         draft.url = raw;
+        draft.videoUrl = '';
         toast('已保留 GIF 动画，角色可以直接发这张动图');
       } else {
         draft.url = await shrinkImageData(raw, 1600, 0.88);
+        draft.videoUrl = '';
       }
       if ($('albumType').value === 'video') $('albumType').value = 'image';
+      draft.type = $('albumType').value === 'live' ? 'live' : 'image';
     } else {
       toast('只能选择图片或视频'); return;
     }
@@ -602,14 +613,38 @@
     } catch (e) { toast('保存失败：' + (e && e.message || e)); }
   }
 
-  async function deleteItem(id) {
+  let confirmCb = null;
+  function askConfirm(title, text, cb) {
+    const m = $('albumConfirmModal');
+    if (!m) { try { if (window.confirm(text)) cb(); } catch (e) {} return; }
+    confirmCb = cb;
+    $('albumConfirmTitle').textContent = title || '确认删除';
+    $('albumConfirmText').textContent = text || '';
+    m.classList.add('show');
+  }
+  function closeConfirm() {
+    const m = $('albumConfirmModal');
+    if (m) m.classList.remove('show');
+    confirmCb = null;
+  }
+  function deleteItem(id) {
     const it = items.find(function (x) { return String(x.id) === String(id); });
     if (!it) return;
-    if (!confirm('删除「' + (it.name || '这张照片') + '」？')) return;
-    await STORE.remove(id);
-    if (editingId === id) { $('albumModal').classList.remove('show'); }
-    toast('已删除');
-    await reload();
+    askConfirm('删除照片', '删除「' + (it.name || '这张照片') + '」？删除后无法恢复。', async function () {
+      let ok = false;
+      try { ok = await STORE.remove(id); } catch (e) { ok = false; }
+      if (!ok) {
+        try { ok = !(await STORE.getById(id)); } catch (e) { ok = false; }
+      }
+      const still = await STORE.getById(id).catch(function () { return null; });
+      if (still) { toast('删除失败，请重试'); return; }
+      if (String(editingId) === String(id)) { $('albumModal').classList.remove('show'); editingId = ''; }
+      if (String(lightboxId) === String(id)) closeLightbox();
+      items = items.filter(function (x) { return String(x.id) !== String(id); });
+      render();
+      toast('已删除');
+      await reload();
+    });
   }
 
   function downloadJson(data, filename) {
@@ -672,17 +707,25 @@
     } catch (e) { toast('保存分组失败：' + (e && e.message || e)); }
   }
 
-  async function deleteGroup(group) {
+  function deleteGroup(group) {
     const list = groupItemsOf(items, group);
     if (!list.length) return;
-    if (!confirm('删除分组「' + (group || '未分组') + '」里的 ' + list.length + ' 张照片？')) return;
-    try {
-      for (const it of list) await STORE.remove(it.id);
-      toast('分组已删除');
-      viewMode = 'folders';
-      currentGroup = '';
-      await reload();
-    } catch (e) { toast('删除失败：' + (e && e.message || e)); }
+    askConfirm('删除分组', '删除分组「' + (group || '未分组') + '」里的 ' + list.length + ' 张照片？删除后无法恢复。', async function () {
+      try {
+        for (const it of list) {
+          let ok = false;
+          try { ok = await STORE.remove(it.id); } catch (e) { ok = false; }
+          if (!ok) {
+            const still = await STORE.getById(it.id).catch(function () { return null; });
+            if (still) throw new Error('部分照片删除失败');
+          }
+        }
+        toast('分组已删除');
+        viewMode = 'folders';
+        currentGroup = '';
+        await reload();
+      } catch (e) { toast('删除失败：' + (e && e.message || e)); }
+    });
   }
 
   function exportGroup(group) {
@@ -750,6 +793,17 @@
     on('albumModal', function (e) { if (e.target === this) this.classList.remove('show'); });
     on('albumLightboxClose', closeLightbox);
     on('albumLightbox', function (e) { if (e.target === this) closeLightbox(); });
+    on('albumLightboxDelete', function () { if (lightboxId) deleteItem(lightboxId); });
+    on('albumConfirmClose', closeConfirm);
+    on('albumConfirmCancel', closeConfirm);
+    on('albumConfirmOk', function () {
+      const cb = confirmCb;
+      const m = $('albumConfirmModal');
+      if (m) m.classList.remove('show');
+      confirmCb = null;
+      if (typeof cb === 'function') { try { cb(); } catch (e) {} }
+    });
+    on('albumConfirmModal', function (e) { if (e.target === this) closeConfirm(); });
 
     document.querySelectorAll('.album-tab').forEach(function (b) {
       b.onclick = function () {

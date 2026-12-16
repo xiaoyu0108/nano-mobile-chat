@@ -3,7 +3,9 @@
 
   var STORAGE_KEY = 'nano_chat_presets_v1';
   var DEBUG_KEY = 'nano_last_prompt_debug_v1';
+  var COLLAPSE_MIGRATION_KEY = 'nano_chat_presets_collapse_v2';
   var MARKER_IDS = ['worldInfoBefore', 'worldInfoAfter', 'charDescription', 'charPersonality', 'scenario', 'personaDescription', 'dialogueExamples', 'chatHistory'];
+  var PLACEMENT_NAMES = ['DISPLAY', 'USER_INPUT', 'AI_OUTPUT', 'SLASH_COMMAND', 'WORLD_INFO', 'WORLD_INFO', 'REASONING'];
 
   function uid() {
     return 'cp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
@@ -31,12 +33,145 @@
       injection_depth: parseInt(b.injection_depth, 10) || 4,
       injection_order: parseInt(b.injection_order, 10) || 100,
       system_prompt: b.system_prompt !== false,
-      collapsed: b.collapsed === true
+      collapsed: b.collapsed !== false
     };
+  }
+
+  function normalizePlacements(v) {
+    if (Array.isArray(v)) {
+      var out = [];
+      v.forEach(function (x) {
+        var name = normalizePlacementOne(x);
+        if (name && out.indexOf(name) < 0) out.push(name);
+      });
+      return out;
+    }
+    var one = normalizePlacementOne(v);
+    if (!one) return [];
+    return [one];
+  }
+  function normalizePlacementOne(x) {
+    if (x == null || x === '') return '';
+    if (typeof x === 'number') return PLACEMENT_NAMES[x] || '';
+    var s = String(x).trim();
+    if (/^\d+$/.test(s)) return PLACEMENT_NAMES[parseInt(s, 10)] || '';
+    var u = s.toUpperCase().replace(/[\s-]+/g, '_');
+    if (u === 'DISPLAY' || u === 'USER_INPUT' || u === 'AI_OUTPUT' || u === 'SLASH_COMMAND' || u === 'WORLD_INFO' || u === 'REASONING') return u;
+    return '';
+  }
+  function normalizeRegexScript(raw, idx) {
+    if (!raw || typeof raw !== 'object') return null;
+    var findRegex = raw.findRegex != null ? raw.findRegex
+      : (raw.find_regex != null ? raw.find_regex
+      : (raw.find != null ? raw.find
+      : (raw.pattern != null ? raw.pattern
+      : (raw.regex != null ? raw.regex : ''))));
+    if (!str(findRegex).trim()) return null;
+    var replaceString = raw.replaceString != null ? raw.replaceString
+      : (raw.replace_string != null ? raw.replace_string
+      : (raw.replace != null ? raw.replace : ''));
+    var placement = normalizePlacements(raw.placement != null ? raw.placement : raw.placements);
+    if (!placement.length) placement = ['AI_OUTPUT'];
+    return {
+      id: str(raw.id).trim() || ('rx_' + idx + '_' + Math.random().toString(36).slice(2, 6)),
+      name: str(raw.scriptName || raw.script_name || raw.name || raw.title).trim() || ('正则 ' + (idx + 1)),
+      findRegex: str(findRegex),
+      replaceString: str(replaceString),
+      placement: placement,
+      enabled: raw.disabled !== true && raw.enabled !== false,
+      trimStrings: Array.isArray(raw.trimStrings) ? raw.trimStrings.map(str).filter(Boolean) : [],
+      markdownOnly: raw.markdownOnly === true,
+      promptOnly: raw.promptOnly === true,
+      asBar: raw.asBar === true ? true : (raw.asBar === false ? false : null),
+      collapsed: raw.collapsed !== false,
+      source: 'tavern'
+    };
+  }
+  function normalizeRegexList(list) {
+    if (typeof list === 'string') {
+      try { list = JSON.parse(list); } catch (e) { list = []; }
+    }
+    if (!Array.isArray(list)) return [];
+    return list.map(normalizeRegexScript).filter(Boolean);
+  }
+  function extractRegexScripts(obj) {
+    if (!obj) return [];
+    if (typeof obj === 'string') {
+      try { return extractRegexScripts(JSON.parse(obj)); } catch (e) { return []; }
+    }
+    if (Array.isArray(obj)) return normalizeRegexList(obj);
+    if (typeof obj !== 'object') return [];
+    var candidates = [];
+    function push(v) {
+      if (v == null) return;
+      if (Array.isArray(v)) { candidates.push(v); return; }
+      if (typeof v === 'string') {
+        try { var arr = JSON.parse(v); if (Array.isArray(arr)) candidates.push(arr); } catch (e) {}
+        return;
+      }
+      if (typeof v === 'object') {
+        if (Array.isArray(v.scripts)) candidates.push(v.scripts);
+        if (Array.isArray(v.regex_scripts)) candidates.push(v.regex_scripts);
+        if (Array.isArray(v.regexes)) candidates.push(v.regexes);
+      }
+    }
+    push(obj.regex_scripts);
+    push(obj.regexScripts);
+    push(obj.regex);
+    push(obj.scripts);
+    push(obj.regexes);
+    push(obj.extension_settings && obj.extension_settings.regex);
+    push(obj.extensions && obj.extensions.regex_scripts);
+    push(obj.extensions && obj.extensions.regexScripts);
+    push(obj.extensions && obj.extensions.regex);
+    if (obj.data && typeof obj.data === 'object') {
+      push(obj.data.regex_scripts);
+      push(obj.data.regexScripts);
+      push(obj.data.regex);
+      push(obj.data.extensions && obj.data.extensions.regex_scripts);
+      push(obj.data.extensions && obj.data.extensions.regexScripts);
+      push(obj.data.extensions && obj.data.extensions.regex);
+    }
+    if (!candidates.length && obj.preset && typeof obj.preset === 'object' && obj.preset !== obj) {
+      return extractRegexScripts(obj.preset);
+    }
+    if (!candidates.length && (obj.findRegex != null || obj.find_regex != null || obj.find != null)) {
+      candidates.push([obj]);
+    }
+    if (!candidates.length) return [];
+    // 合并所有位置的脚本并去重，避免只取最长一组时漏掉部分正则。
+    var merged = [], seen = {};
+    candidates.forEach(function (arr) {
+      (Array.isArray(arr) ? arr : []).forEach(function (x) {
+        var key = String(x && (x.id || ((x.findRegex || x.find_regex || x.find || '') + '|' + (x.replaceString || x.replace_string || x.replace || ''))));
+        if (seen[key]) return;
+        seen[key] = 1;
+        merged.push(x);
+      });
+    });
+    return normalizeRegexList(merged);
+  }
+  function isRegexFile(obj) {
+    if (!obj) return false;
+    if (Array.isArray(obj)) {
+      return obj.some(function (x) {
+        return x && typeof x === 'object' && (x.findRegex != null || x.find_regex != null || x.find != null || x.regex != null) && (x.scriptName != null || x.replaceString != null || x.replace != null || x.name != null);
+      });
+    }
+    if (typeof obj !== 'object') return false;
+    if (Array.isArray(obj.prompts) || Array.isArray(obj.prompt_order) || Array.isArray(obj.blocks)) return false;
+    if (obj.findRegex != null || obj.find_regex != null) return true;
+    if (Array.isArray(obj.regex_scripts) || Array.isArray(obj.regexScripts)) return true;
+    if (Array.isArray(obj.scripts) && obj.scripts.some(function (x) { return x && typeof x === 'object' && (x.findRegex != null || x.find_regex != null || x.find != null); })) return true;
+    if (obj.regex && typeof obj.regex === 'object' && Array.isArray(obj.regex.scripts)) return true;
+    if (obj.extension_settings && obj.extension_settings.regex && Array.isArray(obj.extension_settings.regex.scripts)) return true;
+    if (obj.extensions && (Array.isArray(obj.extensions.regex_scripts) || Array.isArray(obj.extensions.regexScripts))) return true;
+    return false;
   }
 
   function normalize(p) {
     p = p && typeof p === 'object' ? p : {};
+    var regexScripts = normalizeRegexList(p.regexScripts || p.regex_scripts);
     return {
       id: str(p.id) || uid(),
       name: str(p.name).trim() || '未命名预设',
@@ -52,7 +187,9 @@
       frequencyPenalty: numOrBlank(p.frequencyPenalty != null ? p.frequencyPenalty : p.frequency_penalty),
       presencePenalty: numOrBlank(p.presencePenalty != null ? p.presencePenalty : p.presence_penalty),
       stop: Array.isArray(p.stop) ? p.stop.join('\n') : str(p.stop),
-      blocks: Array.isArray(p.blocks) ? p.blocks.map(normalizeBlock).filter(Boolean) : []
+      blocks: Array.isArray(p.blocks) ? p.blocks.map(normalizeBlock).filter(Boolean) : [],
+      regexEnabled: p.regexEnabled !== false,
+      regexScripts: regexScripts
     };
   }
 
@@ -74,6 +211,17 @@
     if (data.activeOnlineId && !has(data.activeOnlineId)) data.activeOnlineId = '';
     if (data.activeOfflineId && !has(data.activeOfflineId)) data.activeOfflineId = '';
     data.activeId = data.activeOnlineId || data.activeOfflineId || '';
+    // 一次性迁移：旧版本把 collapsed=false 存进了 localStorage，这里统一折叠预设条目。
+    try {
+      if (raw && !localStorage.getItem(COLLAPSE_MIGRATION_KEY)) {
+        data.presets.forEach(function (p) {
+          (p.blocks || []).forEach(function (b) { b.collapsed = true; });
+          (p.regexScripts || []).forEach(function (r) { r.collapsed = true; });
+        });
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e2) {}
+        try { localStorage.setItem(COLLAPSE_MIGRATION_KEY, '1'); } catch (e3) {}
+      }
+    } catch (e) {}
     return data;
   }
 
@@ -275,6 +423,8 @@
     });
     var baseName = str(src.name || src.preset_name || '').trim();
     if (!baseName && fileName) baseName = str(fileName).replace(/\.[^.]+$/, '');
+    var regexScripts = extractRegexScripts(src);
+    if (!regexScripts.length) regexScripts = extractRegexScripts(obj);
     var params = {
       temperature: numOrBlank(src.temperature),
       topP: numOrBlank(src.top_p != null ? src.top_p : src.topP),
@@ -283,7 +433,7 @@
       maxTokens: numOrBlank(src.openai_max_tokens != null ? src.openai_max_tokens : (src.max_tokens != null ? src.max_tokens : src.max_completion_tokens)),
       stop: Array.isArray(src.stop) ? src.stop.join('\n') : str(src.stop)
     };
-    return normalize(Object.assign({ name: baseName || '酒馆预设', online: true, offline: true, st: true, blocks: blocks }, params));
+    return normalize(Object.assign({ name: baseName || '酒馆预设', online: true, offline: true, st: true, blocks: blocks, regexEnabled: true, regexScripts: regexScripts }, params));
   }
 
   function toSillyTavern(p) {
@@ -320,6 +470,21 @@
       prompt_order: [{ character_id: 100000, order: order }]
     };
     if (str(p.stop).trim()) out.stop = parseStop(p.stop);
+    if (p.regexScripts && p.regexScripts.length) {
+      out.regex_scripts = p.regexScripts.map(function (r) {
+        return {
+          id: r.id,
+          scriptName: r.name,
+          findRegex: r.findRegex,
+          replaceString: r.replaceString,
+          placement: (r.placement && r.placement.length) ? r.placement : ['AI_OUTPUT'],
+          disabled: r.enabled === false,
+          markdownOnly: r.markdownOnly === true,
+          promptOnly: r.promptOnly === true,
+          trimStrings: r.trimStrings || []
+        };
+      });
+    }
     return out;
   }
 
@@ -386,6 +551,10 @@
     isSillyTavernPreset: isSillyTavernPreset,
     fromSillyTavern: fromSillyTavern,
     toSillyTavern: toSillyTavern,
+    isRegexFile: isRegexFile,
+    extractRegexScripts: extractRegexScripts,
+    normalizeRegexList: normalizeRegexList,
+    normalizeRegexScript: normalizeRegexScript,
     recordDebug: recordDebug,
     readDebug: readDebug
   };

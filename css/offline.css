@@ -183,10 +183,24 @@ button:active{opacity:.55}
 .tavern-bar-text{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:12px;line-height:1.6;color:inherit}
 .tavern-bar-media{display:block;max-width:100%;margin-top:6px}
 .tavern-bar-media img{display:block;max-width:100%;height:auto;border-radius:8px;margin:4px 0}
-/* 酒馆原始状态栏：独立 iframe，原格式不动 */
-.tavern-frame-wrap{margin:9px 18px 0;max-width:calc(100% - 36px);box-sizing:border-box}
-.tavern-frame-wrap iframe{display:block;width:100%;height:120px;border:0;border-radius:12px;background:transparent;overflow:auto;transition:height .15s ease}
+/* 酒馆原始状态栏：独立 iframe，原格式不动；左右边距跟随美化后的 .nano-status 自动适配 */
+.tavern-frame-wrap{margin:9px var(--tavern-mx,18px) 0;max-width:calc(100% - var(--tavern-mx,18px) * 2);box-sizing:border-box}
+.tavern-frame-wrap iframe{display:block;width:100%;height:120px;border:0;border-radius:12px;background:transparent;overflow:hidden}
 .tavern-frame-wrap + .tavern-frame-wrap{margin-top:8px}
+/* 酒馆式开场白底部左右切换 */
+.opening-switcher{display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 0 2px;}
+.opening-sw-btn{width:30px;height:30px;border-radius:50%;border:1px solid var(--line,#e5ddde);background:var(--card,#fff);color:var(--ink,#5a4a4d);font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+.opening-sw-btn:active{transform:scale(.95);}
+.opening-sw-count{border:0;background:transparent;color:var(--gray,#9a8a8c);font-size:12px;font-weight:600;padding:4px 8px;border-radius:999px;cursor:pointer;}
+/* 头像菜单：酒馆正则开关弹层 */
+.om-regex-body{max-height:56vh;overflow:auto;padding:4px 16px 10px;}
+.om-regex-row{display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:11px;background:var(--fill,#f5eff0);margin-top:7px;font-size:13px;color:var(--ink,#3d3536);cursor:pointer;}
+.om-regex-row input{width:16px;height:16px;flex:none;accent-color:var(--pink-deep,#bca8ab);}
+.om-regex-main{display:flex;flex-direction:column;min-width:0;gap:1px;}
+.om-regex-name{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.om-regex-sub{font-size:10px;color:var(--muted,#9a8a8c);}
+.om-regex-empty{font-size:12px;color:var(--muted,#9a8a8c);padding:14px 2px;line-height:1.6;}
+.om-regex-import{width:100%;margin-top:10px;height:40px;border-radius:12px;border:1px solid var(--line,#e5ddde);background:var(--card,#fff);color:var(--ink,#3d3536);font-size:13px;font-weight:600;cursor:pointer;}
 .nano-status[data-status="心声"] .nano-status-title{color:#c58ea0}
 .nano-status[data-kind="plot"] .nano-status-body{white-space:normal;padding:8px 12px 12px}
 /* 剧情推荐栏与卡片底部那排按钮之间留一点空隙 */
@@ -588,6 +602,10 @@ html, body, .app{background:var(--page,#f5f0f0)}
 .tv-sec-head>span:first-child{font-size:13px;font-weight:700;letter-spacing:.02em}
 .tv-count{font-size:10px;font-weight:700;color:var(--muted,#a99b9c);background:var(--fill,#f3eaeb);border-radius:999px;padding:3px 8px}
 .tv-opening-list{max-height:none;margin-top:0}
+.op-row.current{border-color:var(--pink-deep,#e792b7);box-shadow:0 0 0 1px var(--pink-deep,#e792b7) inset}
+.op-preview-media{margin-top:6px;width:100%;pointer-events:none;}
+.op-preview-media .tavern-frame-wrap{margin:0;max-width:100%;pointer-events:none;}
+.op-preview-media iframe{pointer-events:none;}
 .tv-add{width:100%;margin-top:10px;border:1px dashed var(--line-strong,#ead9dc);background:transparent;color:var(--pink-deep,#bca8ab);border-radius:14px;padding:11px 0;font-size:13px;font-weight:650;font-family:inherit;cursor:pointer}
 .tv-empty{font-size:11.5px;line-height:1.6;color:var(--muted,#a99b9c);padding:8px 2px}
 .tv-toggle-list{display:flex;flex-direction:column;gap:6px}
