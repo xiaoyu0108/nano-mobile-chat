@@ -283,9 +283,33 @@
     persistTimer = setTimeout(function () { savePreset(false, true); }, 350);
   }
 
+  function tavernTemplateBlocks() {
+    var raw = [
+      { identifier: 'main', name: 'Main Prompt（主提示词）', role: 'system', content: "Write {{char}}'s next reply in a fictional chat between {{char}} and {{user}}." },
+      { identifier: 'worldInfoBefore', name: 'World Info (before)', marker: true },
+      { identifier: 'charDescription', name: 'Char Description', marker: true },
+      { identifier: 'charPersonality', name: 'Char Personality', marker: true },
+      { identifier: 'scenario', name: 'Scenario', marker: true },
+      { identifier: 'personaDescription', name: 'Persona Description', marker: true },
+      { identifier: 'worldInfoAfter', name: 'World Info (after)', marker: true },
+      { identifier: 'dialogueExamples', name: 'Dialogue Examples', marker: true },
+      { identifier: 'chatHistory', name: 'Chat History', marker: true },
+      { identifier: 'jailbreak', name: 'Post-History Instructions（末尾指令）', role: 'system', content: '' }
+    ];
+    return raw.map(function (b, i) { return CP.normalizeBlock(b, i); });
+  }
+
+  function applyTavernTemplate() {
+    if (editingBlocks.length && !confirm('用酒馆标准模板替换当前 Prompt 块？')) return;
+    editingBlocks = tavernTemplateBlocks();
+    renderBlocks();
+    schedulePersist();
+    toast('已套用酒馆预设模板（可按顺序编辑 / 拖动上下移动）');
+  }
+
   function newPreset() {
     var data = CP.read();
-    var p = CP.create({ name: '新预设', online: true, offline: true });
+    var p = CP.create({ name: '新预设', online: true, offline: true, st: true, blocks: tavernTemplateBlocks() });
     data.presets.push(p);
     CP.write(data);
     editingId = p.id;
@@ -350,80 +374,119 @@
     var input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json,application/json';
+    input.multiple = true;
     input.style.position = 'fixed';
     input.style.left = '-9999px';
     input.style.opacity = '0';
     document.body.appendChild(input);
     input.addEventListener('change', function () {
-      var f = input.files && input.files[0];
-      if (f) importFile(f);
-      setTimeout(function () { try { input.remove(); } catch (e) {} }, 800);
+      var files = Array.prototype.slice.call(input.files || []);
+      if (files.length) {
+        var chain = Promise.resolve();
+        var totals = { files: 0, presets: 0, blocks: 0, scripts: 0, lastId: '' };
+        files.forEach(function (f) {
+          chain = chain.then(function () { return importFile(f, totals); });
+        });
+        chain.then(function () {
+          if (totals.lastId) {
+            editingId = totals.lastId;
+            renderSelectors(editingId);
+            loadEditor(editingId);
+          }
+          if (totals.files > 0) {
+            toast('已导入 ' + totals.presets + ' 个预设'
+              + (totals.blocks ? '（含酒馆 Prompt 块）' : '')
+              + (totals.scripts ? '（含 ' + totals.scripts + ' 条酒馆正则，仅线下生效）' : ''));
+          }
+        });
+        setTimeout(function () { try { input.remove(); } catch (e) {} }, 800);
+      }
     });
     input.click();
   }
 
-  function importFile(file) {
+  async function ensureTavernImportGate() {
+    try {
+      var gate = null;
+      try { gate = (window.parent && window.parent.NanoImportGate) || window.NanoImportGate; } catch (e) { gate = window.NanoImportGate; }
+      if (!gate || !gate.ensure) return true;
+      return await gate.ensure({ needActivation: true });
+    } catch (e) { return false; }
+  }
+
+  async function importFile(file, totals) {
     if (!file) return;
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        var parsed = JSON.parse(String(reader.result || ''));
-        // 单独导入酒馆正则 JSON：并入当前正在编辑的预设；没有预设时新建一个仅线下使用的预设。
-        if (CP.isRegexFile(parsed)) {
-          var scripts = CP.extractRegexScripts(parsed);
-          if (!scripts.length) { toast('没有识别到酒馆正则'); return; }
-          scripts.forEach(function (s) { s.collapsed = true; });
-          var rdata = CP.read();
-          var curIdx = -1;
-          rdata.presets.forEach(function (x, i) { if (x.id === editingId) curIdx = i; });
-          var target;
-          if (curIdx >= 0) {
-            target = rdata.presets[curIdx];
-            target.regexScripts = (target.regexScripts || []).concat(scripts);
-            target.regexEnabled = true;
-          } else {
-            var baseName = String(file.name || '酒馆正则').replace(/\.[^.]+$/, '');
-            target = CP.create({ name: baseName || '酒馆正则', online: false, offline: true, st: false, regexEnabled: true, regexScripts: scripts });
-            rdata.presets.push(target);
-          }
-          rdata.activeOfflineId = target.id;
-          CP.write(rdata);
-          editingId = target.id;
-          renderSelectors(editingId);
-          loadEditor(editingId);
-          toast('已导入 ' + scripts.length + ' 条酒馆正则（仅线下生效，已设为线下预设）');
-          return;
-        }
-        var rawList = [];
-        if (Array.isArray(parsed)) rawList = parsed;
-        else if (parsed && Array.isArray(parsed.presets)) rawList = parsed.presets;
-        else if (parsed && typeof parsed === 'object') rawList = [parsed];
-        var incoming = [];
-        rawList.forEach(function (item) {
-          if (!item || typeof item !== 'object') return;
-          var p = CP.isSillyTavernPreset(item)
-            ? CP.fromSillyTavern(item, file.name)
-            : CP.normalize(item);
-          p.id = CP.uid();
-          incoming.push(p);
-        });
-        if (!incoming.length) { toast('没有可导入的预设'); return; }
-        var data = CP.read();
-        incoming.forEach(function (p) { data.presets.push(p); });
-        CP.write(data);
-        editingId = incoming[0].id;
-        renderSelectors(editingId);
-        loadEditor(editingId);
-        var stCount = incoming.reduce(function (n, p) { return n + ((p.blocks && p.blocks.length) ? 1 : 0); }, 0);
-        var rxCount = incoming.reduce(function (n, p) { return n + ((p.regexScripts && p.regexScripts.length) ? p.regexScripts.length : 0); }, 0);
-        toast('已导入 ' + incoming.length + ' 个预设'
-          + (stCount ? '（含酒馆 Prompt 块）' : '')
-          + (rxCount ? '（含 ' + rxCount + ' 条酒馆正则，仅线下生效）' : ''));
-      } catch (e) {
-        toast('导入失败：不是有效的预设 JSON');
+    totals = totals || {};
+    try {
+      var parsed = JSON.parse(String(await file.text()));
+      // 酒馆正则 JSON / 酒馆预设：需要已获得 PNG 导入授权（管理员/本机模式自动通过）。
+      var isRegex = CP.isRegexFile(parsed);
+      var hasTavernPreset = false;
+      var rawListCheck = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.presets) ? parsed.presets : (parsed && typeof parsed === 'object' ? [parsed] : []));
+      rawListCheck.forEach(function (item) { if (item && typeof item === 'object' && CP.isSillyTavernPreset(item)) hasTavernPreset = true; });
+      if (isRegex || hasTavernPreset) {
+        var allowed = await ensureTavernImportGate();
+        if (!allowed) { toast('未获得酒馆 PNG 导入授权，不能导入酒馆预设 / 正则'); return; }
       }
-    };
-    reader.readAsText(file);
+      // 单独导入酒馆正则 JSON：并入当前正在编辑的预设；没有预设时新建一个仅线下使用的预设。
+      if (isRegex) {
+        var scripts = CP.extractRegexScripts(parsed);
+        if (!scripts.length) { toast('没有识别到酒馆正则'); return; }
+        scripts.forEach(function (s) { s.collapsed = true; });
+        var rdata = CP.read();
+        var curIdx = -1;
+        rdata.presets.forEach(function (x, i) { if (x.id === editingId) curIdx = i; });
+        var target;
+        if (curIdx >= 0) {
+          target = rdata.presets[curIdx];
+          target.regexScripts = (target.regexScripts || []).concat(scripts);
+          target.regexEnabled = true;
+        } else {
+          var baseName = String(file.name || '酒馆正则').replace(/\.[^.]+$/, '');
+          target = CP.create({ name: baseName || '酒馆正则', online: false, offline: true, st: false, regexEnabled: true, regexScripts: scripts });
+          rdata.presets.push(target);
+        }
+        rdata.activeOfflineId = target.id;
+        CP.write(rdata);
+        if (!CP.lastWriteOk) { toast('导入失败：本地存储空间不足，预设未保存'); return; }
+        totals.files = (totals.files || 0) + 1;
+        totals.presets = (totals.presets || 0) + 1;
+        totals.scripts = (totals.scripts || 0) + scripts.length;
+        totals.lastId = target.id;
+        return;
+      }
+      var rawList = rawListCheck;
+      var incoming = [];
+      rawList.forEach(function (item) {
+        if (!item || typeof item !== 'object') return;
+        var p = CP.isSillyTavernPreset(item)
+          ? CP.fromSillyTavern(item, file.name)
+          : CP.normalize(item);
+        p.id = CP.uid();
+        incoming.push(p);
+      });
+      if (!incoming.length) { toast('没有可导入的预设'); return; }
+      var data = CP.read();
+      incoming.forEach(function (p) { data.presets.push(p); });
+      CP.write(data);
+      if (!CP.lastWriteOk) {
+        toast('导入失败：本地存储空间不足，预设未保存（' + (CP.lastWriteError || 'quota') + '）');
+        return;
+      }
+      totals.files = (totals.files || 0) + 1;
+      totals.presets = (totals.presets || 0) + incoming.length;
+      totals.blocks = (totals.blocks || 0) + incoming.reduce(function (n, p) { return n + ((p.blocks && p.blocks.length) ? 1 : 0); }, 0);
+      totals.scripts = (totals.scripts || 0) + incoming.reduce(function (n, p) { return n + ((p.regexScripts && p.regexScripts.length) ? p.regexScripts.length : 0); }, 0);
+      totals.lastId = incoming[0].id;
+      // 立刻确认写入确实可读到（下拉列表同步来源）
+      var check = CP.read();
+      if (!check.presets.some(function (p) { return p.id === incoming[0].id; })) {
+        toast('导入失败：预设写入后未能读取（可能是本地存储被占用/损坏）');
+        return;
+      }
+    } catch (e) {
+      toast('导入失败：不是有效的预设 JSON');
+    }
   }
 
   function showDebug() {
@@ -496,6 +559,7 @@
     $('cpSave').addEventListener('click', function () { savePreset(false, false); });
     $('cpSaveActive').addEventListener('click', function () { savePreset(true, false); });
     $('cpAddBlock').addEventListener('click', addBlock);
+    if ($('cpTavernTpl')) $('cpTavernTpl').addEventListener('click', applyTavernTemplate);
     if ($('cpRegexEnabled')) $('cpRegexEnabled').addEventListener('change', schedulePersist);
     $('cpViewDebug').addEventListener('click', showDebug);
     $('cpDebugClose').addEventListener('click', function () { $('cpDebugModal').classList.remove('show'); });

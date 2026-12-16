@@ -332,6 +332,17 @@
     function bind() {
         var back = $('navBack');
         if (back) back.addEventListener('click', function () {
+            var q = new URLSearchParams(location.search);
+            if (q.get('from') === 'settings') {
+                var cid = q.get('chat') || '';
+                var cname = q.get('name') || '';
+                var url = 'inner-setting.html?chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname) + '&v=20261221f';
+                if (window.parent !== window) {
+                    try { window.parent.postMessage({ type: 'openFullscreen', url: url, title: '设置', source: 'chat_inner' }, '*'); return; } catch (e) {}
+                }
+                location.href = url;
+                return;
+            }
             if (window.parent !== window) {
                 try { window.parent.postMessage({ type: 'closeFullscreen' }, '*'); return; } catch (e) {}
             }

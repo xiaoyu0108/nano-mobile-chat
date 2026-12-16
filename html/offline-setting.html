@@ -333,6 +333,46 @@
 <div class="sheet-head"><div class="sheet-title">文生图</div><button class="sheet-close" data-close="imageSheet">完成</button></div>
 <div class="sheet-body">
 <div class="sheet-section">
+<div class="sheet-label">线下专属主 API（文生图）</div>
+<div class="row">
+<div class="row-label">开启专属主 API<span class="row-desc">关闭时跟随 API 页 / 悬浮球当前生图配置；开启后线下生图只用这里选中的配置</span></div>
+<div class="switch" id="offImgDedSwitch"><i></i></div>
+</div>
+<div id="offImgDedFields" style="display:none;padding:8px 4px 0">
+  <select class="search-input" id="offImgDedSelect" style="margin-bottom:8px"></select>
+  <input class="search-input" id="offImgDedName" placeholder="配置名称" autocomplete="off" style="margin-bottom:8px">
+  <input class="search-input" id="offImgDedUrl" placeholder="主 API 地址（例如 https://image.novelai.net）" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-bottom:8px">
+  <input class="search-input" id="offImgDedKey" placeholder="主 API Key" type="text" data-masked-key="1" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-bottom:8px">
+  <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+    <select class="search-input" id="offImgDedModel" style="flex:1;min-width:0;margin-bottom:0"></select>
+    <button class="sheet-btn off-img-fetch" type="button" id="offImgDedFetch">拉取</button>
+  </div>
+  <select class="search-input" id="offImgDedMode" style="margin-bottom:8px">
+    <option value="openai">通用 OpenAI 生图</option>
+    <option value="nai-direct">NovelAI 直连</option>
+    <option value="nai-proxy">NovelAI 代理</option>
+    <option value="nai-relay">NovelAI 中转（OpenAI 兼容）</option>
+  </select>
+  <select class="search-input" id="offImgDedPromptPreset" style="margin-bottom:6px"></select>
+  <div style="font-size:10.5px;color:var(--sub);margin-bottom:6px;line-height:1.5">提示词预设和 API 页一样是「正面 + 负面」一整套；选择后会自动同时填入下面两栏，仍可手动微调。</div>
+  <textarea class="textarea" id="offImgDedPositive" rows="2" placeholder="正面提示词（每行一个）" style="margin-bottom:8px"></textarea>
+  <textarea class="textarea" id="offImgDedNegative" rows="2" placeholder="负面提示词（每行一个）" style="margin-bottom:8px"></textarea>
+  <div style="display:flex;gap:8px">
+    <button class="sheet-btn" id="offImgDedNew" type="button" style="flex:1;justify-content:center">+ 新增配置</button>
+    <button class="sheet-btn" id="offImgDedDelete" type="button" style="flex:1;justify-content:center">删除当前</button>
+  </div>
+</div>
+<div class="row" style="margin-top:8px">
+<div class="row-label">识人方式<span class="row-desc">自动：能锁脸就用参考图锁脸，无法锁脸时才发送文字外貌设</span></div>
+<select class="search-input" id="offImgLookMode" style="max-width:160px;margin-bottom:0">
+  <option value="auto">自动（锁脸优先）</option>
+  <option value="face">只用锁脸</option>
+  <option value="text">读取文字设</option>
+</select>
+</div>
+<div style="font-size:10.5px;color:var(--sub);margin-top:6px;line-height:1.5" id="offImgDedHint">选择「从 API 页配置复制」或新建一个线下专用生图 API。</div>
+</div>
+<div class="sheet-section">
 <div class="sheet-label">NovelAI 提示词副 API（可选）</div>
 <div class="row">
 <div class="row-label">启用副 API<span class="row-desc">地址和 Key 都填了才生效，否则回退主 API；GPT 生图不需要</span></div>
@@ -364,10 +404,10 @@
     <script defer src="../js/nano-export.js?v=20261204a"></script>
     <script defer src="../js/nano-status-bar.js?v=20261111a"></script>
     <script defer src="../js/nano-png-json.js?v=20261116a"></script>
-<script defer src="../js/nano-prompts.js?v=20261215a"></script>
+<script defer src="../js/nano-prompts.js?v=20261221g"></script>
 <script defer src="../js/offline-styles.js?v=20261210b"></script>
 <script defer src="../js/chat-clear.js?v=20261204a"></script>
-<script defer src="../js/offline-setting.js?v=20261213e"></script>
+<script defer src="../js/offline-setting.js?v=20261221g"></script>
 <script defer src="../js/avatar-frame.js?v=20261111b"></script>
 <script defer src="../js/api-float.js?v=20261210a"></script>
 <script defer src="../js/account.js?v=20261208a"></script>

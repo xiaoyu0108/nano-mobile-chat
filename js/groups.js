@@ -3936,7 +3936,7 @@
 
     // ========== 线下 / 记忆 ==========
     function openOffline(){
-        var url = 'offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(group.name || '群聊') + '&v=20261204a';
+        var url = 'offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(group.name || '群聊') + '&v=20261219a';
         if (window.parent !== window) window.parent.postMessage({ type:'openFullscreen', url:url, title:'线下' }, '*');
         else location.href = url;
     }
@@ -4240,7 +4240,7 @@ messageContainer.addEventListener('click', function(e){
         }, 450);
     });
     function openGroupSetting(){
-        var url = 'group-setting.html?chat=' + encodeURIComponent(chatId) + '&v=20261204a';
+        var url = 'group-setting.html?chat=' + encodeURIComponent(chatId) + '&v=20261219a';
         if (window.parent !== window) window.parent.postMessage({ type:'openFullscreen', url:url, title:'群设置', source:'groups' }, '*');
         else location.href = url;
     }

@@ -81,6 +81,7 @@ function normalizeGroupFans(g){
   g.fans=g.fans.filter(n=>n&&!isLabelMemberName(n));
 }
 function getFriendNames(){return (S.dmFriends||[]).map(x=>x.name)}
+function haloDispName(n){try{return (window.NanoNickname&&NanoNickname.get(n))||n;}catch(e){return n;}}
 try{ if(window.NanoRefresh) window.NanoRefresh.define({ id:'halo', name:'Halo', url:'halo.html', title:'Halo' }); }catch(e){}
 
 async function startBgRefresh(){
@@ -127,7 +128,7 @@ function renderLiveRefreshList(){
   _liveRefreshSel={};
   box.innerHTML=chars.length?chars.map(c=>`<button class="sub-row" data-name="${esc(c.name)}" onclick="toggleLiveRefreshPick(this)">
       <div class="sub-av"${avStyle(c.avatar)}>${imgOk(c.avatar)?'':esc(c.avatarLetter||c.name.charAt(0))}</div>
-      <div class="sub-info"><div class="sub-name">${esc(c.name)}</div><div class="sub-desc">${esc(c.desc||'角色')}</div></div>
+      <div class="sub-info"><div class="sub-name">${esc(haloDispName(c.name))}</div><div class="sub-desc">${esc(c.desc||'角色')}</div></div>
       <span class="sub-go">选择</span></button>`).join(''):'<div class="muted small" style="text-align:center;padding:12px 0">角色库里还没有 char，将只生成陌生人直播。</div>';
 }
 function toggleLiveRefreshPick(el){
@@ -165,7 +166,7 @@ function renderDMRefreshList(){
   _dmRefreshSel={};
   box.innerHTML=list.length?list.map(d=>`<button class="sub-row" data-name="${esc(d.name)}" onclick="toggleDMRefreshPick(this)">
       <div class="sub-av"${avStyle(d.avatar)}>${imgOk(d.avatar)?'':esc(d.avatarLetter||String(d.name).charAt(0))}</div>
-      <div class="sub-info"><div class="sub-name">${esc(d.name)}</div><div class="sub-desc">${d.isStreamer?'主播':'char'}</div></div>
+      <div class="sub-info"><div class="sub-name">${esc(haloDispName(d.name))}</div><div class="sub-desc">${d.isStreamer?'主播':'char'}</div></div>
       <span class="sub-go">选择</span></button>`).join(''):'<div class="muted small" style="text-align:center;padding:12px 0">还没有好友 char，将只生成陌生人私信。</div>';
 }
 function toggleDMRefreshPick(el){
@@ -531,7 +532,7 @@ function renderDmSettings(){
   const isStranger=(S.dmStrangers||[]).some(x=>x.name===name);
   const isStreamer=!!meta.isStreamer;
   const av=meta.avatar;
-  $('dmSettingsName').textContent=name;
+  $('dmSettingsName').textContent=haloDispName(name);
   box.innerHTML=`
     <div class="dm-set-av-wrap">
       <div class="dm-set-av"${avStyle(av)}>${imgOk(av)?'':esc(meta.avatarLetter||String(name).charAt(0))}</div>
@@ -2005,7 +2006,7 @@ function renderDMSheet(){
     const meta=(S.dmFriends||[]).find(x=>x.name===name)||(S.dmStrangers||[]).find(x=>x.name===name)||{};
     return `<button class="sub-row" data-name="${esc(name)}" onclick="pickDM(this.dataset.name)">
       <div class="sub-av"${avStyle(meta.avatar)}>${imgOk(meta.avatar)?'':esc(name.charAt(0))}</div>
-      <div class="sub-info"><div class="sub-name">${esc(name)}</div><div class="sub-desc">${esc(prev)}</div></div>
+      <div class="sub-info"><div class="sub-name">${esc(haloDispName(name))}</div><div class="sub-desc">${esc(prev)}</div></div>
       <span class="sub-go">私聊</span>
     </button>`;
   }).join('');
@@ -2252,7 +2253,7 @@ function renderDM(){
       <button class="msg-row swipe-body" data-name="${esc(d.name)}" onclick="openChat(this.dataset.name,'dm')">
         <div class="msg-avatar"${avStyle(img)}>${img?'':esc(d.avatarLetter||String(d.name||'?').charAt(0))}</div>
         <div class="msg-info">
-          <div class="msg-name">${esc(d.name)}${d.isStreamer?'<span class="msg-tag">主播</span>':''}${d.foreign?`<span class="msg-tag">${esc(d.foreign)}</span>`:''}${d.tag?`<span class="msg-tag">${esc(d.tag)}</span>`:''}${d.isCharMask?`<span class="msg-tag">陌生人</span>`:''}${d.revealedAs?`<span class="msg-tag">已识破</span>`:''}</div>
+          <div class="msg-name">${esc(haloDispName(d.name))}${d.isStreamer?'<span class="msg-tag">主播</span>':''}${d.foreign?`<span class="msg-tag">${esc(d.foreign)}</span>`:''}${d.tag?`<span class="msg-tag">${esc(d.tag)}</span>`:''}${d.isCharMask?`<span class="msg-tag">陌生人</span>`:''}${d.revealedAs?`<span class="msg-tag">已识破</span>`:''}</div>
           <div class="msg-prev">${esc(d.prev)}</div>
         </div>
         <div class="msg-meta"><span>${esc(d.time)}</span>${d.unread?'<span class="udot"></span>':''}</div>
@@ -2358,7 +2359,7 @@ function onChatMore(){
 }
 function renderChatHeader(){
   const g=S.currentGroup||S.groups[0];
-  $('chatName').textContent=g.name;
+  $('chatName').textContent=haloDispName(g.name);
   const sub=g.isDM
     ? (g.isCharMask?(g.revealedAs?('马甲已识破 · '+g.revealedAs):'陌生人 · 来路不明'):'私聊')
     : `${g.members} members · ${g.topic}`;

@@ -135,10 +135,15 @@
       <input class="cp-input" id="cpName" placeholder="名称">
 
       <div class="cp-section-head">
-        <span class="cp-label">Prompt 块</span>
-        <button class="cp-icon-btn sm" type="button" id="cpAddBlock" title="添加 Prompt 块" aria-label="添加 Prompt 块">
-          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-        </button>
+        <span class="cp-label">Prompt 块（酒馆式顺序）</span>
+        <span style="display:flex;gap:6px;align-items:center">
+          <button class="cp-icon-btn sm" type="button" id="cpTavernTpl" title="套用酒馆标准 Prompt 模板" aria-label="套用酒馆标准 Prompt 模板">
+            <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          </button>
+          <button class="cp-icon-btn sm" type="button" id="cpAddBlock" title="添加 Prompt 块" aria-label="添加 Prompt 块">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </span>
       </div>
       <div id="cpBlocks" class="cp-blocks"></div>
 
@@ -148,28 +153,33 @@
       </div>
       <div id="cpRegexList" class="cp-blocks"></div>
 
-      <label class="cp-label mt" for="cpMain">主指令</label>
+      <label class="cp-label mt" for="cpMain">主指令 <span style="font-weight:400;color:#9a8a8c;font-size:11px">· 每次对话最前面的总设定（身份/世界观/总规则）</span></label>
       <textarea class="cp-textarea" id="cpMain"></textarea>
 
-      <label class="cp-label mt" for="cpRules">规则 / 文风</label>
+      <label class="cp-label mt" for="cpRules">规则 / 文风 <span style="font-weight:400;color:#9a8a8c;font-size:11px">· 写作要求、文风限制、禁止事项</span></label>
       <textarea class="cp-textarea" id="cpRules"></textarea>
 
-      <label class="cp-label mt" for="cpPost">末尾强指令</label>
+      <label class="cp-label mt" for="cpPost">末尾强指令 <span style="font-weight:400;color:#9a8a8c;font-size:11px">· 拼在最后面的强化指令（格式/输出要求/越狱）</span></label>
       <textarea class="cp-textarea" id="cpPost"></textarea>
 
-      <label class="cp-label mt">生成参数</label>
-      <div class="cp-row">
-        <input class="cp-input" id="cpTemp" type="number" min="0" max="2" step="0.05" placeholder="temperature">
-        <input class="cp-input" id="cpMaxTokens" type="number" min="1" step="1" placeholder="max tokens">
-      </div>
-      <div class="cp-grid3" style="margin-top:10px">
-        <input class="cp-input" id="cpTopP" type="number" min="0" max="1" step="0.01" placeholder="top_p">
-        <input class="cp-input" id="cpFreqPenalty" type="number" min="-2" max="2" step="0.05" placeholder="frequency">
-        <input class="cp-input" id="cpPresPenalty" type="number" min="-2" max="2" step="0.05" placeholder="presence">
-      </div>
-
-      <label class="cp-label mt" for="cpStop">停止词</label>
-      <textarea class="cp-textarea short" id="cpStop"></textarea>
+      <details style="margin-top:18px;border:1px solid #eeeef0;border-radius:12px;padding:10px 12px;background:#fafafa">
+        <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#333">高级生成参数（一般不用改，留空跟随 API 默认）</summary>
+        <div style="font-size:11px;color:#8a8a90;line-height:1.7;margin:8px 0 10px">
+          这些和酒馆预设里的采样参数是同一套：控制回复随机性、长度和重复度；不填就用 API 页默认值。
+        </div>
+        <label class="cp-label" for="cpTemp">温度 Temperature（越高越发散有创意，越低越稳定；常用 0.6~0.9）</label>
+        <input class="cp-input" id="cpTemp" type="number" min="0" max="2" step="0.05" placeholder="例如 0.8（越高越随机）" style="margin-bottom:10px">
+        <label class="cp-label" for="cpMaxTokens">最大回复长度 Max Tokens（模型单次最多输出多少 token；留空默认）</label>
+        <input class="cp-input" id="cpMaxTokens" type="number" min="1" step="1" placeholder="例如 2000（越大能写越长）" style="margin-bottom:10px">
+        <label class="cp-label" for="cpTopP">核采样 Top P（只从概率最高的词里挑；一般只调温度，不调这个）</label>
+        <input class="cp-input" id="cpTopP" type="number" min="0" max="1" step="0.01" placeholder="例如 0.95" style="margin-bottom:10px">
+        <label class="cp-label" for="cpFreqPenalty">频率惩罚 Frequency Penalty（越大越少重复用词；常用 0~0.5）</label>
+        <input class="cp-input" id="cpFreqPenalty" type="number" min="-2" max="2" step="0.05" placeholder="例如 0.1" style="margin-bottom:10px">
+        <label class="cp-label" for="cpPresPenalty">存在惩罚 Presence Penalty（越大越倾向引入新话题；常用 0~0.3）</label>
+        <input class="cp-input" id="cpPresPenalty" type="number" min="-2" max="2" step="0.05" placeholder="例如 0.1" style="margin-bottom:10px">
+        <label class="cp-label" for="cpStop">停止词 Stop（模型一输出这些内容就停止；每行一个，留空默认；可用来防止输出特定标记）</label>
+        <textarea class="cp-textarea short" id="cpStop" placeholder="每行一个停止词，一般留空即可"></textarea>
+      </details>
 
       <div class="cp-save-row">
         <button class="cp-icon-btn primary" type="button" id="cpSave" title="保存" aria-label="保存">
@@ -196,7 +206,7 @@
 </div>
 <div class="cp-toast" id="cpToast"></div>
 
-<script src="../js/chat-presets.js?v=20261216b"></script>
-<script src="../js/chat-presets-page.js?v=20261216a"></script>
+<script src="../js/chat-presets.js?v=20261216c"></script>
+<script src="../js/chat-presets-page.js?v=20261216c"></script>
 </body>
 </html>

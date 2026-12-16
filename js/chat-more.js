@@ -60,6 +60,12 @@
             color: '#00B8A9'
         },
         {
+            id: 'charstate',
+            label: '角色状态',
+            icon: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7"/><path d="M19 3v4M17 5h4"/>',
+            color: '#6B5BFF'
+        },
+        {
             id: 'offline',
             label: '线下',
             fa: 'fa-map-marker-alt',
@@ -563,6 +569,21 @@
                 }
                 break;
             }
+            case 'charstate': {
+                try {
+                    const sp = new URLSearchParams(window.location.search);
+                    const cid = sp.get('chat') || 'default';
+                    if (window.NanoCharState) {
+                        window.NanoCharState.openEditor(window.NanoCharState.scopeKey('online', cid), {
+                            charName: sp.get('name') || '角色',
+                            userName: '用户'
+                        });
+                    } else {
+                        if (window.showToast) showToast('角色状态模块未加载，请刷新页面');
+                    }
+                } catch (e) {}
+                break;
+            }
             case 'memory':
                 if (window.parent !== window) {
                     let qs = '';
@@ -607,7 +628,7 @@
                         const cid = new URLSearchParams(window.location.search).get('chat');
                         if (window.NanoOnlineHandoff) window.NanoOnlineHandoff(cid, 24);
                     } catch (e) {}
-                    window.location.href = 'offline.html?v=20261210b&from=online';
+                    window.location.href = 'offline.html?v=202620a&from=online';
                 }
                 break;
             case 'familycard':

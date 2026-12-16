@@ -4,6 +4,8 @@
   var STORAGE_KEY = 'nano_chat_presets_v1';
   var DEBUG_KEY = 'nano_last_prompt_debug_v1';
   var COLLAPSE_MIGRATION_KEY = 'nano_chat_presets_collapse_v2';
+  var lastWriteOk = true;
+  var lastWriteError = '';
   var MARKER_IDS = ['worldInfoBefore', 'worldInfoAfter', 'charDescription', 'charPersonality', 'scenario', 'personaDescription', 'dialogueExamples', 'chatHistory'];
   var PLACEMENT_NAMES = ['DISPLAY', 'USER_INPUT', 'AI_OUTPUT', 'SLASH_COMMAND', 'WORLD_INFO', 'WORLD_INFO', 'REASONING'];
 
@@ -231,7 +233,13 @@
     data.activeOnlineId = str(data.activeOnlineId);
     data.activeOfflineId = str(data.activeOfflineId);
     data.activeId = data.activeOnlineId || data.activeOfflineId || '';
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      lastWriteOk = true;
+    } catch (e) {
+      lastWriteOk = false;
+      lastWriteError = e && e.message ? e.message : String(e || '');
+    }
     return data;
   }
 
@@ -532,6 +540,8 @@
   window.NanoChatPresets = {
     STORAGE_KEY: STORAGE_KEY,
     DEBUG_KEY: DEBUG_KEY,
+    get lastWriteOk() { return lastWriteOk; },
+    get lastWriteError() { return lastWriteError; },
     MARKER_IDS: MARKER_IDS,
     uid: uid,
     normalize: normalize,

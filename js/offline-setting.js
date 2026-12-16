@@ -308,7 +308,7 @@ async function loadAllData() {
     // 内置思维链：清理所有旧版内置预设，只保留当前这一版；用户自建预设不动。
     try {
       if (localStorage.getItem('nano_offline_cot_v5') !== '1') {
-        const OLD_BUILTIN_RE = /Reason step by step before you write|Who are \{\{user\}\} and \{\{char\}\} right now|Read in this exact order|Style check: no oily address|Completeness check|你是本轮的自检员|thinking 只写「检查结论/i;
+        const OLD_BUILTIN_RE = /Reason step by step before you write|Who are \{\{user\}\} and \{\{char\}\} right now|Read in this exact order|Style check: no oily address|Completeness check|你是本轮的自检员|你是本轮落笔前的导演|thinking 只写「检查结论|定场景：|读输入：/i;
         const isOldBuiltin = function (p) {
           if (!p) return true;
           const name = String(p.name || '');
@@ -1907,7 +1907,7 @@ function renderSearch() {
       el.onclick = function() {
         const idx = this.dataset.msgidx;
         localStorage.setItem('offline-scroll-to', idx);
-        location.href = 'offline.html?v=20261204a';
+        location.href = 'offline.html?v=202620a';
       };
     });
   });
@@ -2365,6 +2365,297 @@ function offImgAddNpc() {
   var input = last && last.querySelector('input[data-k="name"]');
   if (input) input.focus();
 }
+// ===== 线下专属主 API（文生图）=====
+var OFF_IMG_DED_KEY = 'nano_offline_image_api_v1';
+var offImgDedBound = false;
+function offImgDedLoad() {
+  try {
+    var d = JSON.parse(localStorage.getItem(OFF_IMG_DED_KEY) || 'null');
+    if (!d || typeof d !== 'object') d = {};
+    d.enabled = d.enabled === true;
+    d.lookMode = (d.lookMode === 'face' || d.lookMode === 'text') ? d.lookMode : 'auto';
+    d.configs = Array.isArray(d.configs) ? d.configs.filter(function (c) { return c && typeof c === 'object'; }) : [];
+    d.configs.forEach(function (c) {
+      c.id = String(c.id || ('img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5)));
+      c.name = String(c.name || '未命名生图配置');
+      c.url = String(c.url || '');
+      c.key = String(c.key || '');
+      c.model = String(c.model || '');
+      c.apiMode = String(c.apiMode || 'openai');
+      c.prompt = String(c.prompt || '');
+      c.positive = Array.isArray(c.positive) ? c.positive.map(String).filter(Boolean) : (c.positive ? String(c.positive).split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean) : []);
+      c.negative = Array.isArray(c.negative) ? c.negative.map(String).filter(Boolean) : (c.negative ? String(c.negative).split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean) : []);
+      c.promptSource = String(c.promptSource || '');
+      c.models = Array.isArray(c.models) ? c.models : [];
+    });
+    if (!d.configs.length) {
+      d.configs.push({ id: 'img_' + Date.now(), name: '线下生图主 API', url: '', key: '', model: '', models: [], apiMode: 'openai', prompt: '' });
+    }
+    if (!d.configs.some(function (c) { return c.id === d.activeId; })) d.activeId = d.configs[0].id;
+    return d;
+  } catch (e) {
+    return { enabled: false, activeId: 'img_default', lookMode: 'auto', configs: [{ id: 'img_default', name: '线下生图主 API', url: '', key: '', model: '', models: [], apiMode: 'openai', prompt: '' }] };
+  }
+}
+function offImgDedSave(d) {
+  try { localStorage.setItem(OFF_IMG_DED_KEY, JSON.stringify(d)); } catch (e) {}
+}
+function offImgDedActive(d) {
+  return d.configs.filter(function (c) { return c.id === d.activeId; })[0] || d.configs[0];
+}
+function offImgApiStoreGet(key) {
+  return new Promise(function (resolve) {
+    try {
+      var raw = localStorage.getItem(key);
+      if (raw) { try { resolve(JSON.parse(raw)); return; } catch (e) {} }
+    } catch (e) {}
+    try {
+      var req = indexedDB.open('nano_api_db');
+      req.onupgradeneeded = function () { try { if (!req.result.objectStoreNames.contains('api_data')) req.result.createObjectStore('api_data'); } catch (e) {} };
+      req.onsuccess = function () {
+        var db = req.result;
+        try {
+          var g = db.transaction('api_data', 'readonly').objectStore('api_data').get(key);
+          g.onsuccess = function () { var v = g.result; resolve(v && v.value !== undefined ? v.value : v); };
+          g.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      };
+      req.onerror = function () { resolve(null); };
+    } catch (e) { resolve(null); }
+  });
+}
+function offImgDedRenderModels(d, cfg, keepValue) {
+  var sel = document.getElementById('offImgDedModel');
+  if (!sel) return;
+  var cur = keepValue != null ? String(keepValue) : String(cfg.model || '');
+  var names = [];
+  (cfg.models || []).forEach(function (m) { if (m) names.push(String(m)); });
+  if (cur && names.indexOf(cur) < 0) names.unshift(cur);
+  sel.innerHTML = '<option value="">选择模型...</option>' + names.map(function (m) {
+    return '<option value="' + escapeHTML(m) + '">' + escapeHTML(m) + '</option>';
+  }).join('');
+  sel.value = cur;
+}
+function offImgDedFillFields() {
+  var d = offImgDedLoad();
+  var cfg = offImgDedActive(d);
+  var sw = document.getElementById('offImgDedSwitch');
+  var fields = document.getElementById('offImgDedFields');
+  if (sw) sw.classList.toggle('on', d.enabled === true);
+  if (fields) fields.style.display = d.enabled ? '' : 'none';
+  var nameEl = document.getElementById('offImgDedName');
+  var urlEl = document.getElementById('offImgDedUrl');
+  var keyEl = document.getElementById('offImgDedKey');
+  var modeEl = document.getElementById('offImgDedMode');
+  var posEl = document.getElementById('offImgDedPositive');
+  var negEl = document.getElementById('offImgDedNegative');
+  var lookEl = document.getElementById('offImgLookMode');
+  if (nameEl) nameEl.value = cfg.name || '';
+  if (urlEl) urlEl.value = cfg.url || '';
+  if (keyEl) keyEl.value = cfg.key || '';
+  if (modeEl) modeEl.value = cfg.apiMode || 'openai';
+  if (posEl) posEl.value = (cfg.positive || []).join('\n');
+  if (negEl) negEl.value = (cfg.negative || []).join('\n');
+  if (lookEl) lookEl.value = d.lookMode || 'auto';
+  offImgDedRenderPromptSelect(d, cfg);
+  offImgDedRenderModels(d, cfg);
+  offImgDedRenderSelect(d);
+}
+var offImgDedApiCache = null;
+function offImgDedRenderSelect(d) {
+  var sel = document.getElementById('offImgDedSelect');
+  if (!sel) return;
+  var html = d.configs.map(function (c) {
+    return '<option value="c:' + escapeHTML(c.id) + '">' + escapeHTML(c.name || '未命名配置') + '</option>';
+  }).join('');
+  html += '<option value="__copy_current">＋ 复制 API 页当前生图配置</option>';
+  var presets = (offImgDedApiCache && offImgDedApiCache.presets) || {};
+  Object.keys(presets).forEach(function (k) {
+    if (k.indexOf('img_') !== 0) return;
+    html += '<option value="api:' + escapeHTML(k) + '">＋ 从 API 预设复制：' + escapeHTML(k.slice(4)) + '</option>';
+  });
+  sel.innerHTML = html;
+  sel.value = 'c:' + d.activeId;
+}
+function offImgDedRenderPromptSelect(d, cfg) {
+  var cache = offImgDedApiCache || {};
+  var presets = cache.presets || {};
+  var promptNames = Object.keys(presets).filter(function (k) { return k.indexOf('prompt_') === 0; }).map(function (k) { return k.slice(7); });
+  var sel = document.getElementById('offImgDedPromptPreset');
+  if (!sel) return;
+  var html = '<option value="">不使用预设（自己填 / 跟随 API 页当前）</option>';
+  html += '<option value="__current">API 页当前提示词（正面+负面）</option>';
+  promptNames.forEach(function (n) {
+    html += '<option value="p:' + escapeHTML(n) + '">API 提示词预设：' + escapeHTML(n) + '</option>';
+  });
+  sel.innerHTML = html;
+  sel.value = cfg.promptSource || '';
+  if (sel.value !== (cfg.promptSource || '')) sel.value = '';
+}
+function offImgDedPromptPairFromSource(source) {
+  var cache = offImgDedApiCache || {};
+  var presets = cache.presets || {};
+  var data = null;
+  if (source === '__current') data = cache.prompts || {};
+  else if (source && source.indexOf('p:') === 0) data = presets['prompt_' + source.slice(2)] || {};
+  if (!data) return { positive: [], negative: [] };
+  return {
+    positive: Array.isArray(data.positive) ? data.positive.slice() : [],
+    negative: Array.isArray(data.negative) ? data.negative.slice() : []
+  };
+}
+function offImgDedLoadApiCache() {
+  return Promise.all([
+    offImgApiStoreGet('nano_api_config'),
+    offImgApiStoreGet('nano_api_presets_data'),
+    offImgApiStoreGet('nano_api_prompts')
+  ]).then(function (pair) {
+    offImgDedApiCache = { cfg: pair[0] || {}, presets: pair[1] || {}, prompts: pair[2] || {} };
+    var d = offImgDedLoad();
+    offImgDedRenderSelect(d);
+    offImgDedRenderPromptSelect(d, offImgDedActive(d));
+  }).catch(function () { offImgDedApiCache = { cfg: {}, presets: {}, prompts: {} }; });
+}
+function offImgDedUpdateCfgField(field, value) {
+  var d = offImgDedLoad();
+  var cfg = offImgDedActive(d);
+  cfg[field] = value;
+  offImgDedSave(d);
+}
+function offImgDedFetchModels() {
+  var d = offImgDedLoad();
+  var cfg = offImgDedActive(d);
+  var url = String((document.getElementById('offImgDedUrl') || {}).value || cfg.url || '').trim();
+  var key = String((document.getElementById('offImgDedKey') || {}).value || cfg.key || '').trim();
+  var hint = document.getElementById('offImgDedHint');
+  if (!url) { if (hint) hint.textContent = '请先填写主 API 地址'; return; }
+  var base = url.replace(/\/+$/, '');
+  if (!/\/v\d+$/i.test(base) && !/generativelanguage\.googleapis\.com/i.test(base)) base += '/v1';
+  if (hint) hint.textContent = '正在拉取模型...';
+  fetch(base + '/models', { headers: key ? { Authorization: 'Bearer ' + key } : {} })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (data) {
+      var raw = data.data || data.models || [];
+      var names = raw.map(function (m) { return m.id || m.name || m; }).filter(Boolean);
+      if (!names.length) throw new Error('没有可用模型');
+      d = offImgDedLoad(); cfg = offImgDedActive(d);
+      cfg.url = url; cfg.key = key; cfg.models = names;
+      if (!cfg.model || names.indexOf(cfg.model) < 0) cfg.model = names[0];
+      offImgDedSave(d);
+      offImgDedRenderModels(d, cfg, cfg.model);
+      if (hint) hint.textContent = '拉取成功，共 ' + names.length + ' 个模型';
+    })
+    .catch(function (e) {
+      if (hint) hint.textContent = '拉取失败：' + (e && e.message ? e.message : '网络错误');
+    });
+}
+function offImgDedInit() {
+  if (!document.getElementById('offImgDedSwitch')) return;
+  offImgDedFillFields();
+  if (!offImgDedApiCache) offImgDedLoadApiCache();
+  if (offImgDedBound) return;
+  offImgDedBound = true;
+  var sw = document.getElementById('offImgDedSwitch');
+  if (sw) sw.onclick = function () {
+    var d = offImgDedLoad();
+    d.enabled = !d.enabled;
+    offImgDedSave(d);
+    offImgDedFillFields();
+  };
+  var sel = document.getElementById('offImgDedSelect');
+  if (sel) sel.onchange = function () {
+    var v = String(this.value || '');
+    var d = offImgDedLoad();
+    if (v.indexOf('c:') === 0) {
+      d.activeId = v.slice(2);
+      offImgDedSave(d);
+      offImgDedFillFields();
+      return;
+    }
+    var copy = { id: 'img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name: '复制的生图配置', url: '', key: '', model: '', models: [], apiMode: 'openai', prompt: '' };
+    var cfg = offImgDedApiCache && offImgDedApiCache.cfg ? offImgDedApiCache.cfg : {};
+    if (v === '__copy_current') {
+      copy.name = 'API 页当前生图配置';
+      copy.url = cfg.imgUrl || '';
+      copy.key = cfg.imgKey || '';
+      copy.model = cfg.imgModel || cfg.imgNaiModelCustom || cfg.imgNaiModel || '';
+      copy.apiMode = cfg.imgApiMode || 'openai';
+      copy.prompt = '';
+    } else if (v.indexOf('api:') === 0) {
+      var keyName = v.slice(4);
+      var pdata = (offImgDedApiCache && offImgDedApiCache.presets && offImgDedApiCache.presets[keyName]) || {};
+      copy.name = keyName.replace(/^img_/, '') || 'API 预设';
+      copy.url = pdata.url || '';
+      copy.key = pdata.key || '';
+      copy.model = pdata.modelValue || pdata.model || pdata.modelText || '';
+      copy.apiMode = pdata.apiMode || cfg.imgApiMode || 'openai';
+      copy.prompt = '';
+    }
+    d.configs.push(copy);
+    d.activeId = copy.id;
+    offImgDedSave(d);
+    offImgDedFillFields();
+  };
+  [['offImgDedName', 'name'], ['offImgDedUrl', 'url'], ['offImgDedKey', 'key']].forEach(function (pair) {
+    var el = document.getElementById(pair[0]);
+    if (!el) return;
+    el.addEventListener('input', function () { offImgDedUpdateCfgField(pair[1], String(this.value || '')); if (pair[1] === 'name') offImgDedRenderSelect(offImgDedLoad()); });
+  });
+  var posEl = document.getElementById('offImgDedPositive');
+  if (posEl) posEl.addEventListener('input', function () {
+    offImgDedUpdateCfgField('positive', String(this.value || '').split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean));
+  });
+  var negEl = document.getElementById('offImgDedNegative');
+  if (negEl) negEl.addEventListener('input', function () {
+    offImgDedUpdateCfgField('negative', String(this.value || '').split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean));
+  });
+  var promptPresetSel = document.getElementById('offImgDedPromptPreset');
+  if (promptPresetSel) promptPresetSel.onchange = function () {
+    var source = String(this.value || '');
+    var d = offImgDedLoad();
+    var cfg = offImgDedActive(d);
+    cfg.promptSource = source;
+    var pair = offImgDedPromptPairFromSource(source);
+    cfg.positive = pair.positive;
+    cfg.negative = pair.negative;
+    offImgDedSave(d);
+    var posTa = document.getElementById('offImgDedPositive');
+    var negTa = document.getElementById('offImgDedNegative');
+    if (posTa) posTa.value = pair.positive.join('\n');
+    if (negTa) negTa.value = pair.negative.join('\n');
+  };
+  var modeEl = document.getElementById('offImgDedMode');
+  if (modeEl) modeEl.onchange = function () { offImgDedUpdateCfgField('apiMode', String(this.value || 'openai')); };
+  var modelEl = document.getElementById('offImgDedModel');
+  if (modelEl) modelEl.onchange = function () { offImgDedUpdateCfgField('model', String(this.value || '')); };
+  var fetchBtn = document.getElementById('offImgDedFetch');
+  if (fetchBtn) fetchBtn.onclick = offImgDedFetchModels;
+  var newBtn = document.getElementById('offImgDedNew');
+  if (newBtn) newBtn.onclick = function () {
+    var d = offImgDedLoad();
+    var c = { id: 'img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5), name: '新配置 ' + (d.configs.length + 1), url: '', key: '', model: '', models: [], apiMode: 'openai', prompt: '' };
+    d.configs.push(c);
+    d.activeId = c.id;
+    offImgDedSave(d);
+    offImgDedFillFields();
+  };
+  var delBtn = document.getElementById('offImgDedDelete');
+  if (delBtn) delBtn.onclick = function () {
+    var d = offImgDedLoad();
+    if (d.configs.length <= 1) { var hint = document.getElementById('offImgDedHint'); if (hint) hint.textContent = '至少保留一个配置'; return; }
+    d.configs = d.configs.filter(function (c) { return c.id !== d.activeId; });
+    d.activeId = d.configs[0].id;
+    offImgDedSave(d);
+    offImgDedFillFields();
+  };
+  var lookEl = document.getElementById('offImgLookMode');
+  if (lookEl) lookEl.onchange = function () {
+    var d = offImgDedLoad();
+    d.lookMode = (this.value === 'face' || this.value === 'text') ? this.value : 'auto';
+    offImgDedSave(d);
+  };
+}
+
 function offImgInit() {
   if (offImgTimer) { clearTimeout(offImgTimer); offImgTimer = 0; offImgSaveNow(); }
   offImgRoster = offImgLoadRoster();
@@ -2377,6 +2668,7 @@ function offImgInit() {
   offImgApplyTagUI();
   offImgRender();
   offImgUpdateRowValue();
+  offImgDedInit();
   if (offImgBound) return;
   offImgBound = true;
   var sw = document.getElementById('offImgTagSwitch');
@@ -2450,7 +2742,7 @@ function renderCssPreview(css) {
   if (!f.getAttribute('src')) {
     let chat = '';
     try { chat = new URLSearchParams(location.search).get('chat') || ''; } catch (e) {}
-    f.setAttribute('src', 'offline.html?preview=1&v=20261204a' + (chat ? ('&chat=' + encodeURIComponent(chat)) : ''));
+    f.setAttribute('src', 'offline.html?preview=1&v=202620a' + (chat ? ('&chat=' + encodeURIComponent(chat)) : ''));
   }
   // iframe 就绪后立即套用最新 CSS；未就绪则等 load 事件补发
   if (f.dataset.ready === '1') sendPreviewCss(f);
@@ -2991,7 +3283,7 @@ document.getElementById('backBtn').onclick = function() {
     if (cid) q += 'chat=' + encodeURIComponent(cid);
     if (nm) q += (q ? '&' : '') + 'name=' + encodeURIComponent(nm);
   } catch (e) {}
-  q += (q ? '&' : '') + 'v=20261204a';
+  q += (q ? '&' : '') + 'v=20261219a';
   location.href = 'offline.html' + (q ? '?' + q : '');
 };
 

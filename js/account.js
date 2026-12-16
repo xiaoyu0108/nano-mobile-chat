@@ -433,6 +433,11 @@
 
   function checkImport(opts) {
     opts = opts || {};
+    try {
+      if (window.NanoTicket && window.NanoTicket.hasValidTicket(opts.scope || 'tavern')) {
+        return Promise.resolve({ ok: true, viaTicket: true, policy: { allowUserImport: true } });
+      }
+    } catch (e) {}
     var auth = currentAuth();
     if (!auth) return Promise.reject(new Error('请先登录账号'));
     var needActivation = opts.needActivation !== false;
@@ -790,6 +795,12 @@
             // 本机模式没有账号/服务器权限体系，导入不再弹「导入须知」确认框，
             // 避免每次导入角色 / 集市 PNG 卡片都被拦一下。
             if (localMode()) return Promise.resolve(true);
+      // 离线酒馆激活票：本地验签通过后直接放行，无需后端账号绑定。
+      try {
+        if (window.NanoTicket && window.NanoTicket.hasValidTicket(opts.scope || 'tavern')) {
+          return Promise.resolve(confirmImportPolicy()).then(function (ok) { return ok !== false; });
+        }
+      } catch (e) {}
       if (!currentAuth()) {
         return loginOverlay({ reason: '导入前请先登录账号。' }).then(function (ok) {
           if (!ok) return false;
@@ -941,6 +952,37 @@
       }
       activationHtml = pageSection('本机设备与导入授权', ' PNG 导入需要设备激活。设备码不是密码，不能直接用于登录。', inner);
     }
+    // 酒馆激活票：无论是否已登录 / 是否已激活都显示，已激活账号也可以额外导入或更换。
+    var ticketNow = null;
+    try { ticketNow = window.NanoTicket ? window.NanoTicket.getValidTicket('tavern') : null; } catch (e) { ticketNow = null; }
+    var ticketInner = '';
+    if (!window.NanoTicket) {
+      ticketInner += '<div class="nacc-empty">激活票模块未加载，请刷新页面后再试</div>';
+    }
+    if (ticketNow) {
+      ticketInner += '<div class="nacc-row"><div class="nacc-row-main"><div class="nacc-row-label">酒馆离线激活票</div>' +
+        '<div class="nacc-row-sub">设备 ' + esc(ticketNow.deviceId || '') + ' · 码 ' + esc(ticketNow.code || '') +
+        (ticketNow.exp ? (' · 至 ' + esc(new Date(ticketNow.exp).toLocaleDateString())) : '') + '</div></div>' +
+        '<span class="nacc-badge-now" style="background:#eef8f0;color:#3f8b53">已授权</span></div>';
+      ticketInner += '<div class="nacc-actions" style="margin-top:10px">' +
+        '<button type="button" class="nacc-btn nacc-btn-soft" id="naccTicketImportBtn">更换激活票</button>' +
+        '<button type="button" class="nacc-btn nacc-btn-danger" id="naccTicketClearBtn">清除激活票</button></div>';
+    } else if (window.NanoTicket) {
+      ticketInner += '<div class="nacc-row"><div class="nacc-row-main"><div class="nacc-row-label">酒馆离线激活票</div>' +
+        '<div class="nacc-row-sub">在酒馆的「Nano × 酒馆」扩展生成激活票 PNG 或激活码，导入即可解锁导入权限；无需后端账号绑定</div></div>' +
+        '<span class="nacc-badge-now" style="background:#fff4e5;color:#a56a1a">未导入</span></div>' +
+        '<div class="nacc-actions" style="margin-top:10px">' +
+        '<button type="button" class="nacc-btn nacc-btn-primary" id="naccTicketImportBtn">导入酒馆激活票 PNG / 激活码</button></div>';
+      try {
+        var lastTicketErr = window.NanoTicket.getLastError ? window.NanoTicket.getLastError() : '';
+        if (lastTicketErr) ticketInner += '<p class="nacc-hint" style="color:#c0392b;margin-top:8px">上次导入失败：' + esc(lastTicketErr) + '</p>';
+      } catch (e) {}
+    }
+    ticketInner += '<div class="nacc-actions" style="margin-top:10px">' +
+      '<button type="button" class="nacc-btn nacc-btn-soft" id="naccTicketRepoBtn">查看酒馆扩展 Git 链接</button></div>';
+    var ticketSectionHtml = pageSection('酒馆互通激活票（无后端）',
+      '酒馆扩展会用内嵌私钥签一张绑定该酒馆安装的激活票；Nano 端只用公钥离线验签。每张票随机生成、每人不同，不需要服务器，也不需要你手动发码。',
+      ticketInner);
 
     var deviceHtml = sessions.length ? sessions.map(function (s) {
       return '<div class="nacc-device">' +
@@ -997,6 +1039,7 @@
     root.innerHTML = '<div class="nacc-page">' +
       pageSection('当前账号', '一个账号对应一个密码；同一账号最多 3 台设备在线，第 4 台会自动顶掉最久未活动的一台。', profile) +
       activationHtml +
+      ticketSectionHtml +
       pageSection('设备管理', '这里只显示当前账号的设备。点击“下线”后，那台设备需要重新输入密码。', deviceHtml +
         '<div class="nacc-actions" style="margin-top:12px">' +
         '<button type="button" class="nacc-btn nacc-btn-soft" id="naccRefresh">刷新设备</button>' +
@@ -1029,6 +1072,35 @@
     });
     root.querySelectorAll('[data-copy]').forEach(function (b) {
       b.addEventListener('click', function () { copyText(b.getAttribute('data-copy')); });
+    });
+    var ticketRepoBtn = root.querySelector('#naccTicketRepoBtn');
+    if (ticketRepoBtn) ticketRepoBtn.addEventListener('click', function () {
+      var repoUrl = 'https://github.com/xiaoyu0108/nano-bridge';
+      try { copyText(repoUrl); } catch (e) {}
+      noticeOverlay('酒馆扩展 Git 链接',
+        '酒馆扩展仓库：\n' + repoUrl + '\n\n' +
+        '安装方法：\n' +
+        '1. 打开 SillyTavern → 扩展 → 安装扩展\n' +
+        '2. 填入上面的 Git 链接\n' +
+        '3. 刷新酒馆后，左下角出现「Nano × 酒馆」面板\n' +
+        '4. 点「生成激活票 PNG」，把下载的 PNG 导入到本页「酒馆互通激活票（无后端）」\n' +
+        '注意：要导入的是激活票 PNG / NANO1 激活码，不是角色卡 PNG。链接已复制到剪贴板。');
+    });
+    var ticketImportBtn = root.querySelector('#naccTicketImportBtn');
+    if (ticketImportBtn) ticketImportBtn.addEventListener('click', function () {
+      if (!window.NanoTicket) { toast('激活票模块未加载'); return; }
+      window.NanoTicket.openImportModal(function (payload) {
+        toast('酒馆激活票已导入并验证：' + ((payload && payload.code) || ''));
+        renderPage();
+      });
+    });
+    var ticketClearBtn = root.querySelector('#naccTicketClearBtn');
+    if (ticketClearBtn) ticketClearBtn.addEventListener('click', function () {
+      if (!window.NanoTicket) return;
+      if (!confirm('清除本机的酒馆离线激活票？')) return;
+      window.NanoTicket.clearTicket();
+      toast('已清除激活票');
+      renderPage();
     });
     var actBtn = root.querySelector('#naccActivateBtn');
     if (actBtn) actBtn.addEventListener('click', function () {

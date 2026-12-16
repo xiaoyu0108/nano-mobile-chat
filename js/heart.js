@@ -572,7 +572,19 @@ function setupThoughtExpand(el) {
   function saveAppliedCss(css) {
     try { localStorage.setItem('nano_voice_applied_css', css || ''); } catch (e) {}
   }
+  function currentHeartCharId() {
+    try {
+      var sp = new URLSearchParams(location.search);
+      return sp.get('chat') || sp.get('charId') || '';
+    } catch (e) { return ''; }
+  }
   function loadAppliedCss() {
+    try {
+      if (window.NanoCharPrefs) {
+        var ov = NanoCharPrefs.heartGetCss('heart', currentHeartCharId());
+        if (ov != null) return ov || '';
+      }
+    } catch (e) {}
     try { return localStorage.getItem('nano_voice_applied_css') || ''; } catch (e) { return ''; }
   }
 

@@ -212,6 +212,7 @@ function insAltByName(n) {
   return insAltAccounts.find(a => a && normName(a.name) === normName(n)) || null;
 }
 function insCharNetName(name) {
+  try { if (window.NanoCharPrefs) { const gn = NanoCharPrefs.nicknameGet(name); if (gn) return gn; } } catch (e) {}
   const p = charInsProfiles[name];
   return (p && p.nickname) ? p.nickname : name;
 }
@@ -234,6 +235,7 @@ function settleInsCharProfileTags(text, charName) {
   let changed = false;
   out = out.replace(/\[(?:INS昵称|ins昵称|网名)\s*[:：]\s*([^\]\n]{1,20})\]/gi, function (_, v) {
     charInsProfiles[charName] = Object.assign({}, charInsProfiles[charName] || {}, { nickname: String(v || '').trim() });
+    try { if (window.NanoCharPrefs) NanoCharPrefs.nicknameSet(charName, String(v || '').trim()); } catch (e) {}
     changed = true;
     return '';
   });
@@ -270,6 +272,7 @@ function editInsCharProfile(name) {
     handle: handle,
     bio: String(bio || '').trim()
   });
+  try { if (window.NanoCharPrefs) NanoCharPrefs.nicknameSet(name, String(nn || '').trim()); } catch (e) {}
   saveInsChatState();
   if (charProfileName === name) renderCharProfileView();
   showToast('TA 的 INS 资料已更新');

@@ -1772,7 +1772,7 @@
         try {
             window.parent.postMessage({
                 type: 'openFullscreen',
-                url: 'char-relations.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName || ''),
+                url: 'char-relations.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName || '') + '&from=settings',
                 title: '角色关系',
                 source: 'chat_inner'
             }, '*');

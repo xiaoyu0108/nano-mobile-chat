@@ -1951,17 +1951,18 @@
                 }
             }
             // 不管有没有自定义预设，thinking 都必须是一份逐项自检清单，而不是心声。
-            prompt += 'thinking 尽量按 1~7 的顺序逐条写「检查结论 + 决定」，每条一行、用编号开头：\n';
-            prompt += '1. 全局 prompt / 全局设置 / 基础设定：本轮生效的硬规则、称呼、关系、禁词、回复长度/条数等。\n';
-            prompt += '2. 文风 / 写作风格：本轮选定的文风，以及具体的句长、分段、对白比例、节奏；不能只写文风名。\n';
-            prompt += '3. 世界书：先检查全局世界书，再检查本角色绑定的单人世界书；哪些关键词触发了哪些条目？世界观、身份关系、称呼、禁忌、尺度、专有名词分别是什么？\n';
-            prompt += '4. OOC 判定：角色的人设底色、身份、关系阶段、说话习惯是否一致；有没有 OOC、串角或写成通用温柔 AI 的风险。\n';
-            prompt += '5. 剧情判断：上一轮发生了什么、对方此刻的情绪/意图、本轮最自然的一步是什么；不要重开话题或重复上一轮。\n';
-            prompt += '6. 禁词 / 红线检索：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、客服式确认（我听见了/我记住了/我接住你/我接着你）、三连排比、替对方说话/写心理、重复前文；发现就改。\n';
-            prompt += '7. 本轮计划与自检：要发的具体气泡、语气、动作/卡片和情绪落点；最后确认 1~6 都检查过，thinking 只写结论不写心声，格式完整。\n';
+            prompt += 'thinking 尽量按 1~8 的顺序逐条写「检查结论 + 决定」，每条一行、用编号开头：\n';
+            prompt += '1. 读设定：角色卡人设/性格底色/身份/说话习惯；【当前动态状态】与卡面初始冲突时以动态状态为准；再读全局 prompt、文风、额外规则、人称、字数、回复条数与禁词。\n';
+            prompt += '2. 读世界书：先全局世界书，再本角色单人世界书；哪些关键词触发了哪些条目？世界观、身份关系、称呼、禁忌、尺度、专有名词分别是什么？\n';
+            prompt += '3. 读对话预设：主指令、规则/文风、末尾强指令、Prompt 块顺序；本轮具体文风要求（句长、分段、对白比例、节奏、意象密度），不能只写文风名。\n';
+            prompt += '4. 读剧情与场景：上一轮发生了什么、时间地点、在场人物、未完成动作、信息差；对方这句话的表面意思、潜台词和真正在意什么（只判断不替对方决定）。\n';
+            prompt += '5. 角色本位与 OOC 判定：我是谁、此刻情绪与处境；以我的性格底色和共同经历第一反应会怎么做；有没有 OOC、串角、变成通用温柔 AI/客服/旁白的风险。\n';
+            prompt += '6. 关系与推进：当前关系阶段、称呼与边界；本轮必须发生什么具体变化（关系、信息、情绪、位置或决定），不复述上一轮。\n';
+            prompt += '7. 落笔计划：开头切入的动作/声音/触感、中段 2~3 个节拍、结尾停点；可观察细节，不贴情绪标签，不写总结升华套路。\n';
+            prompt += '8. 红线自检：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、客服式确认（我听见了/我记住了/我接住你/我接着你）、三连排比、替对方说话/写心理、重复前文、讨论内容政策/审查；发现就改。\n';
             prompt += '尽量套用下面的骨架，只把冒号后的内容换成你本轮的检查结论；写不全就少写，不要硬凑：\n';
-            prompt += '<think>\n1. 全局检查：…\n2. 文风：…\n3. 世界书：…\n4. OOC：…\n5. 剧情：…\n6. 禁词/红线：…\n7. 本轮计划：…\n</think>\n';
-            prompt += '如果某一项没有可检查的内容，就写「无 / 未触发」，尽量保留 1~7 编号；如果实在写不全，宁可少写，也不能空回或把思考写成正文。\n';
+            prompt += '<think>\n1. 设定：…\n2. 世界书：…\n3. 预设/文风：…\n4. 剧情与场景：…\n5. 角色与 OOC：…\n6. 关系与推进：…\n7. 落笔计划：…\n8. 红线：…\n</think>\n';
+            prompt += '如果某一项没有可检查的内容，就写「无 / 未触发」，尽量保留 1~8 编号；如果实在写不全，宁可少写，也不能空回或把思考写成正文。\n';
             prompt += 'thinking 只写分析、判断、计划和下一步，绝对不要写成心声、情绪独白、身体感受或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想… / 看着他…」这类句子。thinking 一律用中文写（即使角色是外国人），不要用英文分析。\n';
             prompt += 'thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
         prompt += '</think> 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
@@ -3836,6 +3837,7 @@
                     try { onName = JSON.parse(onName); } catch (e) {}
                 }
                 if (!onName && characterData && characterData.nickname) onName = characterData.nickname;
+                if (!onName && window.NanoNickname) onName = NanoNickname.get(chatId) || NanoNickname.get(characterData && characterData.name) || '';
                 if (onName && typeof onName === 'string') displayName = onName;
             }
         } catch(e) {}
@@ -3871,7 +3873,7 @@
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261204a', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261221k', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -6354,6 +6356,13 @@
             if (__tmp.isCard) { isCard = true; cardData = __tmp.cardData; text = ''; }
         }
         if (type === 'left' && !isCard && !isImage && !isVoice && typeof text === 'string' && String(text).trim()) {
+            try {
+                if (window.NanoNickname) {
+                    var __nnBefore = text;
+                    text = NanoNickname.extractAndApply(text, chatId, displayName || chatName || '');
+                    if (text !== __nnBefore) { try { if (window.showToast) window.showToast((displayName || chatName || '角色') + ' 修改了自己的网名'); } catch (e2) {} }
+                }
+            } catch (e1) {}
             try { setTimeout(function () { maybeTriggerFriendChatFromText(text); }, 0); } catch (e) {}
         }
         // 模型偶尔会把「（12月10日 10:25）」写进气泡，这里统一去掉；只剩时间的空气泡直接丢弃。
@@ -6403,6 +6412,12 @@
             try { attachScreenshotCover(row.dataset.id); } catch (e) {}
         }
         appendRenderedRow(row);
+        // 动态角色状态账本：从用户/角色正常聊天消息中自动提取时间、地点、身份、关系、人物变化。
+        try {
+            if (window.NanoCharState && !isCard && !isImage && !isVoice && text && String(text).trim() && !isNanoChat) {
+                NanoCharState.ingest(NanoCharState.scopeKey('online', chatId), String(text), { role: type === 'right' ? 'user' : 'assistant' });
+            }
+        } catch (e) {}
         saveMessages();
         // 纳米文件：把 Nano 聊天里的文件卡片归档到独立文件库（删聊天不影响文件）
         try {
@@ -8962,7 +8977,7 @@
     };
     function openOfflineFromChat(first, force) {
         try { if (window.NanoOnlineHandoff) window.NanoOnlineHandoff(chatId, 24); } catch (e) {}
-        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261210b&from=online&meet=' + Date.now();
+        let url = 'offline.html?chat=' + encodeURIComponent(chatId || 'default') + '&v=20261221g&from=online&meet=' + Date.now();
         // 线下是现实见面，用角色真名，不用网名
         const realName = chatName || displayName;
         if (realName) url += '&name=' + encodeURIComponent(realName);
@@ -13316,6 +13331,20 @@
                         var __nanoCpPostText = NanoChatPresets.buildPost ? NanoChatPresets.buildPost(__nanoCpPost, __cpCtx2) : '';
                         if (__nanoCpPostText) __sys += '\n\n' + __nanoCpPostText;
                     }
+                }
+            } catch (e) {}
+            // 动态角色状态账本：每轮都作为最高优先级现状注入，覆盖角色卡初始年龄/学校/城市/关系。
+            try {
+                if (window.NanoCharState && !isNanoChat) {
+                    const __stBlock = NanoCharState.buildPromptBlock(NanoCharState.scopeKey('online', chatId), {
+                        charName: displayName || chatName || '角色',
+                        userName: currentUserName || '用户'
+                    });
+                    if (__stBlock) __sys += '\n\n' + __stBlock;
+                }
+                if (window.NanoNickname) {
+                    const __nnCur = NanoNickname.get(chatId) || NanoNickname.get(displayName || chatName) || (displayName || chatName || '');
+                    __sys += '\n\n' + NanoNickname.promptBlock(displayName || chatName || '', __nnCur);
                 }
             } catch (e) {}
             history.push({ role: 'system', content: __sys });
@@ -19262,6 +19291,13 @@ if (callCard) {
                 displayName = data.name;
                 chatName = data.name;
                 if (characterData) characterData.name = data.name;
+                // 优先级：备注 > 网名 > 角色名
+                try {
+                    var __rm = localStorage.getItem('chat_setting_remark_' + chatId);
+                    if (__rm) { try { __rm = JSON.parse(__rm); } catch (e) {} }
+                    var __nk = window.NanoNickname ? (NanoNickname.get(chatId) || NanoNickname.get(data.name)) : '';
+                    if (__rm) displayName = __rm; else if (__nk) displayName = __nk;
+                } catch (e) {}
                 chatTitle.textContent = displayName;
                 if (window.__chat) window.__chat.displayName = displayName;
             }
@@ -19480,6 +19516,14 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
 
         // 长期记忆改为后台预读：消息先画出来，第一轮回复前再等它（callApi 会 await）。
         __memHintsPromise = refreshMemoryHints().catch(function () {});
+        // 旧聊天首次开启动态状态：延迟从最近消息回填一次。
+        setTimeout(function () {
+            try {
+                if (window.NanoCharState && Array.isArray(messages) && messages.length && !isNanoChat) {
+                    NanoCharState.seedFromMessages(NanoCharState.scopeKey('online', chatId), messages, 40);
+                }
+            } catch (e) {}
+        }, 1500);
         try { refreshTtsVoiceGuide(); } catch (e) {}
 
         // ===== 绑定通话弹窗事件 =====

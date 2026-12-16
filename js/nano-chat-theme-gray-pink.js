@@ -1501,7 +1501,7 @@ body.nano-chat-inner .bubble-card.location .loc-bubble-map {
     try { cid = new URLSearchParams(location.search).get('chat') || ''; } catch (e) {}
     var isNano = false;
     try { isNano = !!(window.NanoAssistant && window.NanoAssistant.isNano && window.NanoAssistant.isNano(cid)); } catch (e) {}
-    location.href = (isNano ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(cid);
+    location.href = (isNano ? 'nano-setting.html' : 'inner-setting.html?v=20261221k') + '?chat=' + encodeURIComponent(cid) + '&v=20261221k';
   }
   if (isPrivate && gear && window.parent === window) gear.addEventListener('click', openSettings);
 

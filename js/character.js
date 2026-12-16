@@ -1395,6 +1395,7 @@
         // 误从「导入文件」选择 PNG 时自动走票根解析，而不是当文本读成乱码。
         if (lowerName.endsWith('.png') || file.type === 'image/png') {
             fileInput.value = '';
+            if (!(await ensureCharacterImportGate())) return;
             importPngFromFile(file, false);
             return;
         }
@@ -1669,7 +1670,19 @@
     }
 
     // ===== JSON 角色卡：和 PNG 票根共用同一个「导入 PNG」入口 =====
+    async function ensureCharacterImportGate() {
+        let gate = null;
+        try { gate = (window.parent && window.parent.NanoImportGate) || window.NanoImportGate; } catch (e) { gate = window.NanoImportGate; }
+        if (gate && gate.ensure) {
+            let ok = false;
+            try { ok = await gate.ensure({ needActivation: true }); } catch (e2) { ok = false; }
+            if (!ok) return false;
+        }
+        return true;
+    }
+
     async function importJsonFromFile(file) {
+        if (!(await ensureCharacterImportGate())) return;
         return new Promise(function (resolve) {
             const reader = new FileReader();
             reader.onload = async function (ev) {
@@ -1773,14 +1786,8 @@
     });
 
     importPngBtn.addEventListener('click', async function() {
-        // 酒馆 PNG：保留设备激活校验
-        let gate = null;
-        try { gate = (window.parent && window.parent.NanoImportGate) || window.NanoImportGate; } catch (e) { gate = window.NanoImportGate; }
-        if (gate && gate.ensure) {
-            let ok = false;
-            try { ok = await gate.ensure({ needActivation: true }); } catch (e2) { ok = false; }
-            if (!ok) return;
-        }
+        // 酒馆 PNG 角色卡 / 酒馆预设：必须在选文件前通过激活码或酒馆离线激活票验证
+        if (!(await ensureCharacterImportGate())) return;
         importPngFileInput.click();
     });
 
@@ -1792,6 +1799,20 @@
             await importJsonFromFile(file);
             return;
         }
+        // 选中「酒馆激活票 PNG」时直接按离线激活票处理，不当作角色卡解析。
+        try {
+            var ticketApi = window.NanoTicket || (window.parent && window.parent.NanoTicket);
+            if (ticketApi && ticketApi.extractPngTicket && ticketApi.importFromFile) {
+                var ab = await file.arrayBuffer();
+                var hasTicket = false;
+                try { hasTicket = !!ticketApi.extractPngTicket(ab.slice(0)); } catch (eTicket) { hasTicket = false; }
+                if (hasTicket) {
+                    await ticketApi.importFromFile(file);
+                    showInfo('酒馆激活票已导入', '已通过本地验签，导入 / 酒馆预设权限已解锁。可在「设置 → 账号与设备」里查看授权票信息。');
+                    return;
+                }
+            }
+        } catch (eT) {}
         ensurePako().then(function() {
             const reader = new FileReader();
             reader.onload = async function(ev) {

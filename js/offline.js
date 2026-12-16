@@ -1153,6 +1153,11 @@ function appendOpeningToStory(content) {
     showThinking: !!f.thinking,
     selected: false
   });
+  try {
+    if (window.NanoCharState) {
+      NanoCharState.ingest(NanoCharState.scopeKey('offline', offlineChatId, scene), text, { role: 'assistant' });
+    }
+  } catch (e) {}
   saveMessages(messages);
   render();
   requestAnimationFrame(function () { chat.scrollTop = chat.scrollHeight; });
@@ -1327,7 +1332,8 @@ function openOpeningPickerLegacy(opts) {
     const media = pv.barsHtml ? '<div class="op-preview-media">' + pv.barsHtml + '</div>' : '';
     const cur = openingCurrentIndex() === i ? ' current' : '';
     const switchModeCls = switchMode ? ' switch-mode' : '';
-    return '<button class="op-row tv-opening' + cur + switchModeCls + '" type="button" data-open="' + i + '" data-opening-jump="' + i + '">'
+    return '<button class="op-row tv-opening' + cur + switchModeCls + '" type="button" style="position:relative" data-open="' + i + '" data-opening-jump="' + i + '">'
+      + '<span class="op-row-hit" aria-hidden="true" style="position:absolute;inset:0;z-index:6;background:transparent"></span>'
       + '<span class="op-idx">开场白 ' + (i + 1) + '</span>'
       + (pv.text ? '<span class="op-text">' + escapeHTML(pv.text) + '</span>' : '')
       + media
@@ -1971,7 +1977,7 @@ function buildGroupOfflinePrompt() {
   const wordInstruction = settings.wordCount ? ('字数要求：本次回复正文至少 ' + Number(settings.wordCount) + ' 字，不得低于此长度。\n') : '';
   const personInstruction = '人称要求：' + (personMap[settings.person] || personMap.auto) + '。\n';
   const predictInstruction = predictUserInstruction() + '\n';
-  const cotInstruction = settings.cot ? ('思维链预设（COT，必须遵守）：\n' + settings.cot + '\n请按此预设思考，把判断和计划写在回复最前面的 <think>...</think> 段落里，控制在 600 字以内；只写结论和决定，绝不能写成心声、情绪独白、第一人称抒情或剧情正文。thinking 里用抽象描述，不复述露骨词汇，不讨论内容政策/审查；正文必须写在 <think> 块外面。thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n') : '';
+  const cotInstruction = settings.cot ? ('思维链预设（COT，必须遵守）：\n' + settings.cot + '\n写 <think>...</think> 前先完成：读角色卡人设/性格底色/身份、读【当前动态状态】（覆盖角色卡初始年龄/学校/城市/关系）、读全局与角色世界书、读对话预设（主指令/文风规则/末尾强指令/Prompt 块顺序）、读上一轮剧情与当前场景、以角色本人性格做反应并检查 OOC/禁词/称呼/油腻/AI 腔；把判断和计划写在回复最前面的 <think>...</think> 里，控制在 600 字以内。只写结论和决定，绝不能写成心声、情绪独白、第一人称抒情或剧情正文；thinking 用抽象描述，不讨论内容政策/审查；正文写在 <think> 块外，thinking 只写中文。\n') : '';
   p += '\n' + wordInstruction + personInstruction + predictInstruction + cotInstruction;
   if (settings.style) p += '\n【用户文风偏好 · 优先遵守】\n' + settings.style + '\n';
   p += '\n' + offlineStyleLibrary() + '\n';
@@ -2102,10 +2108,35 @@ function offlineNarrationHTML(rawLine) {
 function offlineNormalizeSpecialTags(input) {
   let s = String(input == null ? '' : input);
   if (!s) return '';
+  // `<voice>…</voice>` / `<call>…</call>` → 方括号标签（部分模型会用尖括号）
+  s = s.replace(/<\s*(voice|语音|语音消息|call|通话|电话|视频)\s*>\s*([\s\S]*?)\s*<\s*\/\s*\1\s*>/gi,
+    function (m, k, v) { return '[' + k + ':' + String(v).replace(/\s*\n+\s*/g, ' ') + ']'; });
+  s = s.replace(/<\s*(voice|语音|语音消息|call|通话|电话|视频)\s*:\s*([^>]*?)\s*\/?\s*>/gi,
+    function (m, k, v) { return '[' + k + ':' + v + ']'; });
   // 中文全角括号 / 冒号 → 统一标签
   s = s.replace(/[【［]\s*(voice|语音|语音消息|call|通话|电话|视频)\s*[:：]\s*([^】］]*?)\s*[】］]/gi,
     function (m, k, v) { return '[' + k + ':' + v + ']'; });
+  s = s.replace(/[【［]\s*(voice|语音|语音消息)\s+([^】］]*?)\s*[】］]/gi,
+    function (m, k, v) { return '[voice:' + v + ']'; });
+  s = s.replace(/\[(voice|语音|语音消息)\s+(\d{1,3}\s*(?:秒|s)?\s*[|｜][^\]]*)\]/gi,
+    function (m, k, v) { return '[voice:' + v.replace(/｜/g, '|') + ']'; });
   s = s.replace(/\[(voice|语音|语音消息|call|通话|电话|视频)\s*：\s*/gi, '[$1:');
+  s = s.replace(/\[(被叫|拨打|来电|视频通话|通话中|通话结束|开始通话|挂断)\]/gi, function (m, k) {
+    if (/视频/.test(k)) return '[call:视频]';
+    if (/结束|挂断/.test(k)) return '[call:结束]';
+    return '[call:来电]';
+  });
+  // 模型有时写成 “[call:通话中（来电）]” 之类，统一成起止标记
+  s = s.replace(/\[(voice|语音|语音消息|call|通话|电话|视频)\s*:\s*([^\]]*?)\]/gi, function (m, k, v) {
+    const kk = /^(voice|语音|语音消息)$/i.test(k) ? 'voice' : 'call';
+    let vv = String(v || '').trim();
+    if (kk === 'call') {
+      if (/结束|挂断|已挂断|over|end/i.test(vv)) vv = '结束';
+      else if (/视频|video/i.test(vv)) vv = '视频';
+      else if (!vv || /通话中|来电|开始|接通|语音|电话|call/i.test(vv)) vv = '来电';
+    }
+    return '[' + kk + ':' + vv.replace(/\s*\n+\s*/g, ' ') + ']';
+  });
   // “发来一条语音（8秒），内容是：……” / “语音（8秒）：……” → 真正的语音标签
   const voiceTag = function (dur, content) {
     const d = Math.max(1, Math.min(120, parseInt(dur, 10) || 6));
@@ -2120,6 +2151,10 @@ function offlineNormalizeSpecialTags(input) {
   s = s.replace(/(?:^|\n)\s*(?:对方|TA|ta|他|她|角色)?\s*(?:发来|发了|发送|发)\s*(?:了)?\s*一?条?\s*语音(?:消息)?\s*[，,]\s*(?:时长\s*)?(\d{1,3})\s*秒\s*[，,]\s*(?:内容(?:是)?|说的是|说)\s*[：:]?\s*([^\n]+)/gi,
     function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
   s = s.replace(/(?:^|\n)\s*(?:对方|TA|ta|他|她|角色)?\s*(?:发来|发了|发送|发)\s*(?:了)?\s*一?条?\s*(?:时长\s*)?(\d{1,3})\s*秒(?:的)?\s*语音(?:消息)?\s*[，,。:：]\s*([^\n]+)/gi,
+    function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
+  s = s.replace(/(?:^|\n)\s*(?:【|\[)?\s*(?:语音|语音消息)\s*(?:消息)?\s*[（(]?\s*(?:时长\s*)?(\d{1,3})\s*(?:秒|s|″|")\s*[)）]?\s*[】\]，,。:：]?\s*([^\n]+)/gi,
+    function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
+  s = s.replace(/(?:^|\n)\s*(?:发送|发来|发了|发|发了一条|发条)\s*(?:一条|条)?\s*(?:语音|语音消息)\s*[：:]\s*(\d{1,3})\s*(?:秒|s|″|")\s*[，,。:：]?\s*([^\n]+)/gi,
     function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
   s = s.replace(/(?:^|\n)\s*语音\s*[（(]\s*(\d{1,3})\s*秒\s*[)）]\s*[：:]\s*([^\n]+)/gi,
     function (m, dur, content) { return '\n' + voiceTag(dur, content) + '\n'; });
@@ -2330,6 +2365,9 @@ function openingPreviewParsed(text) {
 
 // 直接跳转到第 i 条开场白（点击开场预览 / 底部切换都走这里）。
 function jumpToOpeningIndex(i) {
+  const now = Date.now();
+  if (window.__lastOpeningJump && now - window.__lastOpeningJump < 500) return;
+  window.__lastOpeningJump = now;
   const idx = Number(i);
   if (!(idx >= 0 && idx < charGreetings.length)) return;
   const t = charGreetings[idx];
@@ -2457,7 +2495,39 @@ function restoreDefaultTopbar() {
   delete bar.dataset.graySkin;
 }
 
+function applyOfflineCharHeartCss() {
+  try {
+    let el = document.getElementById('nano-char-heart-offline');
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'nano-char-heart-offline';
+      (document.head || document.documentElement).appendChild(el);
+    }
+    let css = '';
+    if (window.NanoCharPrefs) {
+      const raw = NanoCharPrefs.heartGetCss('heart', offlineChatId);
+      if (raw) css = NanoCharPrefs.transformHeartCssForOffline(raw);
+    }
+    if (el.textContent !== css) el.textContent = css;
+    // 角色专属「线下美化」：有配置时用专属离线美化覆盖通用美化
+    let bEl = document.getElementById('nano-char-beautify-offline');
+    if (!bEl) {
+      bEl = document.createElement('style');
+      bEl.id = 'nano-char-beautify-offline';
+      (document.body || document.head || document.documentElement).appendChild(bEl);
+    }
+    let bCss = '';
+    if (window.NanoCharPrefs) {
+      const bRaw = NanoCharPrefs.heartGetCss('beautify_offline', offlineChatId);
+      if (bRaw) bCss = bRaw;
+    }
+    if (bEl.textContent !== bCss) bEl.textContent = bCss;
+    try { if (bEl.parentNode) bEl.parentNode.appendChild(bEl); } catch (e2) {}
+  } catch (e) {}
+}
+
 function applyOfflineSkin(css, opts) {
+  try { applyOfflineCharHeartCss(); } catch (e) {}
   opts = opts || {};
   var prev = '';
   try { prev = document.body.getAttribute('data-offline-skin') || ''; } catch (e) {}
@@ -3133,8 +3203,16 @@ chat.addEventListener('click', function(e) {
 });
 
 // 开场白底部左右切换 / 点击打开选择页
+document.addEventListener('pointerup', function (e) {
+  const el = e.target && e.target.closest ? e.target : (e.target && e.target.parentElement);
+  const jumpEl = el && el.closest ? el.closest('[data-opening-jump]') : null;
+  if (jumpEl) {
+    e.preventDefault();
+    jumpToOpeningIndex(parseInt(jumpEl.getAttribute('data-opening-jump'), 10));
+  }
+}, true);
 document.addEventListener('click', function (e) {
-  const t = e.target && e.target.closest ? e.target : null;
+  const t = (e.target && e.target.closest) ? e.target : (e.target && e.target.parentElement);
   if (!t) return;
   const jumpEl = t.closest('[data-opening-jump]');
   if (jumpEl) {
@@ -3272,7 +3350,7 @@ document.getElementById('deleteSelected').onclick = () => {
 // ============================================================
 document.getElementById('settingsBtn').onclick = (e) => {
   try { e.preventDefault(); e.stopPropagation(); } catch (_) {}
-  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261209v') : '?v=20261209v';
+  const q = offlineChatId ? ('?chat=' + encodeURIComponent(offlineChatId) + '&scene=' + encodeURIComponent(offlineScene) + '&name=' + encodeURIComponent(settings.charName || '') + '&v=20261219a') : '?v=20261219a';
   location.href = 'offline-setting.html' + q;
 };
 // 灰樱：卡片 @ 展开/收起玻璃胶囊；char 卡点韩文展开剧情推荐
@@ -3573,6 +3651,54 @@ function newOfflineStory() {
   const scene = newStory(nm && nm.trim() ? nm.trim() : undefined);
   switchScene(scene);   // 切到新存档（空剧情，会自动弹出开场白选择）
 }
+// 把指定线下存档（story:<sid>）与主线（story）互换：选中存档变成主线，旧主线内容保留到该存档。
+async function setStoryAsMain(sid) {
+  if (!sid) return false;
+  const targetScene = 'story:' + sid;
+  const cid = offlineChatId || '';
+  try {
+    const db = await openDB();
+    await new Promise(function (resolve, reject) {
+      const tx = db.transaction(MESSAGES_STORE, 'readwrite');
+      const store = tx.objectStore(MESSAGES_STORE);
+      const req = store.openCursor();
+      const pending = [];
+      req.onsuccess = function () {
+        const cur = req.result;
+        if (cur) {
+          const val = cur.value;
+          if (val && (val.chatId || '') === cid) {
+            const sc = String(val.scene || 'story');
+            if (sc === 'story' || sc === targetScene) {
+              pending.push(Object.assign({}, val, { scene: sc === targetScene ? 'story' : targetScene }));
+            }
+          }
+          cur.continue();
+          return;
+        }
+        pending.forEach(function (nv) { try { store.put(nv); } catch (e) {} });
+      };
+      req.onerror = function () { try { reject(req.error); } catch (e) { resolve(); } };
+      tx.oncomplete = function () { resolve(); };
+      tx.onerror = function () { try { reject(tx.error); } catch (e) { resolve(); } };
+      tx.onabort = function () { try { reject(tx.error || new Error('abort')); } catch (e) { resolve(); } };
+    });
+  } catch (e) {
+    showToast('设为主线失败：' + (e && e.message ? e.message : '存储错误'));
+    return false;
+  }
+  // 记忆进度键也一起交换，避免新主线沿用旧主线的进度导致漏总结/重复总结。
+  try {
+    const base = 'offline_mem_count_' + (offlineChatId || 'none');
+    const k2 = base + '_' + targetScene;
+    const a = localStorage.getItem(base);
+    const b = localStorage.getItem(k2);
+    if (b != null) localStorage.setItem(base, b); else localStorage.removeItem(base);
+    if (a != null) localStorage.setItem(k2, a); else localStorage.removeItem(k2);
+  } catch (e) {}
+  return true;
+}
+
 function openStorySessions() {
   const old = document.getElementById('storyPicker');
   if (old) old.remove();
@@ -3581,7 +3707,8 @@ function openStorySessions() {
   function row(id, name, active, custom) {
     return '<div class="tp-row' + (active ? ' active' : '') + '">'
       + '<button class="tp-open" data-open="' + id + '">' + _tpEsc(name) + '</button>'
-      + (custom ? '<button class="tp-mini" data-rename="' + id + '">改名</button>'
+      + (custom ? '<button class="tp-mini" data-setmain="' + id + '">设为主线</button>'
+                + '<button class="tp-mini" data-rename="' + id + '">改名</button>'
                 + '<button class="tp-mini tp-danger" data-del="' + id + '">删除</button>' : '')
       + '</div>';
   }
@@ -3606,6 +3733,22 @@ function openStorySessions() {
       ov.remove();
       const scene = sid === 'story' ? 'story' : ('story:' + sid);
       if (scene !== offlineScene) switchScene(scene);
+    };
+  });
+  ov.querySelectorAll('[data-setmain]').forEach(function (b) {
+    b.onclick = async function () {
+      const sid = this.getAttribute('data-setmain');
+      if (!sid) return;
+      if (!confirm('把这个存档设为主线？原来的主线内容会移到这个存档里。')) return;
+      const ok = await setStoryAsMain(sid);
+      if (ok) {
+        ov.remove();
+        offlineScene = 'story';
+        try { localStorage.setItem(SCENE_KEY, 'story'); } catch (e) {}
+        messages = await getMessages();
+        render();
+        showToast('已设为主线');
+      }
     };
   });
   ov.querySelectorAll('[data-rename]').forEach(function (b) {
@@ -4810,7 +4953,12 @@ function reprocessMessagesWithRegex() {
 function addMessage(role, content, extra = {}) {
   const name = extra.name || (role === 'user' ? settings.userName : settings.charName);
   const avatar = extra.avatar || (role === 'user' ? settings.userAvatar : settings.charAvatar);
-  const originalContent = String(content ?? '');
+  let originalContent = String(content ?? '');
+  try {
+    if ((role === 'assistant' || role === 'char') && window.NanoNickname) {
+      originalContent = NanoNickname.extractAndApply(originalContent, offlineChatId, settings.charName);
+    }
+  } catch (e) {}
   let cleanContent = originalContent;
   let heart = extra.heart || '';
   let thinking = extra.thinking || '';
@@ -4849,6 +4997,12 @@ function addMessage(role, content, extra = {}) {
     showThinking: (role === 'assistant' || role === 'char') ? !!thinking : false,
     selected: false
   });
+  try {
+    if (window.NanoCharState) {
+      const __stScope = NanoCharState.scopeKey('offline', offlineChatId, offlineScene);
+      NanoCharState.ingest(__stScope, role === 'user' ? originalContent : cleanContent, { role: role });
+    }
+  } catch (e) {}
   saveMessages(messages);
   render();
   requestAnimationFrame(() => chat.scrollTop = chat.scrollHeight);
@@ -5110,7 +5264,7 @@ async function requestReply(opts) {
     try {
       const latestCot = window.NanoBuiltinCot;
       if (latestCot && latestCot.content && settings.cot && settings.cot !== latestCot.content) {
-        const OLD_BUILTIN_RE = /Reason step by step before you write|Who are \{\{user\}\} and \{\{char\}\} right now|Read in this exact order|Style check: no oily address|Completeness check|你是本轮的自检员|thinking 只写「检查结论/i;
+        const OLD_BUILTIN_RE = /Reason step by step before you write|Who are \{\{user\}\} and \{\{char\}\} right now|Read in this exact order|Style check: no oily address|Completeness check|你是本轮的自检员|你是本轮落笔前的导演|thinking 只写「检查结论|定场景：|读输入：/i;
         if (OLD_BUILTIN_RE.test(settings.cot)) {
           settings.cot = latestCot.content;
           saveSettingsField('cot', latestCot.content);
@@ -6118,6 +6272,35 @@ ${offlineStyleLibrary()}
         __nanoCpParams = NanoChatPresets.getParams ? NanoChatPresets.getParams(__nanoCpActive) : null;
       }
     } catch (e) {}
+    // 动态角色状态账本：放在提示词最后作为最高优先级现状，覆盖角色卡初始年龄/学校/城市/关系。
+    try {
+      if (window.NanoCharState && !plotOnly && !sectionsOnly && !offlineInvitedChars.length) {
+        const __stScope = NanoCharState.scopeKey('offline', offlineChatId, offlineScene);
+        const __stBlock = NanoCharState.buildPromptBlock(__stScope, {
+          charName: settings.charName || '',
+          userName: settings.userName || ''
+        });
+        if (__stBlock) finalSystemPrompt += '\n\n' + __stBlock;
+      }
+    } catch (e) {}
+    try {
+      if (window.NanoNickname && !plotOnly && !sectionsOnly) {
+        const __nickCur = NanoNickname.get(offlineChatId) || NanoNickname.get(settings.charName) || settings.charName || '';
+        finalSystemPrompt += '\n\n' + NanoNickname.promptBlock(settings.charName || '', __nickCur);
+      }
+    } catch (e) {}
+    try {
+      if (window.NanoNickname && !plotOnly && !sectionsOnly) {
+        const __nickCur = NanoNickname.get(offlineChatId) || NanoNickname.get(settings.charName) || settings.charName || '';
+        finalSystemPrompt += '\n\n' + NanoNickname.promptBlock(settings.charName || '', __nickCur);
+      }
+    } catch (e) {}
+    try {
+      if (window.NanoNickname && !plotOnly && !sectionsOnly) {
+        const __nickCur = NanoNickname.get(offlineChatId) || NanoNickname.get(settings.charName) || settings.charName || '';
+        finalSystemPrompt += '\n\n' + NanoNickname.promptBlock(settings.charName || '', __nickCur);
+      }
+    } catch (e) {}
     const promptStr = finalSystemPrompt + '\n\n' + chatText;
 
     // 解析本轮目标字数：设置页字数 + 额外规则 + 文风/思维链 + 最近用户指令。
@@ -6481,6 +6664,7 @@ const omBuiltinItems = [
   { id: 'continue', label: '续写', icon: '<svg viewBox="0 0 24 24"><path d="M4 7h9"/><path d="M4 12h13"/><path d="M4 17h7"/><path d="m18 14 3 3-3 3"/><path d="M21 17h-6"/></svg>', run: function () { continueWriting(); } },
   { id: 'opening', label: '换开场白', icon: '<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>', run: function () { openOpeningPicker({ mode: 'switch' }); } },
   { id: 'regex', label: '酒馆正则', icon: '<svg viewBox="0 0 24 24"><path d="M4 7V5a1 1 0 0 1 1-1h2"/><path d="M20 7V5a1 1 0 0 0-1-1h-2"/><path d="M4 17v2a1 1 0 0 0 1 1h2"/><path d="M20 17v2a1 1 0 0 1-1 1h-2"/><path d="M8 9h8"/><path d="M8 13h5"/><path d="M8 17h8"/></svg>', run: function () { openRegexMenu(); } },
+  { id: 'charState', label: '角色状态', icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7"/><path d="M19 3v4M17 5h4"/></svg>', run: function () { openOfflineCharStateEditor(); } },
   { id: 'invite', label: '邀请角色', icon: '<svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>', run: function () { omOpenInvite(); } },
   { id: 'stories', label: '存档', icon: '<svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>', run: function () { openStorySessions(); } },
   { id: 'tidy', label: '整理楼层', icon: '<svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h10"/><path d="M4 17h7"/><path d="M16 14l2 2 3-3"/></svg>', run: function () { omOpenTidy(); } },
@@ -6641,6 +6825,18 @@ function render() {
         });
     }
     render();
+}
+
+function openOfflineCharStateEditor() {
+  try {
+    if (!window.NanoCharState) { showToast('角色状态模块未加载，请刷新页面'); return; }
+    const scope = NanoCharState.scopeKey('offline', offlineChatId, offlineScene);
+    NanoCharState.openEditor(scope, {
+      charName: settings.charName || '角色',
+      userName: settings.userName || '用户',
+      onSaved: function () { showToast('角色动态状态已更新，下一轮生效'); }
+    });
+  } catch (e) {}
 }
 
 function openRegexMenu() {
@@ -7489,11 +7685,42 @@ function offlineLocalImageTags(text, charName) {
   return tags.filter(Boolean).join(', ');
 }
 
+// 线下专属主生图 API：开启后才读取，未开启返回 null（跟随 API 页/悬浮球当前配置）。
+function offlineDedicatedImageApi() {
+  try {
+    var d = JSON.parse(localStorage.getItem('nano_offline_image_api_v1') || 'null');
+    if (!d || d.enabled !== true) return null;
+    var list = Array.isArray(d.configs) ? d.configs : [];
+    var c = list.filter(function (x) { return x && x.id === d.activeId; })[0] || list[0];
+    if (!c) return null;
+    var url = String(c.url || '').trim();
+    var key = String(c.key || '').trim();
+    var model = String(c.model || '').trim();
+    if (!url && !key && !model) return null;
+    return {
+      cfg: {
+        imgUrl: url,
+        imgKey: key,
+        imgModel: model,
+        imgNaiModelCustom: model,
+        imgApiMode: String(c.apiMode || 'openai')
+      },
+      prompt: String(c.prompt || '').trim(),
+      positive: Array.isArray(c.positive) ? c.positive.map(String).filter(Boolean) : [],
+      negative: Array.isArray(c.negative) ? c.negative.map(String).filter(Boolean) : [],
+      lookMode: (d.lookMode === 'face' || d.lookMode === 'text') ? d.lookMode : 'auto',
+      name: String(c.name || '')
+    };
+  } catch (e) { return null; }
+}
+
 // 当前生图配置是不是 NovelAI（直连 / 代理 / 实际模型名或地址带 nai）。
 async function offlineImageIsNai() {
   try {
     if (!window.NanoImage || !NanoImage.getConfig) return false;
-    var cfg = await NanoImage.getConfig();
+    var base = await NanoImage.getConfig();
+    var ded = offlineDedicatedImageApi();
+    var cfg = ded ? Object.assign({}, base || {}, ded.cfg) : base;
     if (!cfg) return false;
     // 和 NanoImage.generate 用同一套判定：通用/中转以实际模型为准，
     // 避免改成 gpt-image 后仍被过期的 imgNaiModelCustom 带偏成 NAI。
@@ -7648,6 +7875,7 @@ async function generateSceneImage(opts) {
   const wantSceneOnly = !momentHasPerson || /(纯场景|空镜|只拍\s*(?:场景|风景|景)|风景照|不要人物|无人物|没有人物|只画\s*(?:场景|风景|景)|拍一张\s*(?:场景|风景))/i
     .test(String(opts.promptOverride || '') + '\n' + roundDesc);
   setGenStatus(true);
+  const __dedImg = offlineDedicatedImageApi();
   const naiImage = await offlineImageIsNai();
   const localTagFn = (window.NanoImage && NanoImage.localTags) ? NanoImage.localTags : offlineLocalImageTags;
   const roundPrompt = '【本轮画面】\n' + momentText + '\n\n【要求】只画这一幕里的一个瞬间，人物、地点和动作以这一段为准；'
@@ -7709,6 +7937,18 @@ async function generateSceneImage(opts) {
   }
   // 明确空镜/纯场景时，不要把 char / user / 锁脸参考硬塞回画面。
   if (wantSceneOnly) { lockChars = []; faceRef = ''; faceRefs = []; }
+  // 线下专属生图 API 的识人方式：优先锁脸；无法锁脸时才发送文字外貌设。
+  if (__dedImg) {
+    const lookMode = __dedImg.lookMode || 'auto';
+    const hasFaceLock = !!(faceRef || (faceRefs && faceRefs.length));
+    if (lookMode === 'text') {
+      faceRef = ''; faceRefs = [];
+    } else if (hasFaceLock) {
+      lockChars = [];
+    } else if (lookMode === 'face') {
+      lockChars = [];
+    }
+  }
 
   let plan = null;
   let planNegative = '';
@@ -7850,6 +8090,9 @@ async function generateSceneImage(opts) {
     if (!wantSceneOnly && lock && lock.appearance && !lockChars.length) prompt += '\n' + lock.appearance;
     if (!__allowExposure && !wantSceneOnly) prompt += '\n【着装】所有角色衣着完整，衬衫扣子扣好、外套和拉链拉好，保持自然得体的日常着装。';
   }
+  if (__dedImg && __dedImg.prompt && prompt.indexOf(__dedImg.prompt) < 0) {
+    prompt = prompt ? (prompt + '\n' + __dedImg.prompt) : __dedImg.prompt;
+  }
   try {
     const allowComic = /(多格|分镜|漫画|四格|条漫|连环画|拼图|comic|manga|2koma|4koma|multiple views|split screen|storyboard|collage|filmstrip)/i.test(String(hasOverride ? scenePrompt : momentText));
     const anyMale = (lockChars || []).some(function (c) {
@@ -7864,6 +8107,10 @@ async function generateSceneImage(opts) {
       faceRef: faceRef,
       faceRefs: faceRefs,
       characters: lockChars,
+      overrideConfig: __dedImg ? __dedImg.cfg : null,
+      overridePrompts: (__dedImg && ((__dedImg.positive && __dedImg.positive.length) || (__dedImg.negative && __dedImg.negative.length)))
+        ? { positive: __dedImg.positive || [], negative: __dedImg.negative || [] }
+        : null,
       singleScene: true,
       useNaiTagApi: !!naiImage,
       // 只有用户明确要求漫画/多格时才放开；默认强制单张画面，避免 NAI 拼多格。
@@ -8541,6 +8788,13 @@ async function init() {
     } catch (e) {}
   }
   messages = stored || [];
+
+  // 旧聊天首次开启动态状态：从最近记录回填一次当前时间/地点/身份/关系。
+  try {
+    if (window.NanoCharState && messages.length) {
+      NanoCharState.seedFromMessages(NanoCharState.scopeKey('offline', offlineChatId, offlineScene), messages, 40);
+    }
+  } catch (e) {}
 
   // 修复旧版本存下来的开场白：里面残留的 ```html 围栏 / 未转换的酒馆 HTML 状态栏
   // 重新按酒馆样式提取成独立状态栏（只修开场白，不动用户正常聊天正文）。

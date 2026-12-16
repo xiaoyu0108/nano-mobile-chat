@@ -602,6 +602,8 @@ html, body, .app{background:var(--page,#f5f0f0)}
 .tv-sec-head>span:first-child{font-size:13px;font-weight:700;letter-spacing:.02em}
 .tv-count{font-size:10px;font-weight:700;color:var(--muted,#a99b9c);background:var(--fill,#f3eaeb);border-radius:999px;padding:3px 8px}
 .tv-opening-list{max-height:none;margin-top:0}
+.op-row{position:relative}
+.op-row-hit{position:absolute;inset:0;z-index:6;background:transparent;border:0;cursor:pointer}
 .op-row.current{border-color:var(--pink-deep,#e792b7);box-shadow:0 0 0 1px var(--pink-deep,#e792b7) inset}
 .op-preview-media{margin-top:6px;width:100%;pointer-events:none;}
 .op-preview-media .tavern-frame-wrap{margin:0;max-width:100%;pointer-events:none;}

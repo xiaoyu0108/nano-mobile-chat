@@ -804,8 +804,13 @@
     }
     async function generate(prompt, opts) {
         opts = opts || {};
-        var cfg = await getConfig();
+        var baseCfg = await getConfig();
+        var cfg = opts && opts.overrideConfig ? Object.assign({}, baseCfg || {}, opts.overrideConfig) : baseCfg;
         if (!cfg) throw new Error('未配置 API');
+        if (opts && opts.overrideConfig) {
+            var __om = String(opts.overrideConfig.imgModel || opts.overrideConfig.imgNaiModelCustom || '').trim();
+            if (__om) { cfg.imgModel = __om; cfg.imgNaiModelCustom = __om; cfg.imgNaiModel = __om; }
+        }
         var mode = String(cfg.imgApiMode || 'openai').toLowerCase();
         var isNaiMode = mode.indexOf('nai-') === 0;
         var rawUrl = String(cfg.imgUrl || '').trim();
@@ -831,6 +836,16 @@
         }
         var prompts = {};
         try { prompts = await getPrompts(); } catch (e) { prompts = {}; }
+        if (opts && opts.overridePrompts) {
+            prompts = {
+                positive: (opts.overridePrompts.positive && opts.overridePrompts.positive.length)
+                    ? opts.overridePrompts.positive
+                    : (prompts && prompts.positive) || [],
+                negative: (opts.overridePrompts.negative && opts.overridePrompts.negative.length)
+                    ? opts.overridePrompts.negative
+                    : (prompts && prompts.negative) || []
+            };
+        }
         var positive = joinPrompt(prompts && prompts.positive);
         // 生图室自己的反面词要单独传给 NAI / 不支持 negative_prompt 的模型，
         // 绝不能像以前那样拼进正面提示词（否则 lowres / blurry / ugly 反而变成正向词）。

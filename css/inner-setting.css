@@ -526,3 +526,100 @@ input[type="file"] {
 #callBgPreview { position: relative; display: flex; align-items: center; justify-content: center; background: #111; color: #fff; }
 #callBgPreview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
 #callBgPreview span { position: relative; z-index: 1; }
+
+/* ===== 分区标签页（亮白底 · 无卡片分区）===== */
+html, body { background: #ffffff !important; }
+.container {
+    background: #ffffff;
+    padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+}
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+.tab-pane .list-group { margin-top: 0; }
+.section-title {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: #a0a0a6;
+    padding: 14px 8px 5px;
+    margin: 0;
+    background: transparent;
+    letter-spacing: .3px;
+}
+.tab-tip { display: none !important; }
+.bottom-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 120;
+    display: flex;
+    align-items: stretch;
+    background: #ffffff;
+    border-top: 0.5px solid #e6e6e8;
+    padding: 5px 6px calc(5px + env(safe-area-inset-bottom, 0px));
+}
+.bottom-tab {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: #8e8e93;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 2px 4px;
+    border-radius: 10px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.bottom-tab svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.bottom-tab.active { color: var(--ios-blue); }
+.bottom-tab:active { background: rgba(0,0,0,.04); }
+.profile-card { margin-bottom: 14px; }
+.item-text { display: flex; flex-direction: column; gap: 3px; line-height: 1.25; }
+.item-sub { display: block; font-size: 10.5px; font-weight: 400; color: #9a9aa2; line-height: 1.35; }
+.avatar-pair { position: relative; display: flex; align-items: center; flex-shrink: 0; }
+.avatar-pair .avatar { margin-bottom: 0; width: 96px; height: 96px; border: 3px solid #fff; box-sizing: border-box; box-shadow: 0 3px 12px rgba(0,0,0,.12); font-size: 30px; }
+.avatar-pair .avatar-char { z-index: 2; background: #f1f1f3; }
+.avatar-pair .avatar-user { z-index: 1; margin-left: -28px; background: #ececef; }
+.avatar-pair .avatar-user span { font-weight: 600; color: #3a3a3c; }
+.avatar-pair .avatar:active { transform: scale(.95); }
+.profile-card { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 18px; padding: 24px 20px !important; }
+.profile-info { display: flex; flex-direction: column; gap: 5px; min-width: 0; text-align: left; }
+.profile-info .nickname { font-size: 26px; font-weight: 700; margin: 0; line-height: 1.15; }
+.profile-info .user-id { font-size: 14px; color: #8e8e93; margin: 0; }
+.tab-pane { padding: 0 12px 10px; box-sizing: border-box; }
+.list-group {
+    background: #ffffff;
+    border-radius: 14px;
+    box-shadow: none;
+    border: 1px solid #f1f1f3;
+    margin: 0 0 8px;
+    overflow: hidden;
+}
+.list-group + .list-group { margin-top: 0; }
+.list-item { padding: 13px 12px; background: transparent; border-bottom: 1px solid #f0f0f2; }
+.list-item:last-child { border-bottom: 0; }
+.list-item:active { background: #f2f2f4; }
+.profile-card { background: #ffffff; box-shadow: none; border-radius: 0; padding: 18px 16px 16px; margin-bottom: 4px; border-bottom: 0.5px solid #eeeeef; }
+.section-title { display: none; }
+.bottom-tab.active { background: transparent; color: #1c1c1e; }
+.bottom-tab.active svg { stroke-width: 2.2; }
+.bottom-tab svg { width: 19px; height: 19px; }
+.tab-pane { padding-bottom: 0; }
+:root { --ios-blue: #1c1c1e; --ios-green: #1c1c1e; }
+.item-icon { background: #f4f4f5; border-radius: 8px; padding: 5px; width: 28px; height: 28px; box-sizing: border-box; }
+.item-icon svg { width: 18px; height: 18px; }
+.char-pref-select { border: 0; background: transparent; font-size: 12.5px; color: #8e8e93; max-width: 132px; text-align: right; outline: none; padding: 4px 0; }

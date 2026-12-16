@@ -77,12 +77,15 @@ self.addEventListener('fetch', function (event) {
         var isHome = /\/home\.html$/i.test(url.pathname);
         // 图库删除逻辑改动后必须拿到新页面，否则旧 HTML 会继续引用旧的 nano-gallery/gallery 脚本。
         var isGallery = /\/gallery\.html$/i.test(url.pathname);
-        var isEntry = isRoot || isHome || isGallery || /\/chat-presets\.html$/i.test(url.pathname) || /\/settings\.html$/i.test(url.pathname);
+        var isEntry = isRoot || isHome || isGallery || /\/chat-presets\.html$/i.test(url.pathname) || /\/settings\.html$/i.test(url.pathname)
+            || /\/offline\.html$/i.test(url.pathname) || /\/offline-setting\.html$/i.test(url.pathname)
+            || /\/settings-account\.html$/i.test(url.pathname) || /\/character\.html$/i.test(url.pathname)
+            || /\/chat_inner\.html$/i.test(url.pathname) || /\/inner-setting\.html$/i.test(url.pathname);
         var versioned = url.searchParams.has('v');
         event.respondWith(
             caches.open(CACHE).then(function (cache) {
                 return cache.match(req).then(function (cached) {
-                    if (cached && versioned) return cached;
+                    if (cached && versioned && !isEntry) return cached;
 
                     var network = fetch(req, { cache: 'no-store' }).then(function (res) {
                         try {
@@ -108,6 +111,10 @@ self.addEventListener('fetch', function (event) {
                         // 子页面先用缓存显示，网络结果只用来更新缓存，不阻塞进入。
                         event.waitUntil(network.catch(function () {}));
                         return cached;
+                    }
+                    // 关键入口页（线下/设置/对话预设等）强制网络优先，避免旧 HTML 永远引用旧脚本版本。
+                    if (isEntry) {
+                        return network.then(function (res) { return res || cached; }).catch(function () { return cached; });
                     }
                     // 超时先返回缓存后，仍让网络请求在后台把新 HTML 写进缓存。
                     event.waitUntil(network.catch(function () {}));
