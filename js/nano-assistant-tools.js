@@ -397,6 +397,7 @@
     return v;
   }
   async function saveWorldbookData(data) {
+    if (data && typeof data === 'object') data.rev = Math.max(Date.now(), (Number(data.rev) || 0) + 1);
     await new Promise(function (resolve) {
       var req = indexedDB.open('nano_worldbook_db', 1);
       req.onupgradeneeded = function (e) {

@@ -4333,6 +4333,11 @@ function publishPost(type) {
     tagsText = []; renderTags('text');
     resetPublishExtras();
     showToast('发布成功！');
+    try {
+      if (window.NanoFriend && window.NanoFriend.addSocialStranger && Math.random() < 0.25) {
+        window.NanoFriend.addSocialStranger('ins', (title ? (title + ' ' + body) : body) || '图片动态');
+      }
+    } catch (e) {}
     // 不擅自调用 API：评论由用户点「刷新评论」时再生成。
     setTimeout(() => go('home'), 400);
   } else {
@@ -4357,6 +4362,11 @@ function publishPost(type) {
     tagsImage = []; renderTags('image');
     resetPublishExtras();
     showToast('发布成功！');
+    try {
+      if (window.NanoFriend && window.NanoFriend.addSocialStranger && Math.random() < 0.25) {
+        window.NanoFriend.addSocialStranger('ins', text || title || '图片动态');
+      }
+    } catch (e) {}
     // 不擅自调用 API：评论由用户点「刷新评论」时再生成。
     setTimeout(() => go('home'), 400);
   }

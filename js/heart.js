@@ -561,10 +561,15 @@ function setupThoughtExpand(el) {
   function applyCustomCSS(css) {
     var raw = (css != null) ? css : ($('ivCss') ? $('ivCss').value : '');
     var parsed = window.NanoBeautifyRT ? window.NanoBeautifyRT.parse(raw) : { css: raw };
-    const styleTag = document.getElementById('nanoVoiceCustomCSS');
-    if (styleTag) {
-      styleTag.textContent = parsed.css || '';
+    let styleTag = document.getElementById('nanoVoiceCustomCSS');
+    if (!styleTag) {
+      styleTag = document.createElement('style');
+      styleTag.id = 'nanoVoiceCustomCSS';
+      (document.body || document.head || document.documentElement).appendChild(styleTag);
     }
+    styleTag.textContent = parsed.css || '';
+    // 始终把心声样式放到最后，避免被全局/聊天美化模板里的 .nano-voice-modal 规则盖掉
+    try { (document.body || document.head || document.documentElement).appendChild(styleTag); } catch (e) {}
     runHeartJs(raw);
   }
 
@@ -586,6 +591,14 @@ function setupThoughtExpand(el) {
       }
     } catch (e) {}
     try { return localStorage.getItem('nano_voice_applied_css') || ''; } catch (e) { return ''; }
+  }
+  // 局部心声美化在聊天设置里改了 / 全局主题重绘后，立即重新套用（局部优先，不再用全局）
+  function reloadHeartCss() {
+    try {
+      const css = loadAppliedCss();
+      applyCustomCSS(css || '');
+      if (css) refreshSectionsFromCss(css);
+    } catch (e) {}
   }
 
   // ===== 内置提示词（AI 生成心声时必读；CSS 模板无法表达，单独存 localStorage） =====
@@ -753,6 +766,8 @@ function setupThoughtExpand(el) {
       console.warn('[Heart] 未找到 nanoVoiceLayer 元素');
       return;
     }
+    // 每次打开心声前重新读取：局部心声 > 全局心声
+    try { reloadHeartCss(); } catch (e) {}
 
     // 更新发件人
     const sender = $('ivSender');
@@ -1138,6 +1153,17 @@ function setupThoughtExpand(el) {
         $('ivAvatar').hidden = false;
         $('ivAvatarFallback').hidden = true;
       }
+    });
+
+    // 局部心声美化即时生效（聊天设置改动 / 聊天主题重绘）
+    window.addEventListener('nano-char-heart-updated', function (e) {
+      if (!e || !e.detail || !e.detail.scope || e.detail.scope === 'heart') { try { reloadHeartCss(); } catch (err) {} }
+    });
+    window.addEventListener('message', function (e) {
+      if (e && e.data && e.data.type === 'charBeautifyChanged') { try { reloadHeartCss(); } catch (err) {} }
+    });
+    window.addEventListener('nano-chat-theme-applied', function () {
+      try { const c = loadAppliedCss(); if (c) applyCustomCSS(c); } catch (err) {}
     });
 
     // ===== URL参数 =====

@@ -22,6 +22,12 @@
         } catch (e) {}
     }
     // 纳米助手会话：走独立系统提示词 + 可执行动作
+    // 小号会话：URL 带 alias=<小号id> 时，以当前 mask 名下的小号身份与角色聊天；
+    // 角色不知道这是用户本人，但记忆仍写入同一个角色的记忆库（只知道「有人加过他」）。
+    const chatAliasId = getQueryParam('alias') || '';
+    let chatAlias = null;
+    try { if (chatAliasId && window.NanoChatAlts) chatAlias = window.NanoChatAlts.resolve(chatAliasId); } catch (e) {}
+    const stateScopeId = chatAlias ? (chatId + '__alt__' + chatAlias.id) : chatId;
     const isNanoChat = !!(window.NanoAssistant && window.NanoAssistant.isNano(chatId));
     const NANO_DEFAULT_AVATAR = 'data:image/svg+xml;utf8,' + encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">' +
@@ -120,12 +126,26 @@
 
     function getCurrentUser() {
         const homeData = readHomeData();
+        let mask = null;
         if (homeData) {
             const masks = homeData.masks || [];
             const currentId = homeData.currentMaskId;
-            if (currentId) return masks.find(m => m.id === currentId) || null;
+            if (currentId) mask = masks.find(m => m.id === currentId) || null;
         }
-        return null;
+        if (chatAlias) {
+            const ownerId = (mask && mask.id) || (homeData && homeData.currentMaskId) || 'default';
+            return Object.assign({}, mask || {}, {
+                id: ownerId,
+                name: chatAlias.name || '小号',
+                nick: chatAlias.name || '小号',
+                avatar: chatAlias.avatar || '',
+                setting: chatAlias.setting || '',
+                gender: chatAlias.gender || '',
+                isChatAlias: true,
+                aliasId: chatAlias.id
+            });
+        }
+        return mask;
     }
 
     const currentUser = getCurrentUser();
@@ -135,6 +155,7 @@
     // 用户头像只由用户自己设置（人设头像），角色无权更换。
     // 清掉旧版本里角色可能写下的「聊天内用户头像覆盖」，避免它继续生效。
     function applyUserAvatarOverride() {
+        if (chatAlias) return;
         try {
             const k = 'chat_setting_userAvatar_' + chatId;
             const v = localStorage.getItem(k);
@@ -166,7 +187,7 @@
             } catch (e) { resolve(''); }
         });
     }
-    if (currentUser) {
+    if (currentUser && !chatAlias) {
         getMaskAvatarFromDB(currentUser.id).then(function(dataUrl) {
             if (dataUrl && dataUrl.trim() !== '') {
                 currentUserAvatar = dataUrl;
@@ -182,6 +203,7 @@
     // 用户头像（人设/面具头像）热更新：切换面具或换头像后，聊天内的用户头像立即平滑换上
     let userAvatarChangedNote = false;
     function refreshUserAvatar() {
+        if (chatAlias) return;
         try {
             const cu = getCurrentUser();
             if (cu && cu.avatar) currentUserAvatar = cu.avatar;
@@ -1470,6 +1492,10 @@
         prompt += '对话记录按时间顺序从上往下：最早的话在最上面，最新的一句话在最后。回复前先从头读到尾，不许倒着读。\n';
         prompt += '若对方把名字或某个词拆开打（例如“楚 闻声”），那就是“楚闻声”，字形顺序不能调换，更不许说成“声闻楚”。\n';
         prompt += '如果对话里出现以【系统补充资料】开头的长段网页内容、链接正文、代码或 JSON，那是程序自动抓取的资料，不是用户发的消息，也不是乱码；读懂其中和话题有关的信息即可，不要评价“你后面怎么一堆乱码”，也不要复述这些资料。\n';
+        if (__otherMemHints) {
+            prompt += '\n【你与其他人（不是当前聊天对象）的经历 · 不要把当前对象当成TA】\n' + __otherMemHints + '\n';
+            prompt += '以上是你和其他人的过往/你自己的人生经历，不是你和当前这个人的共同经历；绝不能因此把当前聊天对象当成记忆里的那个人，也不要用记忆里别人的名字称呼当前对象。\n';
+        }
         if (__memHints) {
             prompt += '\n【长期记忆·你与对方共同经历或被告知过的事（按时间从新到旧，最上面最新）】\n' + __memHints + '\n';
             prompt += '以上长期记忆要当作你真正经历或被告知过的事，自然记住并沿用，不要当成新消息；不要否认，不要问“你什么时候告诉我的”。\n';
@@ -1572,8 +1598,8 @@
         prompt += '- [回忆:关键词或原话片段] 例如 [回忆:我会一直爱你]（把一条重要旧记忆做成卡片发给对方；只在冷战、和好、久别、纪念日等时刻偶尔用，每次对话最多一次）\n';
         prompt += '- [transfer:金额] 例如 [transfer:52.00]\n';
         prompt += '- [私聊:好友名字] 只有在你确实需要私下找某个已添加的好友（吃醋、求证、倾诉、商量、被质问、想避开用户说话）时，在回复末尾输出；系统会打开你俩的小窗并自动生成私聊，标签不会显示给用户。不要只在正文写“我去找他/我问问他”，必须输出这个标签才会真正打开小窗。低频使用，不要每轮都触发。\n';
-        prompt += '- [gift:礼物名称] 例如 [gift:小熊玩偶]\n';
-        prompt += '- [商城:商品名称|金额|说明] 你在商城给对方买一份礼物（真实扣你的银行卡，下单后对方确认收货），例如 [商城:香薰礼盒|168|路过看到觉得很适合你]；金额要符合你的身份，不要频繁。\n';
+        prompt += '- [gift:礼物名称] 送对方一份礼物，例如 [gift:小熊玩偶]。礼物不限于商城商品，可以是任何符合你人设、当下场景和心意的具体东西（手写信、路边买的花、你亲手做的东西、对方随口提过想要的小物件等），不需要对方先提。\n';
+        prompt += '- [商城:商品名称|金额|说明] 你通过商城给对方买一份礼物（真实扣你的银行卡，下单后对方确认收货），例如 [商城:香薰礼盒|168|路过看到觉得很适合你]。不要求商品一定存在于商城目录，可以是任何你想送的商城风格礼物/商品，名称和金额由你按人设与场景决定；不要频繁，但想送就送。\n';
         if (__vFreq !== 'off') prompt += '- [voice:秒数|内容] 例如 [voice:8|路上小心]（发语音气泡，内容就是你要说的那句话）。只输出这个标签本身；严禁写成“对方发了一条语音（时长8秒），内容是：……”这种描述句，系统只认 [voice:秒数|内容] 标签，描述句会变成普通文字。语音标签的位置要随机：可以在第一条、中间或最后，不要每次都放第一条。\n';
         prompt += '- [call:来电]（给对方打电话，接通后即语音通话）\n';
         prompt += '- [call:视频]（给对方打视频电话）\n';
@@ -1600,6 +1626,7 @@
         prompt += '- [creategroup:群名|成员=人设,成员=人设] 你根据自己的人设/生活/世界书新建一个群聊（群主是你自己，不是用户）并邀请用户加入，成员要带 2~5 个你的朋友等 NPC（用“名字=人设”写清各自性格/身份，人设里不要出现逗号），例如 [creategroup:乐队闲聊|陈屿=主唱性格火爆,林晚=鼓手话少内敛]。名字必须是符合你国籍/世界观的真实人名，优先使用世界书/人设里已有的相关人物，禁止旅行者/新朋友/老张/小A 这类占位名字。仅在用户明确说“建个群/拉我进群/有没有不带我的群”或剧情自然需要时使用。\n';
         prompt += '- [分享聊天:朋友名|发生了什么] 你偶尔可以把「你和朋友」的聊天记录打包转发给用户看，例如 [分享聊天:林晚|她今天在便利店把咖啡洒了一身]。只有真的有趣、有情绪、想和用户分享时才用；每次对话最多一次，不要连续使用，聊天内容要短、口语、像真实朋友。\n';
         prompt += '- [推荐好友:朋友名|人设] 把你现实中的朋友以「名片」形式推荐给用户认识，例如 [推荐好友:林晚|插画师，安静慢热，是你多年的朋友]。人设要写清身份、性格、说话习惯、和你的关系；名字必须符合你的国籍与语言，禁止占位名，不要推荐用户已经认识的人。用户点「加好友」后，系统会把 TA 加进好友列表，之后就能私聊。用户明确说“推荐个朋友/介绍朋友给我认识”时就用这张卡片；平时只在自然场合偶尔推荐，一次对话最多一张，不要连续推荐。\n';
+        prompt += '- 反过来，用户也可以用「好友名片」把 TA 的朋友推荐给你认识：历史里会出现「用户把好友『XX』的名片发给了你」。这明确表示用户主动把朋友介绍给你，你要直接回应这张名片（好奇、打量、问细节、吃醋、表示想认识等都按人设来），绝不能反问「你先让XX推荐给我/让TA先给我推荐」或要求用户再做别的手续，也不要当成没发生。\n';
         try {
             const __friendNames = __shareFriendNames();
             if (__friendNames.length) prompt += '（你平时可以聊天的朋友：' + __friendNames.join('、') + '，优先用这些名字。）\n';
@@ -1845,6 +1872,17 @@
             prompt += '尤其是你已经说出「到了/在门口/在楼下」时，绝不能停在台词上：这一轮就要带上 [邀请线下:...]，否则对方没法真的见到你。\n';
             prompt += '普通闲聊不要频繁约，但上面这些触发场景不能省。\n';
             prompt += '只有「情绪或关系真的到了严峻时刻」才可以用 [强制线下:一句理由] 把对方直接拉到线下：两个人吵到临界、对方崩溃或遇到危险、异地思念到无法继续隔着屏幕、必须当面解决。强制线下是极少数的强情节手段，绝不能当日常撒娇或玩笑用；没有真正的危机就不要输出。\n';
+            prompt += '【重要 · 未来约定 ≠ 现在见面】如果只是约好「明天来找你 / 改天去看你 / 周末见面 / 等会过去 / 下次一起吃饭」这类未来计划，此时你人并不在对方身边：绝对不要输出 [邀请线下]，也不要写「我到了 / 我在楼下 / 在门口 / 开门 / 下来吧」；只自然答应并约定具体时间即可。只有约定时间真的到了、或者你此刻已经真的到达对方所在位置/马上就能见面时，才允许输出 [邀请线下:...]。\n';
+            let __hasPendingOfflineCard = false;
+            try {
+                __hasPendingOfflineCard = (messages || []).some(function (m) {
+                    return m && !m.recalled && m.isCard && m.cardData &&
+                        m.cardData.cardType === 'offline' && (m.cardData.status || 'pending') === 'pending';
+                });
+            } catch (e) {}
+            if (__hasPendingOfflineCard) {
+                prompt += '【提醒】你已经发出了一张还在等待对方回应的线下邀请卡片；本轮不要再重复发送 [邀请线下]、不要再次催促，也不要每轮都发「到了/在楼下/开门」。正常聊天等待对方回应即可，对方同意后系统会进入线下。\n';
+            }
         }
         try {
             var __travelPrompt = window.NanoTravelBridge && NanoTravelBridge.promptBlock ? NanoTravelBridge.promptBlock() : '';
@@ -1867,7 +1905,7 @@
         prompt += '2. 转账 / 礼物：在合适的时机主动表达，而不是等人要——纪念日、道歉、庆祝、心疼、制造惊喜、对方随口提过想要的东西、关系升温时，都可以主动来一份 [transfer:金额] 或 [gift:礼物名称]。频率比“克制版”更高一些，但每次都要有贴合语境的理由，不要无脑刷。\n';
         prompt += '3. 电话 [call:来电] / [call:视频]：情绪浓、想听对方声音、重要的时刻、想给惊喜时，都可以主动打过去；比“只有紧急才打”更主动，但也不要每轮都打。\n';
         prompt += '3.1 视频不是稀有选项：想见对方、想展示眼前的风景/东西、对方在打扮或在外、暧昧想念、纪念日等重要时刻，优先 [call:视频]；只有纯日常短聊才默认 [call:来电]。不要连续几次都只打语音，也不要因为“视频更麻烦”就回避。\n';
-        prompt += '4. 亲属卡 / 情侣头像 / 一起听 / 建群 / 邀请进群：关系到位、气氛自然时主动发起，推动关系进展，不要干等。如果对话已经进行到「见面 / 面基 / 接人 / 约会 / 到楼下」这类线下场景，必须主动用 [邀请线下:...] 推进到线下，不能只把见面写进台词。\n';
+        prompt += '4. 亲属卡 / 情侣头像 / 一起听 / 建群 / 邀请进群：关系到位、气氛自然时主动发起，推动关系进展，不要干等。如果对话已经进行到「此刻真的见面 / 面基 / 接人 / 现在已经到楼下 / 现在马上约会」这类当下线下场景，必须主动用 [邀请线下:...] 推进到线下，不能只把见面写进台词；但如果只是「明天 / 改天 / 周末 / 等会 / 下次」的未来约定，不要发 [邀请线下]，也不要说自己已经到达。\n';
         prompt += '5. 对方明确开口要的时候，爽快答应、不推辞。\n';
         if (!isNanoChat) {
             prompt += '5.5 想翻看 / 接管对方的手机时（对方让你看，或你自己好奇、想确认什么），输出 [查看手机]（独占一行）。系统会向对方发起一个「想看看你的手机」的申请，由对方决定是否同意；对方同意后你就能翻看 TA 的 App、聊天和群聊。不要频繁用。\n';
@@ -2356,7 +2394,7 @@
 
     // ===== 存储 - 使用 localForage =====
     function getStorageKey() {
-        return 'chat_messages_' + chatId;
+        return 'chat_messages_' + chatId + (chatAlias ? ('_alt_' + chatAlias.id) : '');
     }
 
     let __chatListNotifyTimer = null;
@@ -2375,7 +2413,7 @@
     let __charRecordTimer = null;
     function registerChatRecord() {
         try {
-            if (!chatId || chatId === 'default' || isNanoChat) return;
+            if (!chatId || chatId === 'default' || isNanoChat || chatAlias) return;
             if (/^group/i.test(chatId) || /^nano_ai/i.test(chatId)) return;
             if (!characterData) return;
             clearTimeout(__charRecordTimer);
@@ -2473,7 +2511,7 @@
     let __messagesLoaded = false;
 
     function getHotStorageKey() {
-        return 'chat_hot_' + chatId;
+        return 'chat_hot_' + chatId + (chatAlias ? ('_alt_' + chatAlias.id) : '');
     }
 
     // 深拷贝时丢掉 data:base64，防止热缓存被图片撑大。
@@ -2875,8 +2913,9 @@
                     text: String(m.text).replace(/\s+/g, ' ').trim().slice(0, 240)
                 };
             }).filter(function (x) { return x.text; });
-            if (recent.length) localStorage.setItem('nano_recent_text_' + chatId, JSON.stringify(recent));
-            else localStorage.removeItem('nano_recent_text_' + chatId);
+            const recentKey = 'nano_recent_text_' + (chatAlias ? stateScopeId : chatId);
+            if (recent.length) localStorage.setItem(recentKey, JSON.stringify(recent));
+            else localStorage.removeItem(recentKey);
         } catch (e) {}
         // 聊天列表只需要的「最后一条」轻量副本：避免每次进 App 都把每个角色
         // 几百条带图片的消息从 IndexedDB 全量读出来解析一遍（这是 30s 卡顿的大头）。
@@ -2886,26 +2925,28 @@
                 const m = messages[i];
                 if (m && !m.recalled) { last = m; break; }
             }
-            if (last) {
-                const slim = {
-                    type: last.type, time: last.time, text: String(last.text || '').slice(0, 300),
-                    isCard: !!last.isCard, isImage: !!last.isImage, emojiName: last.emojiName || '',
-                    cardData: last.cardData ? {
-                        cardType: last.cardData.cardType, title: String(last.cardData.title || '').slice(0, 80),
-                        sub: String(last.cardData.sub || '').slice(0, 100), note: String(last.cardData.note || '').slice(0, 100)
-                    } : null,
-                    imageData: last.imageData ? {
-                        desc: String(last.imageData.desc || '').slice(0, 60),
-                        isEmoji: !!last.imageData.isEmoji,
-                        emojiName: last.imageData.emojiName || ''
-                    } : null
-                };
-                localStorage.setItem('nano_last_preview_' + chatId, JSON.stringify(slim));
-            } else {
-                localStorage.removeItem('nano_last_preview_' + chatId);
+            if (!chatAlias) {
+                if (last) {
+                    const slim = {
+                        type: last.type, time: last.time, text: String(last.text || '').slice(0, 300),
+                        isCard: !!last.isCard, isImage: !!last.isImage, emojiName: last.emojiName || '',
+                        cardData: last.cardData ? {
+                            cardType: last.cardData.cardType, title: String(last.cardData.title || '').slice(0, 80),
+                            sub: String(last.cardData.sub || '').slice(0, 100), note: String(last.cardData.note || '').slice(0, 100)
+                        } : null,
+                        imageData: last.imageData ? {
+                            desc: String(last.imageData.desc || '').slice(0, 60),
+                            isEmoji: !!last.imageData.isEmoji,
+                            emojiName: last.imageData.emojiName || ''
+                        } : null
+                    };
+                    localStorage.setItem('nano_last_preview_' + chatId, JSON.stringify(slim));
+                } else {
+                    localStorage.removeItem('nano_last_preview_' + chatId);
+                }
             }
         } catch (e) {}
-        notifyChatListPreview();
+        if (!chatAlias) notifyChatListPreview();
         syncMessagesToMemory();
     }
 
@@ -2952,7 +2993,8 @@
                             conn.onversionchange = function() { try { conn.close(); } catch (e) {} };
                             const tx = conn.transaction('chat_messages', 'readwrite');
                             const store = tx.objectStore('chat_messages');
-                            store.put({ chatId: chatId, messages: list, updatedAt: Date.now() });
+                            // 小号会话的消息副本单独存档，不覆盖大号会话的历史副本
+                            store.put({ chatId: chatAlias ? stateScopeId : chatId, messages: list, updatedAt: Date.now() });
                         } catch (e) {}
                         triggerMemoryAutoSummary();
                     };
@@ -2997,8 +3039,9 @@
         } catch (x) {}
     }
     // 共享长期记忆（线上/线下都写这里，发消息时注入给模型）
-    let __memHints = '';
-    let __anchorHints = '';
+let __memHints = '';
+let __otherMemHints = '';
+let __anchorHints = '';
     let __quoteBank = [];
     let __memItems = [];
     // 群聊总结卡片（带 groupId 的记忆）与群聊近况：单聊里也要读取，实现群聊↔单聊互通
@@ -3201,7 +3244,30 @@
                 return (rec && Array.isArray(rec.value)) ? rec.value : [];
             });
         return readP.then(function(rawList) {
-            const list = Array.isArray(rawList) ? rawList : [];
+            const __rawAll = Array.isArray(rawList) ? rawList : [];
+            const __curCp = String(currentUserName || '').trim().toLowerCase();
+            const __cpOf = function(it) { return String((it && (it.counterpart || it.userName)) || '').trim().toLowerCase(); };
+            let list = __rawAll;
+            let __otherItems = [];
+            if (chatAlias) {
+                // 小号会话：角色保留完整记忆库，但只有与小号相关的记忆算「和当前对象的经历」；
+                // 大号/其他人的记忆放进独立的「其他人的经历」块，明确提醒不能把小号当成用户本人。
+                list = __rawAll.filter(function(it) { return __cpOf(it) && __cpOf(it) === __curCp; });
+                __otherItems = __rawAll.filter(function(it) { return !(__cpOf(it) && __cpOf(it) === __curCp); });
+            } else {
+                // 大号会话：默认记忆（未标记 counterpart）属于大号；其他小号的记忆单独隔开，避免把别人当成当前用户
+                const __main = [];
+                __rawAll.forEach(function(it) {
+                    const cp = __cpOf(it);
+                    if (!cp || cp === __curCp) __main.push(it);
+                    else __otherItems.push(it);
+                });
+                list = __main;
+            }
+            __otherMemHints = __otherItems.length
+                ? __otherItems.slice().sort(function(a, b) { return __memTs(b) - __memTs(a); }).slice(0, 12)
+                    .map(function(it) { return '· ' + (it.content || it.text || ''); }).join('\n')
+                : '';
             const query = __memRecentQuery();
             const limit = Math.max(48, Math.min(120, (Number(__memContextLimit) || 30) * 2));
             let picked = [], anchors = [];
@@ -3251,7 +3317,7 @@
             __memHints = picked.length ? picked.map(function(it) { return '· ' + (it.content || it.text || ''); }).join('\n') : '';
             __anchorHints = anchors.length ? anchors.map(function(it) { return '· ' + (it.content || it.text || ''); }).join('\n') : '';
             // 群聊总结卡片（带 groupId 的记忆）：单聊里也读取，实现群聊↔单聊互通；同样最新在前
-            const grp = list.filter(function(it){ return it && it.groupId; });
+            const grp = chatAlias ? [] : list.filter(function(it){ return it && it.groupId; });
             __groupMemHint = grp.length ? grp.slice().sort(function(a, b) { return __memTs(b) - __memTs(a); }).slice(0, 16)
                 .map(function(it) { return '· ' + (it.content || it.text || ''); }).join('\n') : '';
         }).then(function () {
@@ -3276,7 +3342,7 @@
             }).catch(function() {});
         }).then(function () {
             // 大号：读取自己名下所有小号的最新消息，让本人知道开过小号试探 user
-            if (!window.NanoMemLink || (characterData && characterData.isAltProbe && characterData.altOriginId)) return null;
+            if (chatAlias || !window.NanoMemLink || (characterData && characterData.isAltProbe && characterData.altOriginId)) return null;
             return window.NanoMemLink.familyIds(chatId).then(function (ids) {
                 const childIds = (ids || []).filter(function (id) { return String(id) !== String(chatId); });
                 if (!childIds.length) { __altChildrenContext = ''; return; }
@@ -3304,7 +3370,7 @@
         }).then(function (v) {
             const n = parseInt(v, 10);
             if (n > 0) __memContextLimit = n;
-        }).catch(function() { __memHints = ''; __anchorHints = ''; });
+        }).catch(function() { __memHints = ''; __otherMemHints = ''; __anchorHints = ''; });
     }
 
     function __memOpenDB() {
@@ -3373,8 +3439,35 @@
         return __memGet('config', key).then(function(rec) { return rec ? rec.value : null; });
     }
 
-    function __memBuildPrompt(charName, currentUser) {
+    function __memStateContext(chatId) {
+        try {
+            if (window.NanoCharState && NanoCharState.get) {
+                var st = NanoCharState.get(NanoCharState.scopeKey('online', stateScopeId));
+                if (st) {
+                    var lines = [];
+                    if (st.time) lines.push('当前时间/阶段：' + st.time);
+                    if (st.identity) lines.push('当前身份（年龄/学校/职业等）：' + st.identity);
+                    if (st.location) lines.push('当前所在地：' + st.location);
+                    if (st.relationshipStage) lines.push('与用户的关系阶段：' + st.relationshipStage + (st.relationship ? ('（' + st.relationship + '）') : ''));
+                    else if (st.relationship) lines.push('与用户的关系：' + st.relationship);
+                    if (st.affection != null) lines.push('好感度：' + st.affection + '/100');
+                    if (st.familiarity != null) lines.push('熟悉度：' + st.familiarity + '/100');
+                    if (st.mindset) lines.push('当前心态/性格变化：' + st.mindset);
+                    if (Array.isArray(st.events) && st.events.length) lines.push('重要经历：' + st.events.slice(-8).join('；'));
+                    if (Array.isArray(st.threads) && st.threads.length) lines.push('未完成约定/线索：' + st.threads.slice(-6).join('；'));
+                    if (Array.isArray(st.social) && st.social.length) lines.push('周边人物：' + st.social.slice(-8).join('；'));
+                    return lines.join('\n');
+                }
+            }
+        } catch (e) {}
+        return '';
+    }
+
+    function __memBuildPrompt(charName, currentUser, stateText) {
         return `你就是「${charName}」本人，不是在写第三方报告。请以「我」的第一人称，从我和「${currentUser}」的聊天记录里，写下我真正会记住、会在意的事。
+
+【当前角色动态状态账本（用来对齐当前时段 / 关系定位 / 人物成长；与聊天记录冲突时以这里的最新状态为准）】
+${stateText || '（暂无动态账本记录，请根据聊天内容自行判断当前时间推进、关系阶段与人物变化）'}
 
 【视角铁律】
 - 每条记忆都必须用「我」来写：我记得什么、我当时怎么想、我答应过什么。
@@ -3389,10 +3482,17 @@
 5. 社交关系：我们认识的人、家人、朋友、同事等关系网。
 6. 情感状态与承诺：说过的重要的话、答应过的事、情绪变化。
 7. 其他值得记住的细节。
+8. 阶段总结（每次总结都必须额外输出 1 条，用【阶段总结】开头）：专门概括「这一段时间」的情况，必须包含：
+   - 关系定位：我和${currentUser}目前的关系阶段、称呼、亲密/疏离程度、边界与信任；
+   - 人物成长：我在这段相处中的变化与成长、${currentUser}的变化与成长；
+   - 当前时段：现在的时间节点/季节、我们的年龄与身份（学校/工作等）、所在地、正在经历的人生阶段或事件；
+   - 悬而未决的约定、矛盾或关系走向。
+   要结合聊天里真实发生的事来写，不要空泛套话；即使这段时间很平淡，也要写出关系浓度和所处阶段的变化。
 
 格式：每条独立一行，以【类型】开头，如：
 【重要事件】我和${currentUser}约好下周在长沙见面。我住在岳麓区，TA住在五一广场附近；TA说会提前一天过来，我嘴上说不用，其实已经把那天下午空出来了。
 【偏好】${currentUser}喜欢喝冰美式，不吃香菜。点单时会下意识避开香菜。
+【阶段总结】这段时间我和${currentUser}从普通朋友慢慢变得更亲近……（关系定位）；我开始学会主动表达在意，TA也变得更愿意分享心事……（双方成长）；现在是……（时间/身份/所在地）；接下来我们约好……（走向）。
 
 要求：
 - 每条 60~160 字，是「事后回想」的提炼，不是逐句复述聊天；不要把整段对话照抄进记忆，也不要只写一句空结论。
@@ -3400,7 +3500,7 @@
 - 【语言】记忆正文必须用简体中文写。如果原对话是韩语/英语/日语等外语，用简体中文概括即可；绝对不能只输出外语。`;
     }
 
-    function __memCallLlm(baseUrl, key, model, chatText, charName, currentUser) {
+    function __memCallLlm(baseUrl, key, model, chatText, charName, currentUser, stateText) {
         let base = toV1Base(resolveApiHost(baseUrl));
         return fetch(base + '/chat/completions', {
             method: 'POST',
@@ -3408,7 +3508,7 @@
             body: JSON.stringify({
                 model: model,
                 messages: [
-                    { role: 'system', content: __memBuildPrompt(charName, currentUser) },
+                    { role: 'system', content: __memBuildPrompt(charName, currentUser, stateText) },
                     { role: 'user', content: chatText }
                 ],
                 max_tokens: 4000,
@@ -3446,9 +3546,15 @@
         const lines = (summary || '').split('\n').map(function(l) { return l.trim(); }).filter(function(l) { return l; });
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            let type = '其他', content = line;
+            let type = '其他', content = line, parsedImp = 0;
             const match = line.match(/^【(.+?)】/);
-            if (match) { type = match[1]; content = line.replace(/^【.+?】/, '').trim(); }
+            if (match) {
+                let tag = match[1].trim();
+                content = line.replace(/^【.+?】/, '').trim();
+                const im = tag.match(/^(.*?)[｜|:：]\s*([1-5])\s*$/);
+                if (im) { type = im[1].trim() || '其他'; parsedImp = parseInt(im[2], 10) || 0; }
+                else type = tag || '其他';
+            }
             if (!content) continue;
             const ts = startedAt + i;
             items.push({
@@ -3461,8 +3567,11 @@
                 date: new Date(ts).toISOString(),
                 relatedChar: charName,
                 chatId: chatId,
+                counterpart: String(currentUserName || ''),
                 source: 'auto'
             });
+            if (parsedImp) items[items.length - 1].importance = parsedImp;
+            else if (/阶段总结|关系定位|人物成长|当前时段/.test(type)) items[items.length - 1].importance = 5;
         }
         return items;
     }
@@ -3500,7 +3609,7 @@
             const threshold = parseInt(vals[0]) || 20;
             const url = vals[1], key = vals[2], model = vals[3];
             if (!url || !key || !model) { __autoSummaryBusy = false; return; }
-            return __memGet('chat_state', chatId).then(function(state) {
+            return __memGet('chat_state', stateScopeId).then(function(state) {
                 const summarized = (state && state.summarizedCount) || 0;
                 const unsummed = messages.length - summarized;
                 if (unsummed < threshold) { __autoSummaryBusy = false; return null; }
@@ -3523,7 +3632,7 @@
                 return (m.type === 'right' ? currentUser : charName) + '：' + content;
             }).join('\n');
             if (!chatText.trim()) { __autoSummaryBusy = false; return null; }
-            return __memCallLlm(res.url, res.key, res.model, chatText, charName, currentUser)
+            return __memCallLlm(res.url, res.key, res.model, chatText, charName, currentUser, __memStateContext(chatId))
                 .then(function(summary) { return { summary: summary, count: res.segment.length, baseTs: res.baseTs, segment: res.segment }; });
         }).then(function(res2) {
             __autoSummaryBusy = false;
@@ -3547,9 +3656,9 @@
                 return Promise.all(work);
             }).then(function(finalItems) {
                 return Promise.all(finalItems.map(function(it) { return __memAppendMemory(it); })).then(function() {
-                    return __memGet('chat_state', chatId).then(function(state) {
+                    return __memGet('chat_state', stateScopeId).then(function(state) {
                         const summarized = (state && state.summarizedCount) || 0;
-                        return __memPut('chat_state', { chatId: chatId, summarizedCount: summarized + res2.count });
+                        return __memPut('chat_state', { chatId: stateScopeId, summarizedCount: summarized + res2.count });
                     });
                 });
             });
@@ -3639,7 +3748,7 @@
     // 消费外部（Meet 加好友）注入的欢迎消息
     function consumeChatInject() {
         try {
-            var key = 'nano_chat_inject_' + chatId;
+            var key = 'nano_chat_inject_' + chatId + (chatAlias ? ('_alt_' + chatAlias.id) : '');
             var arr = JSON.parse(localStorage.getItem(key) || '[]') || [];
             if (!arr.length) return;
             localStorage.removeItem(key);
@@ -3873,7 +3982,7 @@
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261221k', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261217d', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -4759,14 +4868,12 @@
             var av = String((cd && cd.friendAvatar) || '');
             var initial = (name.trim().charAt(0) || '?');
             var avHtml = av
-                ? '<img src="' + esc(av) + '" alt="" style="width:54px;height:54px;border-radius:50%;object-fit:cover;background:#f2f2f7;flex:none">'
-                : '<div style="width:54px;height:54px;border-radius:50%;background:#f2f2f7;display:flex;align-items:center;justify-content:center;color:#8e8e93;font-size:20px;font-weight:700;flex:none">' + esc(initial) + '</div>';
-            return '<div style="padding:14px 16px 10px;">'
-                + '<div style="display:flex;align-items:center;gap:12px;">' + avHtml
-                + '<div style="min-width:0;flex:1"><div style="font-size:15px;font-weight:700;color:#1c1c1e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>'
-                + '<div style="font-size:11.5px;color:#8e8e93;margin-top:4px">' + esc(gender) + '</div></div></div>'
-                + '<div style="margin-top:12px;padding-top:9px;border-top:1px solid rgba(127,127,127,.14);font-size:11px;color:#8e8e93;text-align:center">好友名片已发出 · 点击查看悄悄话</div>'
-                + '</div>';
+                ? '<img class="fs-avatar" src="' + esc(av) + '" alt="">'
+                : '<div class="fs-avatar" style="display:flex;align-items:center;justify-content:center;color:#8e8e93;font-size:20px;font-weight:700">' + esc(initial) + '</div>';
+            return '<div class="fs-row">' + avHtml
+                + '<div style="min-width:0;flex:1"><div class="fs-name">' + esc(name) + '</div>'
+                + '<div class="fs-gender">' + esc(gender) + '</div></div></div>'
+                + '<div class="fs-foot">好友名片已发出 · 点击查看悄悄话</div>';
         } catch (e) { return ''; }
     }
     function buildCardHTML(cardData, type, time) {
@@ -4972,8 +5079,146 @@
     window.addEventListener('storage', function (e) {
         if (e && e.key === 'nano_trans_separate') { try { renderMessages(); } catch (err) {} }
     });
+    // 心愫卡片 / 好友名片（friendSent、friendRec）使用固定 UI，不受任何聊天美化模板影响。
+    // 用高优先级 + !important 的选择器并在每次美化应用后重新挂到 body 末尾，
+    // 保证即使用户的美化模板也写了 !important 也无法覆盖这几张卡片。
+    (function initFixedCardUiStyle() {
+        var css = ''
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu.left,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu.right{'
+            + 'background:transparent !important;border:0 !important;box-shadow:none !important;outline:0 !important;'
+            + 'padding:0 !important;margin:0 !important;border-radius:0 !important;overflow:visible !important;'
+            + 'width:auto !important;min-width:0 !important;max-width:82% !important;align-self:flex-start !important;'
+            + 'transform:none !important;filter:none !important;opacity:1 !important;color:#0f1419 !important;'
+            + 'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif !important;'
+            + 'font-size:13px !important;line-height:1.5 !important;text-align:left !important;display:block !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu::before,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu::after,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu *::before,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu *::after{content:none !important;display:none !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card{'
+            + 'display:block !important;background:#fff !important;color:#0f1419 !important;border:1px solid #eff3f4 !important;'
+            + 'border-radius:16px !important;padding:14px 15px !important;cursor:pointer !important;text-align:left !important;'
+            + 'box-shadow:0 1px 2px rgba(0,0,0,.04) !important;width:100% !important;min-width:0 !important;max-width:100% !important;'
+            + 'box-sizing:border-box !important;transform:none !important;font-family:inherit !important;font-size:13px !important;line-height:1.5 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card:active{background:#f7f9f9 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card-head{'
+            + 'display:flex !important;align-items:center !important;gap:8px !important;min-width:0 !important;margin:0 0 10px 0 !important;'
+            + 'padding:0 !important;border:0 !important;background:transparent !important;box-shadow:none !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-avatar,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-avatar-fallback{'
+            + 'width:30px !important;height:30px !important;font-size:13px !important;border-radius:50% !important;'
+            + 'object-fit:cover !important;background:#e7e9ea !important;flex:0 0 auto !important;display:flex !important;'
+            + 'align-items:center !important;justify-content:center !important;font-weight:700 !important;color:#536471 !important;'
+            + 'border:0 !important;padding:0 !important;margin:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card-name{'
+            + 'display:flex !important;align-items:center !important;gap:4px !important;min-width:0 !important;'
+            + 'font-size:14px !important;font-weight:800 !important;color:#0f1419 !important;line-height:1.3 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-badge{width:15px !important;height:15px !important;flex:0 0 auto !important;display:block !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card-label{'
+            + 'margin-left:auto !important;font-size:10.5px !important;color:#536471 !important;background:#f7f9f9 !important;'
+            + 'border-radius:999px !important;padding:3px 8px !important;flex:0 0 auto !important;font-weight:500 !important;line-height:1.4 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card-title{'
+            + 'display:block !important;font-size:16px !important;font-weight:800 !important;color:#1d9bf0 !important;'
+            + 'line-height:1.35 !important;margin:0 0 7px 0 !important;padding:0 !important;word-break:break-word !important;background:transparent !important;border:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card-excerpt{'
+            + 'display:-webkit-box !important;-webkit-line-clamp:3 !important;-webkit-box-orient:vertical !important;overflow:hidden !important;'
+            + 'font-size:13px !important;color:#536471 !important;line-height:1.6 !important;white-space:normal !important;'
+            + 'background:transparent !important;border:0 !important;padding:0 !important;margin:0 !important;word-break:break-word !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card-foot{'
+            + 'display:flex !important;align-items:center !important;gap:4px !important;margin:10px 0 0 0 !important;'
+            + 'font-size:12px !important;color:#536471 !important;white-space:normal !important;background:transparent !important;border:0 !important;padding:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.xinsu.xinsu .xs-card-foot svg{width:14px !important;height:14px !important;display:block !important;color:inherit !important;}'
+            // ==== 好友名片（用户→角色 friendSent / 角色→用户 friendRec） ====
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec{'
+            + 'display:block !important;background:#fff !important;color:#1c1c1e !important;border:1px solid rgba(60,60,67,.12) !important;'
+            + 'border-radius:16px !important;box-shadow:0 2px 10px rgba(0,0,0,.06) !important;padding:0 !important;margin:0 !important;'
+            + 'width:236px !important;max-width:82% !important;min-width:0 !important;overflow:hidden !important;align-self:flex-start !important;'
+            + 'transform:none !important;filter:none !important;opacity:1 !important;text-align:left !important;'
+            + 'font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif !important;'
+            + 'font-size:13px !important;line-height:1.5 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row.right .bubble-card.friendSent.friendSent{align-self:flex-end !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent::before,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent::after,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec::before,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec::after,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent *::before,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent *::after,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec *::before,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec *::after{content:none !important;display:none !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent > div,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-main{'
+            + 'background:#fff !important;color:#1c1c1e !important;box-sizing:border-box !important;transform:none !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent .fs-row{'
+            + 'display:flex !important;align-items:center !important;gap:12px !important;padding:14px 16px 10px !important;margin:0 !important;border:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent .fs-avatar{'
+            + 'display:flex !important;align-items:center !important;justify-content:center !important;font-size:20px !important;font-weight:700 !important;color:#8e8e93 !important;'
+            + 'width:54px !important;height:54px !important;border-radius:50% !important;object-fit:cover !important;background:#f2f2f7 !important;flex:0 0 auto !important;border:0 !important;padding:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent .fs-name{'
+            + 'display:block !important;font-size:15px !important;font-weight:700 !important;color:#1c1c1e !important;line-height:1.35 !important;'
+            + 'white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;word-break:normal !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent .fs-gender{'
+            + 'display:block !important;font-size:11.5px !important;color:#8e8e93 !important;margin-top:4px !important;line-height:1.4 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent .fs-foot{'
+            + 'display:block !important;margin:0 !important;padding:9px 14px 11px !important;border-top:1px solid rgba(60,60,67,.1) !important;'
+            + 'background:#fff !important;font-size:11px !important;color:#8e8e93 !important;text-align:center !important;line-height:1.5 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendSent.friendSent .card-header,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-header{display:none !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-main{'
+            + 'display:flex !important;flex-direction:row !important;align-items:center !important;gap:12px !important;'
+            + 'padding:12px 14px !important;margin:0 !important;border:0 !important;min-height:0 !important;text-align:left !important;background:#fff !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .main-text,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-main-text{'
+            + 'display:flex !important;flex-direction:column !important;flex:1 !important;min-width:0 !important;gap:2px !important;align-items:flex-start !important;text-align:left !important;background:transparent !important;border:0 !important;padding:0 !important;margin:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .main-label{'
+            + 'display:block !important;font-size:10.5px !important;font-weight:600 !important;color:#8e8e93 !important;line-height:1.35 !important;margin:0 !important;padding:0 !important;background:transparent !important;border:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .main-title{'
+            + 'display:block !important;font-size:15px !important;font-weight:700 !important;color:#1c1c1e !important;line-height:1.35 !important;margin:0 !important;padding:0 !important;background:transparent !important;border:0 !important;white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;max-width:100% !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .main-sub{'
+            + 'display:block !important;font-size:11.5px !important;color:#8e8e93 !important;line-height:1.45 !important;margin:1px 0 0 0 !important;padding:0 !important;background:transparent !important;border:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .message-box,'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-note{'
+            + 'display:block !important;margin:0 14px 10px 14px !important;padding:8px 10px !important;font-size:11.5px !important;line-height:1.5 !important;'
+            + 'color:#5b5b60 !important;background:#f7f7f9 !important;border:0 !important;border-radius:9px !important;max-height:76px !important;overflow:auto !important;text-align:left !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .icon-wrap{'
+            + 'width:42px !important;height:42px !important;border-radius:12px !important;background:#eef3ff !important;color:#3b6ef6 !important;'
+            + 'display:flex !important;align-items:center !important;justify-content:center !important;flex:0 0 auto !important;margin:0 !important;padding:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .icon-wrap svg{width:20px !important;height:20px !important;display:block !important;color:inherit !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-title{'
+            + 'display:block !important;font-size:15px !important;font-weight:700 !important;color:#1c1c1e !important;line-height:1.35 !important;margin:0 !important;padding:0 !important;background:transparent !important;border:0 !important;white-space:nowrap !important;overflow:hidden !important;text-overflow:ellipsis !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-sub{'
+            + 'display:block !important;font-size:11.5px !important;color:#8e8e93 !important;line-height:1.45 !important;margin-top:3px !important;padding:0 !important;background:transparent !important;border:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-footer{'
+            + 'display:flex !important;align-items:center !important;justify-content:space-between !important;gap:8px !important;'
+            + 'padding:9px 14px 11px !important;margin:0 !important;border-top:1px solid rgba(60,60,67,.1) !important;background:#fff !important;min-height:0 !important;flex-wrap:wrap !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-footer-text{'
+            + 'font-size:11px !important;color:#8e8e93 !important;line-height:1.5 !important;flex:1 1 auto !important;text-align:left !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-actions{'
+            + 'display:flex !important;align-items:center !important;gap:6px !important;flex:0 0 auto !important;margin:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-btn{'
+            + 'height:28px !important;padding:0 10px !important;border-radius:8px !important;font-size:11.5px !important;font-weight:650 !important;'
+            + 'border:1px solid rgba(60,60,67,.16) !important;background:#f4f4f6 !important;color:#1c1c1e !important;box-shadow:none !important;min-width:0 !important;}'
+            + 'html body.nano-chat-inner #messageContainer .message-row .bubble-card.friendRec.friendRec .card-btn.primary{'
+            + 'background:#1c1c1e !important;color:#fff !important;border-color:#1c1c1e !important;}';
+        function ensure() {
+            try {
+                var old = document.getElementById('nano-fixed-card-ui');
+                if (old && old.parentNode) old.parentNode.removeChild(old);
+                var st = document.createElement('style');
+                st.id = 'nano-fixed-card-ui';
+                st.textContent = css;
+                (document.body || document.head || document.documentElement).appendChild(st);
+            } catch (e) {}
+        }
+        window.__nanoEnsureFixedCardUi = ensure;
+        if (document.body) ensure();
+        else document.addEventListener('DOMContentLoaded', ensure);
+    })();
     // 美化模板切换后重新渲染，让模板里用 CSS 固定的翻译模式立即生效
     window.addEventListener('nano-chat-theme-applied', function () {
+        try { if (window.__nanoEnsureFixedCardUi) window.__nanoEnsureFixedCardUi(); } catch (e) {}
         try { renderMessages(); } catch (err) {}
     });
 
@@ -6342,8 +6587,9 @@
         arr.forEach(function (m) {
             if (m && m.type === 'left' && typeof m.text === 'string') m.text = stripBubbleTimePrefix(m.text);
             normalizeFriendSentNotice(m);
+            // 好友名片保留 friendSetting：模型需要知道被推荐好友的人设才能正确回应。
             if (m && m.isCard && m.cardData && m.cardData.cardType === 'friendSent') {
-                try { delete m.cardData.friendSetting; delete m.cardData.charName; } catch (e) {}
+                if (!m.cardData.friendSetting && m.cardData.friendDesc) m.cardData.friendSetting = String(m.cardData.friendDesc || '').slice(0, 2000);
             }
         });
         return arr;
@@ -6414,8 +6660,8 @@
         appendRenderedRow(row);
         // 动态角色状态账本：从用户/角色正常聊天消息中自动提取时间、地点、身份、关系、人物变化。
         try {
-            if (window.NanoCharState && !isCard && !isImage && !isVoice && text && String(text).trim() && !isNanoChat) {
-                NanoCharState.ingest(NanoCharState.scopeKey('online', chatId), String(text), { role: type === 'right' ? 'user' : 'assistant' });
+        if (window.NanoCharState && !isCard && !isImage && !isVoice && text && String(text).trim() && !isNanoChat) {
+            NanoCharState.ingest(NanoCharState.scopeKey('online', stateScopeId), String(text), { role: type === 'right' ? 'user' : 'assistant' });
             }
         } catch (e) {}
         saveMessages();
@@ -7044,17 +7290,13 @@
         const note = (parts[2] || '').trim();
         if (!title || !(total > 0)) return;
         const S = window.NanoFamilyCardStore;
-        let balance = 0;
-        try { balance = Number(S.readCharWallet(chatId).balance) || 0; } catch (e) {}
-        if (balance < total) {
-            addSystemNotice('对方想送你「' + title + '」，但银行卡余额不足，没能下单');
-            return;
-        }
-        try { S.charSpend(chatId, '商城买给你 · ' + title, total); } catch (e) {}
+        // 不因余额不足阻止角色送礼物：角色想送就可以送（尽量扣款，余额不足时按 0 记）
+        try { if (S && S.charSpend) S.charSpend(chatId, '商城买给你 · ' + title, total); } catch (e) {}
         addMessage('left', '', timeStr, null, false, true, {
             cardType: 'store', storeKind: 'char_gift', direction: 'user',
             title: title, sub: note || '商城礼物', amount: '¥' + total.toFixed(2),
             items: [{ name: title, qty: 1, price: total }],
+            sentAt: Date.now(), etaDays: 2 + Math.floor(Math.random() * 3),
             status: 'pending', fromName: displayName || chatName || '对方',
             requestId: 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)
         });
@@ -7162,14 +7404,15 @@
                 if (!m || m.recalled || !m.isCard || !m.cardData) continue;
                 const cd = m.cardData;
                 if (cd.arrivedNotified) continue;
-                let due = 0, text = '';
+                let due = 0, text = '', kindLabel = '';
                 if (cd.cardType === 'takeout' && cd.status === 'accepted' && !cd.response) {
                     const etaMin = Number(cd.eta) || 0;
                     due = Number(cd.arrivedAt) || (etaMin ? (Number(m.ts) || 0) + etaMin * 60000 : 0);
                     if (due && now >= due) {
+                        kindLabel = '外卖';
                         text = m.type === 'left'
-                            ? '您的外卖已送达，请尽快食用'
-                            : '外卖已送达 ' + (displayName || 'TA') + ' 那里，记得提醒 TA 用餐';
+                            ? ('外卖已送达：' + (cd.food || '你点的外卖') + '，请尽快取餐')
+                            : ('你给 ' + (displayName || 'TA') + ' 点的外卖已送达，记得提醒 TA 用餐');
                     }
                 } else if (cd.cardType === 'gift') {
                     const st = String(cd.status || '');
@@ -7177,22 +7420,46 @@
                         const days = Number(cd.etaDays) || 0;
                         due = Number(cd.arrivedAt) || (days ? (Number(cd.sentAt) || Number(m.ts) || 0) + days * 86400000 : 0);
                         if (due && now >= due) {
+                            kindLabel = '礼物';
+                            const giftName = cd.title || '礼物';
                             text = m.type === 'left'
-                                ? 'TA 寄来的礼物已送达，请查收'
-                                : '您的商城订单已送达，请查收';
+                                ? ('TA 寄来的礼物「' + giftName + '」已送达，请查收')
+                                : ('你送出的礼物「' + giftName + '」已送达 ' + (displayName || 'TA') + ' 那里');
+                        }
+                    }
+                } else if (cd.cardType === 'store' && cd.storeKind === 'char_gift') {
+                    const st = String(cd.status || '');
+                    if (!/退回|拒收|rejected|returned|declined|cancel/i.test(st)) {
+                        const days = Number(cd.etaDays) || 0;
+                        due = Number(cd.arrivedAt) || (days ? (Number(cd.sentAt) || Number(m.ts) || 0) + days * 86400000 : 0);
+                        if (due && now >= due) {
+                            kindLabel = '礼物';
+                            text = m.type === 'left'
+                                ? (st === 'accepted'
+                                    ? ('TA 在商城送你的礼物「' + (cd.title || '礼物') + '」已送达')
+                                    : ('TA 在商城送你的礼物「' + (cd.title || '礼物') + '」已送达，请查收并确认收货'))
+                                : ('你送给 ' + (displayName || 'TA') + ' 的商城礼物「' + (cd.title || '礼物') + '」已送达');
                         }
                     }
                 }
                 if (!text || !due || now < due) continue;
                 cd.arrivedNotified = true;
                 marked = true;
-                // 很久以前的订单只补标记，不刷屏。
-                if (now - due <= 12 * 3600000) notices.push(text);
+                notices.push({ text: text, kind: kindLabel || '订单' });
             }
             if (notices.length) {
-                notices.slice(0, 3).forEach(function (t) {
+                notices.slice(0, 3).forEach(function (n) {
+                    const t = typeof n === 'string' ? n : n.text;
+                    const kind = typeof n === 'string' ? '订单' : (n.kind || '订单');
                     try { addSystemNotice(t); } catch (e) {}
+                    // 同时推送到应用通知（聊天窗在后台/没聚焦时也能看到到达提示）
+                    try {
+                        const opts = { target: 'chat:' + chatId, channel: 'chat', icon: '', avatar: '', name: displayName || chatName || kind, group: chatName || kind };
+                        if (window.NanoBadge) window.NanoBadge.incoming(chatId, kind + '已送达', t, opts);
+                        else if (window.NanoNotify) window.NanoNotify.notify(kind + '已送达', t, opts);
+                    } catch (e) {}
                 });
+                try { saveMessages(); } catch (e) {}
             } else if (marked) {
                 try { saveMessages(); } catch (e) {}
             }
@@ -7444,6 +7711,31 @@
                 }
             }
             if (!item) return false;
+            // 防止同一张照片被反复发送：模型又选中最近发过的图时，若对方只是泛泛要照片，
+            // 自动换成另一张最近没发过、内容尽量贴合当前话题的相册项。
+            try {
+                const recentIds = NanoAlbumStore.getRecentIds ? NanoAlbumStore.getRecentIds(chatId, 6) : [];
+                let lastUserText = '';
+                try { lastUserText = String(recentUserTexts(1)[0] || ''); } catch (e) {}
+                const explicitRepeat = /(再发一次|再发一遍|重发|刚才那张|刚刚那张|同一张|就那张|还要那张|再看一次|那张.*(?:再|给)我发)/.test(lastUserText);
+                const requestedThis = (function () {
+                    if (!lastUserText) return false;
+                    const rawKw = [item.name || '', item.group || '', item.desc || ''].join(' ');
+                    const parts = rawKw.split(/[，。,\s、；;：:（）()|\/]+/).map(function (w) {
+                        return w.replace(/照片|相片|图片|自拍|一张|张|的|照/g, '').trim();
+                    }).filter(function (w) { return w.length >= 2 && !/^(日常|生活|普通|随拍|记录)$/.test(w); });
+                    return parts.some(function (w) { return lastUserText.indexOf(w) >= 0; });
+                })();
+                if (recentIds.indexOf(String(item.id)) >= 0 && !explicitRepeat && !requestedThis && NanoAlbumStore.pickForChar) {
+                    const alt = await NanoAlbumStore.pickForChar(chatId, {
+                        query: lastUserText,
+                        preferType: item.type === 'image' ? 'image' : item.type,
+                        excludeIds: recentIds
+                    });
+                    if (alt && String(alt.id) !== String(item.id)) item = alt;
+                }
+            } catch (e) {}
+            if (NanoAlbumStore.recordSent) { try { NanoAlbumStore.recordSent(chatId, item.id); } catch (e) {} }
             const itemName = item.name || '未命名照片';
             const desc = itemName + (item.desc ? '：' + item.desc : '');
             const __typeLabel = (window.NanoAlbumStore && typeof NanoAlbumStore.typeLabel === 'function')
@@ -7882,6 +8174,10 @@
                 recordBankFlow(amt, '收到 ' + who + ' 的转账');
                 try { if (S) S.charSpend(chatId, '转账给 ' + (currentUserName || '用户'), amt); } catch (e) {}
             }
+        }
+        if (msg.cardData.cardType === 'gift') {
+            if (msg.type === 'right') { try { addSystemNotice('TA 收下了你送的礼物：' + (msg.cardData.title || '礼物')); } catch (e) {} }
+            else { try { addSystemNotice('你收下了 TA 的礼物：' + (msg.cardData.title || '礼物')); } catch (e) {} }
         }
         if (addResponse !== false) addCardResponse(msg, 'receive');
         renderMessages();
@@ -8961,6 +9257,7 @@
                 friendName: fname,
                 friendGender: fgender,
                 friendAvatar: friend.avatar || '',
+                friendSetting: fsetting.slice(0, 2000),
                 charId: String(chatId || ''),
                 charName: cname
             });
@@ -9048,6 +9345,9 @@
             if (!text.trim()) return '';
             // 角色明确拒绝见面时不要自动发卡。
             if (/(不在家|不在外面|回不去|去不了|出不去|不方便|别来|不要来|改天|下次吧)/.test(text)) return '';
+            // 只是约定未来的见面（明天/周末/下次/等会等），此刻并未到达，不能自动发线下邀请。
+            const futureRe = /(明天|后天|改天|下次|周末|下周|过几天|过阵子|到时候|等会|待会|晚点|回头|晚些|一会儿后)/;
+            if (futureRe.test(text)) return '';
             let lastUser = '';
             try { lastUser = recentUserTexts(1)[0] || ''; } catch (e) { lastUser = ''; }
             const allText = lastUser + '\n' + text;
@@ -9059,6 +9359,10 @@
                     return String((m && (m.text || m.transcript)) || '');
                 }).join('\n');
             } catch (e) {}
+            // 最近对话是否只是在约未来的见面（尚未到时间），未真正到达时不要触发自动邀请。
+            const futurePlanInCtx = /(明天|后天|改天|下次|周末|下周|过几天|过阵子|到时候|等会|待会|晚点|回头)[^。！？\n]{0,16}(来找你|去找你|来找我|去找我|见面|见一面|过来|来见|接你|约会)|(来找你|去找你|见面|见一面|过来|约会)[^。！？\n]{0,10}(明天|后天|改天|下次|周末|下周|过几天)/.test(context);
+            const arriveNow = /(我到了|已经到了|到楼下了|到门口了|我在(?:你)?(?:家)?楼下|我在(?:你)?(?:家)?门口|开门|出来接我|在你(?:家)?(?:楼下|门口|附近))/.test(text);
+            if (futurePlanInCtx && !arriveNow) return '';
             const meetCtx = /见面|见一面|碰面|约好|来找你|去找你|过去找你|过来找你|接你|一起吃饭|约会|你楼下|你门口|到你家|到了吗|到哪了|还有多久|等你下来|等我一下/.test(context + '\n' + allText);
             // 强信号：明确指向「你」所在的位置，或让对方面对面的动作。
             const strongArrive = /(你(?:家)?(?:楼下|门口|附近)|我在(?:你)?(?:家)?楼下|我在(?:你)?(?:家)?门口|到(?:你)?(?:家)?楼下了|到(?:你)?(?:家)?门口了|开门|下来吧|出来吧|出来接我|等你下来|来接你|见到你了)/.test(allText);
@@ -9114,10 +9418,34 @@
             createCharOfflineCard('accepted', note, true);
             try { addSystemNotice('TA 直接来到你面前，把你拉进了线下'); } catch (e) {}
             setTimeout(function () { try { openOfflineFromChat(true, true); } catch (e) {} }, 620);
-        } else {
-            createCharOfflineCard('pending', note, false);
-            try { addSystemNotice('TA 邀请你进入线下'); } catch (e) {}
+            return { body: body, settled: 1 };
         }
+        // 标记里写的是未来时间的见面（明天/周末/等会/下次...）或正文还在约定未来：
+        // 不要生成线下邀请卡，只把约定记入状态账本的线索里。
+        let recentCtx = '';
+        try {
+            recentCtx = (messages || []).filter(function (m) { return m && !m.recalled && !m.isTip; }).slice(-6)
+                .map(function (m) { return String((m && (m.text || m.transcript)) || ''); }).join('\n');
+        } catch (e) {}
+        const futureRe2 = /(明天|后天|改天|下次|周末|下周|过几天|过阵子|到时候|等会|待会|晚点|回头|晚些)/;
+        const currentArrival = /(我到了|已经到了|到楼下了|到门口了|我在(?:你)?(?:家)?楼下|我在(?:你)?(?:家)?门口|开门|出来接我|现在就来|马上到|我现在就在|已在楼下|已在门口)/;
+        const futureNote = futureRe2.test(note) && !/(我现在|现在已经|此刻|已经在)/.test(note);
+        const futureBody = futureRe2.test(body) && /(来找|去找|见面|见一面|过来|来见|接你|约会|到(?:你)?(?:家)?(?:楼下|门口)?)/.test(body) && !/(我现在|现在已经|此刻|已经到|现在到)/.test(body);
+        const futureCtx = futureRe2.test(recentCtx) && /(来找|去找|见面|见一面|过来|来见|接你|约会)/.test(recentCtx) && !currentArrival.test(body);
+        if (futureNote || futureBody || futureCtx) {
+            try {
+                if (window.NanoCharState) NanoCharState.ingest(NanoCharState.scopeKey('online', stateScopeId), body + (note ? ('\n' + note) : ''), { role: 'assistant' });
+            } catch (e) {}
+            return { body: body, settled: 0 };
+        }
+        // 已经有等待回应的线下邀请：不重复生成新卡片（避免每轮刷新/过期重发）。
+        const hasPendingCard = (messages || []).some(function (m) {
+            return m && !m.recalled && m.isCard && m.cardData &&
+                m.cardData.cardType === 'offline' && (m.cardData.status || 'pending') === 'pending';
+        });
+        if (hasPendingCard) return { body: body, settled: 1 };
+        createCharOfflineCard('pending', note, false);
+        try { addSystemNotice('TA 邀请你进入线下'); } catch (e) {}
         return { body: body, settled: 1 };
     }
 
@@ -11461,10 +11789,15 @@
                 return '你开的一个小号「' + (cd.altName || '小号') + '」向用户发起了加好友申请' + st + '（这是一张卡片消息，不是空白）。';
             } else if (cd.cardType === 'friendSent') {
                 var fsName = String(cd.friendName || '好友');
-                var fsSetting = String(cd.friendSetting || '').trim();
-                return who + '把好友「' + fsName + '」的名片发给了' + (m.type === 'right' ? '你' : '用户')
-                    + (fsSetting ? ('，人设：' + fsSetting.slice(0, 200)) : '')
-                    + '（这是好友名片卡片，不是空白消息；结合你的人设、你们的关系和当前情绪自然反应，不要当成没发生）。';
+                var fsSetting = String(cd.friendSetting || cd.friendDesc || '').trim();
+                var fsRight = m.type === 'right';
+                return (fsRight
+                        ? ('用户把自己的好友「' + fsName + '」的名片发给了你（这是用户主动把自己的朋友介绍给你认识，方向是用户→你，不是你把朋友推荐给用户）')
+                        : ('你把好友「' + fsName + '」的名片发给了用户（方向是你→用户）'))
+                    + (fsSetting ? ('，好友人设：' + fsSetting.slice(0, 600)) : '')
+                    + '（这是好友名片卡片，不是空白消息。' + (fsRight
+                        ? '你要直接接住这张名片并自然反应：可以好奇打听、打量、调侃、吃醋或表示想认识；绝不能说“你先让' + fsName + '推荐给我 / 让TA先给我推荐”这类推脱的话，也不要要求用户再做别的操作。'
+                        : '等待用户决定是否添加。') + '）';
             } else if (cd.cardType === 'friendRec') {
                 const st = status === 'accepted' ? '（用户已添加为好友）' : (status === 'rejected' ? '（用户忽略了名片）' : '（等待用户决定）');
                 return '你把朋友「' + (cd.recName || '朋友') + '」以名片形式推荐给了用户' + (cd.recSetting ? ('，人设：' + String(cd.recSetting).slice(0, 200)) : '') + st + '（这是好友推荐卡片，不是空白消息）。';
@@ -13192,7 +13525,7 @@
                 if (window.NanoAlbumStore) {
                     const __albumItems = await NanoAlbumStore.listForChar(chatId);
                     if (__albumItems && __albumItems.length) {
-                        __sys += '\n\n' + NanoAlbumStore.promptBlock(__albumItems, displayName);
+                        __sys += '\n\n' + NanoAlbumStore.promptBlock(__albumItems, displayName, chatId);
                     }
                 }
             } catch (e) {}
@@ -13315,6 +13648,7 @@
             } catch (e) {}
             // 对话预设：主指令 / 规则文风 / 酒馆 Prompt 块 / 末尾强指令压在最终系统提示最后
             try {
+                if (window.NanoChatPresets && NanoChatPresets.ready) { try { await NanoChatPresets.ready(); } catch (e) {} }
                 if (window.NanoChatPresets && NanoChatPresets.getActiveFor) {
                     var __nanoCpPost = NanoChatPresets.getActiveFor('online', chatId);
                     if (__nanoCpPost) {
@@ -13335,8 +13669,8 @@
             } catch (e) {}
             // 动态角色状态账本：每轮都作为最高优先级现状注入，覆盖角色卡初始年龄/学校/城市/关系。
             try {
-                if (window.NanoCharState && !isNanoChat) {
-                    const __stBlock = NanoCharState.buildPromptBlock(NanoCharState.scopeKey('online', chatId), {
+        if (window.NanoCharState && !isNanoChat) {
+            const __stBlock = NanoCharState.buildPromptBlock(NanoCharState.scopeKey('online', stateScopeId), {
                         charName: displayName || chatName || '角色',
                         userName: currentUserName || '用户'
                     });
@@ -13480,6 +13814,7 @@
             let __nanoCpActive = null;
             let __nanoCpParams = null;
             try {
+                if (window.NanoChatPresets && NanoChatPresets.ready) { try { await NanoChatPresets.ready(); } catch (e) {} }
                 if (window.NanoChatPresets && NanoChatPresets.getActiveFor) {
                     __nanoCpActive = NanoChatPresets.getActiveFor('online', chatId);
                     __nanoCpParams = NanoChatPresets.getParams ? NanoChatPresets.getParams(__nanoCpActive) : null;
@@ -19519,8 +19854,8 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
         // 旧聊天首次开启动态状态：延迟从最近消息回填一次。
         setTimeout(function () {
             try {
-                if (window.NanoCharState && Array.isArray(messages) && messages.length && !isNanoChat) {
-                    NanoCharState.seedFromMessages(NanoCharState.scopeKey('online', chatId), messages, 40);
+        if (window.NanoCharState && Array.isArray(messages) && messages.length && !isNanoChat) {
+            NanoCharState.seedFromMessages(NanoCharState.scopeKey('online', stateScopeId), messages, 40);
                 }
             } catch (e) {}
         }, 1500);

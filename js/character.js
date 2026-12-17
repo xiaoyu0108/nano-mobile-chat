@@ -219,6 +219,7 @@
     // 写入世界书：IDB 为准（返回 Promise），localStorage 仅作缓存（写满也不影响）
     function writeWorldbookData(d) {
         if (!d) return Promise.resolve();
+        try { d.rev = Math.max(Date.now(), (Number(d.rev) || 0) + 1); } catch (e) {}
         return new Promise(function(resolve) {
             try {
                 if (typeof indexedDB === 'undefined') {

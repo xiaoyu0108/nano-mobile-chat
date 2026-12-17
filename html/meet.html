@@ -5,9 +5,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Meet</title>
-  <link rel="stylesheet" href="../css/meet.css?v=20261008b">
-  <script defer src="../js/appearance.js?v=20261205b"></script>
-  <script defer src="../js/friend-requests.js?v=20261021d"></script>
+  <link rel="stylesheet" href="../css/meet.css?v=20261217d">
+  <script defer src="../js/appearance.js?v=20261217d"></script>
+  <script defer src="../js/friend-requests.js?v=20261217c"></script>
+  <script defer src="../js/chat-alts.js?v=20261217f"></script>
+  <script defer src="../js/mem-link.js?v=20261207b"></script>
 </head>
 <body>
   <div class="kt-app">
@@ -36,6 +38,18 @@
         <p class="kt-hero-hint">在 ins / halo 把微信号告诉陌生人，对方就会来加你</p>
       </section>
 
+      <!-- 小号：当前人设的马甲 -->
+      <section class="kt-hero kt-alt-card">
+        <div class="kt-hero-label">小号 · 当前人设的马甲</div>
+        <div class="kt-alt-bar">
+          <select class="kt-alt-select" id="ktAltSelect"></select>
+          <button class="kt-alt-btn" id="ktAltEdit" type="button">编辑</button>
+          <button class="kt-alt-btn primary" id="ktAltNew" type="button">新建</button>
+        </div>
+        <p class="kt-hero-hint" id="ktAltInfo">用大号身份添加角色。新建小号后可以用小号去搜索角色微信号加他、逗他；角色不知道是你。</p>
+        <div class="kt-alt-threads" id="ktAltThreads"></div>
+      </section>
+
       <!-- 好友申请 -->
       <section class="kt-section">
         <div class="kt-sec-head">
@@ -59,11 +73,12 @@
         <input class="kt-modal-input" id="ktModalInput" placeholder="说点什么…" autocomplete="off">
         <div class="kt-modal-actions">
           <button class="kt-reject" id="ktModalCancel">关闭</button>
+          <button class="kt-accept" id="ktModalExtra" style="display:none">同意并添加</button>
           <button class="kt-accept" id="ktModalOk">发送</button>
         </div>
       </div>
     </div>
   </div>
-    <script defer src="../js/meet.js?v=20261021a"></script>
+    <script defer src="../js/meet.js?v=20261217e"></script>
 </body>
 </html>

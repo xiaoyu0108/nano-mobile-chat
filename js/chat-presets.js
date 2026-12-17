@@ -4,10 +4,259 @@
   var STORAGE_KEY = 'nano_chat_presets_v1';
   var DEBUG_KEY = 'nano_last_prompt_debug_v1';
   var COLLAPSE_MIGRATION_KEY = 'nano_chat_presets_collapse_v2';
+  var IDB_NAME = 'nano_app_storage';
+  var IDB_VER = 1;
+  var IDB_STORE = 'kv';
   var lastWriteOk = true;
   var lastWriteError = '';
+  var lastWritePromise = Promise.resolve(true);
   var MARKER_IDS = ['worldInfoBefore', 'worldInfoAfter', 'charDescription', 'charPersonality', 'scenario', 'personaDescription', 'dialogueExamples', 'chatHistory'];
   var PLACEMENT_NAMES = ['DISPLAY', 'USER_INPUT', 'AI_OUTPUT', 'SLASH_COMMAND', 'WORLD_INFO', 'WORLD_INFO', 'REASONING'];
+
+  // ------------------------------------------------------------
+  // 存储：IndexedDB（nano_app_storage/kv）为主，localStorage 只做一次性迁移与降级兜底。
+  // 预设（酒馆 Prompt 块 / 正则 / 长文本）体积很大，放在 5MB 的 localStorage 会一直爆配额。
+  // 对外保持同步 API（read/write/list/active/getActiveFor），页面启动时异步预热缓存。
+  // ------------------------------------------------------------
+  function emptyDoc() { return { activeId: '', activeOnlineId: '', activeOfflineId: '', presets: [] }; }
+  function idbSupported() { try { return typeof indexedDB !== 'undefined' && !!indexedDB; } catch (e) { return false; } }
+
+  var idbPromise = null;
+  function openIdb() {
+    if (idbPromise) return idbPromise;
+    idbPromise = new Promise(function (resolve, reject) {
+      try {
+        var req = indexedDB.open(IDB_NAME, IDB_VER);
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = function (e) { resolve(e.target.result); };
+        req.onerror = function () { reject(req.error || new Error('idb open failed')); };
+      } catch (e) { reject(e); }
+    }).catch(function (e) { idbPromise = null; throw e; });
+    return idbPromise;
+  }
+  function idbGet(key) {
+    if (!idbSupported()) return Promise.resolve(null);
+    return openIdb().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readonly');
+          var r = tx.objectStore(IDB_STORE).get(key);
+          r.onsuccess = function () { resolve(r.result === undefined ? null : r.result); };
+          r.onerror = function () { resolve(null); };
+        } catch (e) { resolve(null); }
+      });
+    }).catch(function () { return null; });
+  }
+  function idbSet(key, value) {
+    if (!idbSupported()) return Promise.resolve(false);
+    return openIdb().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(value, key);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+          tx.onabort = function () { resolve(false); };
+        } catch (e) { resolve(false); }
+      });
+    }).catch(function () { return false; });
+  }
+  function idbDel(key) {
+    if (!idbSupported()) return Promise.resolve(false);
+    return openIdb().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(key);
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+          tx.onabort = function () { resolve(false); };
+        } catch (e) { resolve(false); }
+      });
+    }).catch(function () { return false; });
+  }
+
+  function normalizeDoc(parsed) {
+    var data = emptyDoc();
+    if (parsed && typeof parsed === 'object') {
+      data.activeId = str(parsed.activeId);
+      data.activeOnlineId = parsed.activeOnlineId !== undefined ? str(parsed.activeOnlineId) : data.activeId;
+      data.activeOfflineId = parsed.activeOfflineId !== undefined ? str(parsed.activeOfflineId) : data.activeId;
+      data.presets = Array.isArray(parsed.presets) ? parsed.presets.map(normalize) : [];
+      if (parsed.updatedAt) data.updatedAt = Number(parsed.updatedAt) || 0;
+    }
+    var has = function (id) { return !!id && data.presets.some(function (p) { return p.id === id; }); };
+    if (data.activeOnlineId && !has(data.activeOnlineId)) data.activeOnlineId = '';
+    if (data.activeOfflineId && !has(data.activeOfflineId)) data.activeOfflineId = '';
+    data.activeId = data.activeOnlineId || data.activeOfflineId || '';
+    return data;
+  }
+
+  function applyCollapseMigration(data, rawExists) {
+    try {
+      if (rawExists && !localStorage.getItem(COLLAPSE_MIGRATION_KEY)) {
+        data.presets.forEach(function (p) {
+          (p.blocks || []).forEach(function (b) { b.collapsed = true; });
+          (p.regexScripts || []).forEach(function (r) { r.collapsed = true; });
+        });
+        try { localStorage.setItem(COLLAPSE_MIGRATION_KEY, '1'); } catch (e3) {}
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function readLegacyLocal() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        var doc = normalizeDoc(parsed);
+        applyCollapseMigration(doc, true);
+        return doc;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function cloneDoc(d) { try { return JSON.parse(JSON.stringify(d)); } catch (e) { return emptyDoc(); } }
+
+  var cache = null;
+  var cacheHydrated = false;
+  var readyResolve = null;
+  var readyPromise = new Promise(function (resolve) { readyResolve = resolve; });
+
+  function ensureCache() {
+    if (!cache) cache = readLegacyLocal() || emptyDoc();
+    return cache;
+  }
+  function notifyChange() {
+    try { window.dispatchEvent(new CustomEvent('nano-chat-presets-updated')); } catch (e) {}
+  }
+
+  // 启动：先用 localStorage 旧数据兜底，再异步读 IndexedDB 并完成迁移。
+  (function initStorage() {
+    var legacy = null;
+    try { legacy = readLegacyLocal(); } catch (e) {}
+    cache = legacy || emptyDoc();
+    var legacyRawExists = false;
+    try { legacyRawExists = !!localStorage.getItem(STORAGE_KEY); } catch (e) {}
+    if (!idbSupported()) {
+      cacheHydrated = true;
+      if (readyResolve) readyResolve(cache);
+      return;
+    }
+    idbGet(STORAGE_KEY).then(function (stored) {
+      var idbDoc = (stored && typeof stored === 'object' && Array.isArray(stored.presets)) ? normalizeDoc(stored) : null;
+      if (idbDoc && idbDoc.presets.length) {
+        // IndexedDB 已有预设：以 IDB 为准，只把 localStorage 里独有 id 的旧预设补进去。
+        if (legacy && legacy.presets.length) {
+          var byId = {};
+          idbDoc.presets.forEach(function (p) { byId[p.id] = p; });
+          var added = false;
+          legacy.presets.forEach(function (p) { if (p && p.id && !byId[p.id]) { idbDoc.presets.push(p); added = true; } });
+          if (!idbDoc.activeOnlineId && legacy.activeOnlineId) idbDoc.activeOnlineId = legacy.activeOnlineId;
+          if (!idbDoc.activeOfflineId && legacy.activeOfflineId) idbDoc.activeOfflineId = legacy.activeOfflineId;
+          cache = normalizeDoc(idbDoc);
+          if (added) {
+            cache.updatedAt = Date.now();
+            return idbSet(STORAGE_KEY, cloneDoc(cache)).then(function (ok) {
+              if (ok) { try { localStorage.removeItem(STORAGE_KEY); } catch (e) {} }
+            });
+          }
+        } else {
+          cache = idbDoc;
+        }
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        return;
+      }
+      if (legacy && legacy.presets.length) {
+        // 旧版本存在 localStorage 的预设：迁移进 IndexedDB，成功后删掉 localStorage 释放配额。
+        cache = normalizeDoc(legacy);
+        cache.updatedAt = Date.now();
+        return idbSet(STORAGE_KEY, cloneDoc(cache)).then(function (ok) {
+          if (ok) {
+            try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+          }
+        });
+      }
+      if (idbDoc) {
+        cache = idbDoc;
+      } else if (legacyRawExists) {
+        // localStorage 残留空数据：清掉，避免继续占配额。
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      }
+    }).catch(function () {}).then(function () {
+      cacheHydrated = true;
+      if (readyResolve) readyResolve(cache);
+      notifyChange();
+      // 释放旧版调试记录占用的 localStorage 配额（已改存 IndexedDB）。
+      try {
+        if (localStorage.getItem(DEBUG_KEY)) {
+          idbGet(DEBUG_KEY).then(function (oldDbg) {
+            if (oldDbg) { try { localStorage.removeItem(DEBUG_KEY); } catch (e) {} }
+          });
+        }
+      } catch (e) {}
+    });
+  })();
+
+  function ready() { return readyPromise; }
+
+  function read() {
+    var data = ensureCache();
+    var out = cloneDoc(data);
+    // 校验 active id 有效性（与旧逻辑一致）
+    var has = function (id) { return !!id && out.presets.some(function (p) { return p.id === id; }); };
+    if (out.activeOnlineId && !has(out.activeOnlineId)) out.activeOnlineId = '';
+    if (out.activeOfflineId && !has(out.activeOfflineId)) out.activeOfflineId = '';
+    out.activeId = out.activeOnlineId || out.activeOfflineId || '';
+    return out;
+  }
+
+  function write(data) {
+    data = data && typeof data === 'object' ? data : { presets: [] };
+    data = {
+      activeOnlineId: str(data.activeOnlineId),
+      activeOfflineId: str(data.activeOfflineId),
+      activeId: str(data.activeOnlineId) || str(data.activeOfflineId) || '',
+      presets: Array.isArray(data.presets) ? data.presets.map(normalize) : [],
+      updatedAt: Date.now()
+    };
+    cache = data;
+    if (idbSupported()) {
+      lastWriteOk = true;
+      lastWriteError = '';
+      lastWritePromise = idbSet(STORAGE_KEY, cloneDoc(data)).then(function (ok) {
+        if (!ok) {
+          lastWriteOk = false;
+          lastWriteError = 'IndexedDB 写入失败';
+        } else {
+          try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        }
+        return ok;
+      });
+    } else {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        lastWriteOk = true;
+        lastWriteError = '';
+        lastWritePromise = Promise.resolve(true);
+      } catch (e) {
+        lastWriteOk = false;
+        lastWriteError = e && e.message ? e.message : String(e || '');
+        lastWritePromise = Promise.resolve(false);
+      }
+    }
+    notifyChange();
+    return data;
+  }
+
+  function flush() { return lastWritePromise || Promise.resolve(true); }
 
   function uid() {
     return 'cp_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
@@ -193,54 +442,6 @@
       regexEnabled: p.regexEnabled !== false,
       regexScripts: regexScripts
     };
-  }
-
-  function read() {
-    var data = { activeId: '', activeOnlineId: '', activeOfflineId: '', presets: [] };
-    try {
-      var raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          data.activeId = str(parsed.activeId);
-          data.activeOnlineId = parsed.activeOnlineId !== undefined ? str(parsed.activeOnlineId) : data.activeId;
-          data.activeOfflineId = parsed.activeOfflineId !== undefined ? str(parsed.activeOfflineId) : data.activeId;
-          data.presets = Array.isArray(parsed.presets) ? parsed.presets.map(normalize) : [];
-        }
-      }
-    } catch (e) { data = { activeId: '', activeOnlineId: '', activeOfflineId: '', presets: [] }; }
-    var has = function (id) { return !!id && data.presets.some(function (p) { return p.id === id; }); };
-    if (data.activeOnlineId && !has(data.activeOnlineId)) data.activeOnlineId = '';
-    if (data.activeOfflineId && !has(data.activeOfflineId)) data.activeOfflineId = '';
-    data.activeId = data.activeOnlineId || data.activeOfflineId || '';
-    // 一次性迁移：旧版本把 collapsed=false 存进了 localStorage，这里统一折叠预设条目。
-    try {
-      if (raw && !localStorage.getItem(COLLAPSE_MIGRATION_KEY)) {
-        data.presets.forEach(function (p) {
-          (p.blocks || []).forEach(function (b) { b.collapsed = true; });
-          (p.regexScripts || []).forEach(function (r) { r.collapsed = true; });
-        });
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e2) {}
-        try { localStorage.setItem(COLLAPSE_MIGRATION_KEY, '1'); } catch (e3) {}
-      }
-    } catch (e) {}
-    return data;
-  }
-
-  function write(data) {
-    data = data && typeof data === 'object' ? data : { presets: [] };
-    data.presets = Array.isArray(data.presets) ? data.presets.map(normalize) : [];
-    data.activeOnlineId = str(data.activeOnlineId);
-    data.activeOfflineId = str(data.activeOfflineId);
-    data.activeId = data.activeOnlineId || data.activeOfflineId || '';
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      lastWriteOk = true;
-    } catch (e) {
-      lastWriteOk = false;
-      lastWriteError = e && e.message ? e.message : String(e || '');
-    }
-    return data;
   }
 
   function list() { return read().presets; }
@@ -510,6 +711,7 @@
     return str(c);
   }
 
+  var lastDebug = null;
   function recordDebug(info) {
     try {
       info = info || {};
@@ -525,16 +727,26 @@
           return { role: str(m && m.role), content: sanitizeContent(m && m.content).slice(0, 12000) };
         })
       };
-      localStorage.setItem(DEBUG_KEY, JSON.stringify(data));
+      lastDebug = data;
       try { window.__nanoLastPromptDebug = data; } catch (e) {}
+      // 调试面板可能很大，放 IndexedDB，不能再塞 localStorage 把配额占满。
+      idbSet(DEBUG_KEY, data).then(function (ok) {
+        if (ok) { try { localStorage.removeItem(DEBUG_KEY); } catch (e) {} }
+      });
     } catch (e) {}
   }
 
   function readDebug() {
-    try {
-      var raw = localStorage.getItem(DEBUG_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) { return null; }
+    var fromLocal = function () {
+      try {
+        var raw = localStorage.getItem(DEBUG_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) { return null; }
+    };
+    if (!idbSupported()) return Promise.resolve(lastDebug || fromLocal());
+    return idbGet(DEBUG_KEY).then(function (d) {
+      return d || lastDebug || fromLocal();
+    }).catch(function () { return lastDebug || fromLocal(); });
   }
 
   window.NanoChatPresets = {
@@ -542,6 +754,8 @@
     DEBUG_KEY: DEBUG_KEY,
     get lastWriteOk() { return lastWriteOk; },
     get lastWriteError() { return lastWriteError; },
+    ready: ready,
+    flush: flush,
     MARKER_IDS: MARKER_IDS,
     uid: uid,
     normalize: normalize,

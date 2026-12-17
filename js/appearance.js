@@ -174,6 +174,27 @@
         if (isNanoChatPage()) return true;
         return fileName.indexOf('nano') === 0 || fileName === 'assistant.html';
     }
+    // 角色局部美化（聊天设置 → 基础 → 线上美化）：仅对当前 char 生效；
+    // 配置后完全覆盖通用/全局聊天美化，只有选择「跟随通用」才走全局。
+    function getChatCharId() {
+        try {
+            if (fileName !== 'chat_inner.html') return '';
+            return String(new URLSearchParams(location.search).get('chat') || '');
+        } catch (e) { return ''; }
+    }
+    function getLocalOnlineBeautify() {
+        if (fileName !== 'chat_inner.html') return null;
+        var cid = getChatCharId();
+        if (!cid || !window.NanoCharPrefs || !NanoCharPrefs.heartGetCss) return null;
+        try {
+            var raw = NanoCharPrefs.heartGetCss('beautify_online', cid);
+            return raw == null ? null : String(raw);
+        } catch (e) { return null; }
+    }
+    function hasLocalOnlineOverride() {
+        var raw = getLocalOnlineBeautify();
+        return raw != null && String(raw).trim() !== '';
+    }
 
     function getEl(id) {
         return document.getElementById(id);
@@ -242,11 +263,11 @@
             'html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{width:0 !important;height:0 !important;display:none !important;}');
     } catch (e) {}
 
-    // 全局 CSS 只作用于：index / chat（列表+内页+群聊） / discover / more
-    // 其他功能页保持不动，避免被全局样式误改
+    // 全局 CSS（「聊天」美化）：覆盖聊天整个 App —— 聊天列表 / 角色页 / 朋友圈 / 主页(home)
+    // 以及聊天内页、群聊、发现、API 等页面；其他功能页保持不动，避免被全局样式误改。
     var GLOBAL_TARGET_PAGES = [
         'index.html', 'home.html', 'chat.html', 'chat_inner.html', 'groups.html',
-        'group-chat.html', 'discover.html', 'api.html'
+        'group-chat.html', 'discover.html', 'api.html', 'character.html', 'moments.html'
     ];
     function isGlobalTargetPage() {
         return GLOBAL_TARGET_PAGES.indexOf(fileName) !== -1;
@@ -1097,6 +1118,7 @@ function applyChatCss(css) {
     var _appliedSyncing = false;
     function syncAppliedFromIDB() {
         if (_appliedSyncing) return;
+        if (hasLocalOnlineOverride()) return; // 局部美化生效时不从 IDB 补全局/聊天美化
         if (readCss('beautify_chat_v2') && readCss('beautify_global_v2')) return;
         _appliedSyncing = true;
         var jobs = [];
@@ -1104,6 +1126,7 @@ function applyChatCss(css) {
             jobs.push(readBeautyAppliedFromIDB('applied_chat').then(function (v) {
                 if (!v) return;
                 try { localStorage.setItem('beautify_chat_v2', v); localStorage.setItem('beautify_chat', v); } catch (e) {}
+                if (hasLocalOnlineOverride()) return;
                 try { applyChatCss(migrateChatCss(cssOnly(v))); runBeautifyJs('chat', v); } catch (e) {}
             }));
         }
@@ -1111,6 +1134,7 @@ function applyChatCss(css) {
             jobs.push(readBeautyAppliedFromIDB('applied_global').then(function (v) {
                 if (!v) return;
                 try { localStorage.setItem('beautify_global_v2', v); localStorage.setItem('beautify_global', v); } catch (e) {}
+                if (hasLocalOnlineOverride()) return;
                 try { applyGlobalCss(unlockScrollCss(migrateGlobalCss(cssOnly(v)))); runBeautifyJs('global', v); } catch (e) {}
             }));
         }
@@ -1149,11 +1173,26 @@ function applyChatCss(css) {
             }
             return;
         }
-        // 先聊天后全局：全局样式永远最后注入，保证“全局”能覆盖所有页面（含聊天）
-        try {
-            applyChatCss(migrateChatCss(cssOnly(readCss('beautify_chat_v2'))));
-            runBeautifyJs('chat', readCss('beautify_chat_v2'));
-        } catch (e) {}
+        // 角色专属「线上美化」优先：选中局部预设后覆盖通用/全局美化，且不受全局美化影响
+        var _localOnlineRaw = getLocalOnlineBeautify();
+        if (_localOnlineRaw != null && String(_localOnlineRaw).trim() !== '') {
+            try {
+                applyChatCss(migrateChatCss(cssOnly(_localOnlineRaw)));
+                runBeautifyJs('chat', _localOnlineRaw);
+            } catch (e) {}
+            try { applyStyle('nano-beautify-global', ''); } catch (e) {}
+            try { window.NanoBeautifyRT && window.NanoBeautifyRT.clear('global'); } catch (e) {}
+        } else {
+            // 先聊天后全局：全局样式永远最后注入，保证“全局”能覆盖所有页面（含聊天）
+            try {
+                applyChatCss(migrateChatCss(cssOnly(readCss('beautify_chat_v2'))));
+                runBeautifyJs('chat', readCss('beautify_chat_v2'));
+            } catch (e) {}
+            try {
+                applyGlobalCss(unlockScrollCss(migrateGlobalCss(cssOnly(readCss('beautify_global_v2')))));
+                runBeautifyJs('global', readCss('beautify_global_v2'));
+            } catch (e) {}
+        }
         try {
             // 配置里有头像框就用「原始配置重建」（避免美化页存下来的旧 CSS 字符串/旧选择器不生效）；
             // 配置里没有框则沿用已保存的 CSS 字符串。
@@ -1163,10 +1202,6 @@ function applyChatCss(css) {
                 ? buildAvatarCssFromCfg()
                 : readCss('beautify_chat_avatar');
             applyChatAvatarCss(_avCss);
-        } catch (e) {}
-        try {
-            applyGlobalCss(unlockScrollCss(migrateGlobalCss(cssOnly(readCss('beautify_global_v2')))));
-            runBeautifyJs('global', readCss('beautify_global_v2'));
         } catch (e) {}
         try {
             applyBottomShift(readCss('nanoBottomShift'));
@@ -1317,9 +1352,19 @@ function applyChatCss(css) {
     window.__nanoAppearance = {
         applyMessage: function(data) {
             if (!data || !data.type) return;
+            if (data.type === 'charBeautifyChanged') {
+                try { applySaved(); } catch (e) {}
+                return;
+            }
             if (data.type === 'beautify:apply') {
-                if (data.target === 'global') { applyGlobalCss(unlockScrollCss(cssOnly(data.css || ''))); runBeautifyJs('global', data.css || ''); }
-                else if (data.target === 'chat') { applyChatCss(cssOnly(data.css || '')); runBeautifyJs('chat', data.css || ''); }
+                if (data.target === 'global') {
+                    if (hasLocalOnlineOverride()) return;
+                    applyGlobalCss(unlockScrollCss(cssOnly(data.css || ''))); runBeautifyJs('global', data.css || '');
+                }
+                else if (data.target === 'chat') {
+                    if (hasLocalOnlineOverride()) return;
+                    applyChatCss(cssOnly(data.css || '')); runBeautifyJs('chat', data.css || '');
+                }
                 else if (data.target === 'chat-avatar') applyChatAvatarCss(data.css || '');
             } else if (data.type === 'beautify:font') {
                 applyFontCfg(data.cfg || null);
@@ -1338,9 +1383,16 @@ function applyChatCss(css) {
         reloadFont: reloadFontFromSaved
     };
 
+    // 角色局部美化在聊天设置里修改后，同文档/通知事件都立即重新套用
+    window.addEventListener('nano-char-heart-updated', function () { try { applySaved(); } catch (e) {} });
+
     window.addEventListener('message', function(e) {
         var d = e.data;
         if (!d || !d.type) return;
+        if (d.type === 'charBeautifyChanged') {
+            try { applySaved(); } catch (e) {}
+            return;
+        }
         if (window.__NANO_FONT_ONLY && d.type !== 'beautify:font') return;
         if (window.__nanoAppearance) {
             window.__nanoAppearance.applyMessage(d);

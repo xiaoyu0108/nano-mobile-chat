@@ -876,6 +876,7 @@
             var val = (g.result && g.result.value) || { groups: [{ id: 'g1', name: '默认分组' }], files: [] };
             if (!Array.isArray(val.files)) val.files = [];
             val.files.push(newFile);
+            val.rev = Math.max(Date.now(), (Number(val.rev) || 0) + 1);
             st.put({ key: 'data', value: val });
             try { localStorage.setItem('nano_worldbook_data_v5', JSON.stringify(val)); } catch (e) {}
           };

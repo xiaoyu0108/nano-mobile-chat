@@ -151,20 +151,56 @@
     return t === 'live' ? '实况' : (t === 'video' ? '视频' : '图片');
   }
 
-  function promptBlock(items, charName) {
+  // ---- 最近发送记录（按角色隔离）：防止同一张照片被反复发 ----
+  const RECENT_PREFIX = 'nano_album_recent_v1_';
+  function recentKey(charId) { return RECENT_PREFIX + String(charId || ''); }
+  function getRecentSent(charId) {
+    try {
+      const raw = localStorage.getItem(recentKey(charId));
+      const arr = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(arr)) return [];
+      const cutoff = Date.now() - 14 * 24 * 60 * 60 * 1000;
+      return arr.filter(function (x) { return x && x.id && (Number(x.at) || 0) >= cutoff; });
+    } catch (e) { return []; }
+  }
+  function getRecentIds(charId, limit) {
+    const arr = getRecentSent(charId);
+    const n = limit || 8;
+    const out = [];
+    for (let i = arr.length - 1; i >= 0 && out.length < n; i--) {
+      const id = String(arr[i].id);
+      if (out.indexOf(id) < 0) out.push(id);
+    }
+    return out;
+  }
+  function recordSent(charId, itemId) {
+    try {
+      if (!charId || !itemId) return;
+      const arr = getRecentSent(charId).filter(function (x) { return String(x.id) !== String(itemId); });
+      arr.push({ id: String(itemId), at: Date.now() });
+      while (arr.length > 16) arr.shift();
+      localStorage.setItem(recentKey(charId), JSON.stringify(arr));
+    } catch (e) {}
+  }
+
+  function promptBlock(items, charName, charId) {
     const list = (items || []).filter(function (it) { return it && (it.url || it.videoUrl); }).slice(0, 60);
     if (!list.length) return '';
+    const recentIds = charId ? getRecentIds(charId, 6) : [];
+    const recentSet = new Set(recentIds);
     const lines = list.map(function (it) {
       const desc = it.desc ? ('｜' + it.desc.slice(0, 100)) : '';
       const grp = it.group ? ('｜' + it.group) : '';
       const shareTag = it.share === 'private' ? '｜仅私聊' : '｜可公开';
       const avatarTag = /头像/.test(String(it.name || '') + String(it.group || '') + String(it.desc || '')) ? '｜可作头像' : '';
-      return '- [album:' + it.id + '] ' + (it.name || '未命名照片') + grp + '｜' + typeLabel(it.type, it.url) + shareTag + avatarTag + desc;
+      const recentTag = recentSet.has(String(it.id)) ? '｜最近已发过（尽量别重复）' : '';
+      return '- [album:' + it.id + '] ' + (it.name || '未命名照片') + grp + '｜' + typeLabel(it.type, it.url) + shareTag + avatarTag + recentTag + desc;
     });
     return '【真实相册 · 优先于生成图】\n'
       + (charName ? ('你是「' + charName + '」，你有一本自己的相册，里面是真实照片/实况/视频。\n') : '你有一本相册，里面是真实照片/实况/视频。\n')
       + '需要发照片/自拍/视频时，先从下面选一条最符合当前对话和画面描述的，单独一行输出 [album:ID]；不要编造 ID，也不要用 [image:] 描述代替。\n'
       + '对方明确要照片/自拍/看看你/发视频时，本轮必须发一条相册内容，不能只口头说“发了”。描述越贴合，越优先选。\n'
+      + '严禁反复发同一张照片：标了「最近已发过」的相册项这轮不要选；对方只是泛泛地说“看你/看照片/发自拍”时，要换一张最近没发过的、同样自然的照片，并根据当前话题/场景选不同类型（日常、穿搭、外出、运动等），不要每次都发同一张腹肌照或同一张自拍。只有对方明确要求“再发一次刚才那张/重发那张/就看XX那张”时才允许重发。\n'
       + '你可以主动发相册内容，不用等对方提起：日常聊天、氛围合适、看到好风景、约会/吃饭/居家时，可以顺手发一张贴合当下的照片。\n'
       + '标「可公开」的日常照片（风景、情侣日常、吃饭、旅行等）可以主动发，也可以发到朋友圈/Ins 等公开平台；标「仅私聊」的照片只能在私聊里发给对方或调情，绝对不要发到公开平台，也不要在公开帖子里描述。\n'
       + '标了「可作头像」的相册项：你可以写 [头像:相册|ID] 换成自己的头像；想邀请用户一起换情头，写 [情头:相册|ID] 把照片发给 TA（只会发邀请，不会擅自改用户头像，用户点了才会换）。用户说换回去时输出 [头像:还原]。\n'
@@ -183,6 +219,19 @@
       let pool = list.filter(function (it) { return !exclude.has(String(it.id)); });
       if (opts.publicOnly) pool = pool.filter(function (it) { return it.share !== 'private'; });
       if (!pool.length) return null;
+      // 默认避开最近发过的照片；如果相册里只剩这些，再退而避开最后一张。
+      if (!opts.allowRecent) {
+        const recentIds = getRecentIds(charId, 8);
+        const recentSet = new Set(recentIds);
+        const fresh = pool.filter(function (it) { return !recentSet.has(String(it.id)); });
+        if (fresh.length) {
+          pool = fresh;
+        } else if (recentIds.length) {
+          const lastId = recentIds[0];
+          const notLast = pool.filter(function (it) { return String(it.id) !== String(lastId); });
+          if (notLast.length) pool = notLast;
+        }
+      }
       const q = String(opts.query || '').trim().toLowerCase();
       if (!q) return pool[Math.floor(Math.random() * pool.length)];
       const tokens = q.split(/[\s,，。.!！?？、;；:：()（）\[\]【】]+/).filter(function (x) { return x.length >= 2; });
@@ -241,6 +290,9 @@
     isPublicShareable: isPublicShareable,
     promptBlock: promptBlock,
     pickForChar: pickForChar,
+    getRecentSent: getRecentSent,
+    getRecentIds: getRecentIds,
+    recordSent: recordSent,
     exportAll: exportAll,
     importData: importData,
     typeLabel: typeLabel

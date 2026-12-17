@@ -2864,11 +2864,26 @@ function renderStatusBars() {
     del.textContent = '删除';
     del.style.alignSelf = 'flex-end';
     del.onclick = function () { list.splice(idx, 1); saveSettings(); notifyOfflineChanged(); renderStatusBars(); updateSummary(); };
+    const expOne = document.createElement('button');
+    expOne.className = 'sheet-btn';
+    expOne.type = 'button';
+    expOne.textContent = '导出这条';
+    expOne.title = '只导出这一条自定义状态栏（HTML / CSS / 生成要求 分开保留）';
+    expOne.style.alignSelf = 'flex-end';
+    expOne.onclick = function (e) {
+      e.stopPropagation();
+      bar.name = name.value.trim(); bar.html = html.value; bar.css = css.value; bar.prompt = prompt.value.trim();
+      exportStatusBarsToFile([bar], 'nano-status-bar-' + (bar.name || 'custom').replace(/[\\/:*?"<>|]/g, '_'));
+    };
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap';
+    btnRow.appendChild(expOne);
+    btnRow.appendChild(del);
     name.addEventListener('input', function () { bar.name = name.value.trim(); saveSettings(); updateSummary(); notifyOfflineChanged(); title.textContent = bar.name || ('状态栏 ' + (idx + 1)); });
     html.addEventListener('input', function () { bar.html = html.value; saveSettings(); notifyOfflineChanged(); });
     css.addEventListener('input', function () { bar.css = css.value; saveSettings(); notifyOfflineChanged(); });
     prompt.addEventListener('input', function () { bar.prompt = prompt.value.trim(); saveSettings(); notifyOfflineChanged(); });
-    body.appendChild(name); body.appendChild(html); body.appendChild(htmlHint); body.appendChild(css); body.appendChild(prompt); body.appendChild(posRow); body.appendChild(row); body.appendChild(del);
+    body.appendChild(name); body.appendChild(html); body.appendChild(htmlHint); body.appendChild(css); body.appendChild(prompt); body.appendChild(posRow); body.appendChild(row); body.appendChild(btnRow);
     item.appendChild(head); item.appendChild(body);
     wrap.appendChild(item);
   });
@@ -2941,16 +2956,16 @@ function parseNanoStatusBarImport(text, fileName) {
       name: String((b && (b.name || b.title)) || '导入的状态栏').trim() || '导入的状态栏',
       html: String((b && b.html) || ''),
       css: String((b && b.css) || ''),
-      prompt: String((b && (b.prompt || b.content || b.write || b.writeWhat)) || ''),
+      prompt: String((b && (b.prompt != null ? b.prompt : (b.content != null ? b.content : (b.write != null ? b.write : (b.writeWhat != null ? b.writeWhat : ''))))) || ''),
       collapsed: !!(b && b.collapsed === true),
       pos: (b && b.pos) || 'after',
       enabled: !(b && b.enabled === false)
     };
   }).filter(function (b) { return b.name || b.html || b.css || b.prompt; });
 }
-document.getElementById('statusBarExport').onclick = function() {
-  const bars = Array.isArray(settings.statusBars) ? settings.statusBars : [];
-  if (!bars.length) { showToast('还没有自定义状态栏'); return; }
+function exportStatusBarsToFile(bars, baseName) {
+  bars = (Array.isArray(bars) ? bars : []).filter(function (b) { return b && typeof b === 'object'; });
+  if (!bars.length) { showToast('还没有自定义状态栏（内置身体状态栏不参与导出）'); return; }
   const payload = {
     type: 'offline-status-bars',
     format: 'nano-status-bars',
@@ -2969,12 +2984,18 @@ document.getElementById('statusBarExport').onclick = function() {
     })
   };
   const text = JSON.stringify(payload, null, 2);
-  if (window.NanoExport) { window.NanoExport.file({ name: 'nano-status-bars.json', text: text }); return; }
+  const fname = String(baseName || 'nano-status-bars').replace(/[\\/:*?"<>|]/g, '_') + '.json';
+  if (window.NanoExport) { window.NanoExport.file({ name: fname, text: text }); return; }
   try {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
-    a.download = 'nano-status-bars.json'; a.click();
+    a.download = fname; a.click();
   } catch (e) { showToast('导出失败'); }
+}
+document.getElementById('statusBarExport').onclick = function() {
+  const bars = Array.isArray(settings.statusBars) ? settings.statusBars : [];
+  // 只导出用户自己新建/修改的自定义状态栏；内置身体状态栏不在 statusBars 里，也不会被带出。
+  exportStatusBarsToFile(bars, 'nano-status-bars');
 };
 document.getElementById('statusBarImport').onclick = async function() { if (!(await offlineImportAllowed())) return; document.getElementById('statusBarFile').click(); };
 document.getElementById('statusBarFile').addEventListener('change', async function(e) {

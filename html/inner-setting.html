@@ -9,7 +9,7 @@
 
     <link rel="dns-prefetch" href="https://unpkg.com">
     <script defer src="../js/localforage.min.js?v=20261106a"></script>
-    <script defer src="../js/appearance.js?v=20261205b"></script>
+    <script defer src="../js/appearance.js?v=20261217d"></script>
 </head>
 <body>
 
@@ -797,8 +797,9 @@
     <script defer src="../js/nano-call-bg.js?v=20261025b"></script>
     <script defer src="../js/chat-clear.js?v=20261204a"></script>
     <script defer src="../js/nano-prompts.js?v=20261221g"></script>
-    <script defer src="../js/nano-character-prefs.js?v=20261221g"></script>
-    <script defer src="../js/inner-setting.js?v=20261221g"></script>
+<script defer src="../js/nano-character-prefs.js?v=20261221g"></script>
+<script defer src="../js/offline-themes.js?v=20261204a"></script>
+<script defer src="../js/inner-setting.js?v=20261217d"></script>
 
 <script defer src="../js/api-float.js?v=20261210a"></script>
 
@@ -897,18 +898,57 @@
         try{ var req=indexedDB.open('nano_characters_db'); req.onupgradeneeded=function(){}; req.onsuccess=function(){ try{ var db=req.result; if(!db.objectStoreNames.contains('characters')){resolve({id:cid,name:charName});return;} var st=db.transaction('characters','readonly').objectStore('characters'); var g=cid?st.get(cid):null; if(g){g.onsuccess=function(){resolve(g.result||{id:cid,name:charName});};g.onerror=function(){resolve({id:cid,name:charName});};} else {var all=st.getAll(); all.onsuccess=function(){var arr=all.result||[]; resolve(arr.find(function(c){return c&&(String(c.id)===String(cid)||c.name===charName);})||{id:cid,name:charName});}; all.onerror=function(){resolve({id:cid,name:charName});};} }catch(e){resolve({id:cid,name:charName});} }; req.onerror=function(){resolve({id:cid,name:charName});}; }catch(e){resolve({id:cid,name:charName});}
       });
     }
+    function notifyCharBeautify(scope){
+      try{ window.dispatchEvent(new CustomEvent('nano-char-heart-updated',{detail:{scope:scope,chatId:charKey()}})); }catch(e){}
+      try{ if(window.parent && window.parent!==window) window.parent.postMessage({type:'charBeautifyChanged',chatId:charKey(),scope:scope},'*'); }catch(e){}
+      // 也通知同源父窗口里的其它 frame（部分外壳下设置页与聊天页是兄弟 iframe）
+      try{ if(window.top && window.top!==window) window.top.postMessage({type:'charBeautifyChanged',chatId:charKey(),scope:scope},'*'); }catch(e){}
+    }
     function fillSelect(sel,list,scope){
       if(!sel) return;
       var cur=prefs.heartGet(scope,charKey()); var curId=cur&&cur.id?String(cur.id):'';
       sel.innerHTML='<option value="">跟随通用</option>'+list.map(function(p){return '<option value="'+String(p.id).replace(/"/g,'&quot;')+'">'+String(p.name||p.id).replace(/</g,'&lt;')+'</option>';}).join('');
       sel.value=curId;
-      sel.onchange=function(){ var id=sel.value; if(!id){prefs.heartSet(scope,charKey(),null); if(window.showToast)showToast('已恢复跟随通用'); return;} var hit=list.find(function(p){return String(p.id)===String(id);}); prefs.heartSet(scope,charKey(),hit||{id:id,name:id,css:''}); if(window.showToast)showToast('已保存：'+((hit&&hit.name)||id)); };
+      sel.onchange=function(){
+        var id=sel.value;
+        var key=charKey();
+        if(!id){
+          prefs.heartSet(scope,key,null);
+          try{ if(cid && String(cid)!==String(key)) prefs.heartSet(scope,cid,null); }catch(e){}
+          notifyCharBeautify(scope);
+          if(window.showToast)showToast('已恢复跟随通用');
+          return;
+        }
+        var hit=list.find(function(p){return String(p.id)===String(id);});
+        var rec=hit||{id:id,name:id,css:''};
+        prefs.heartSet(scope,key,rec);
+        try{ if(cid && String(cid)!==String(key)) prefs.heartSet(scope,cid,rec); }catch(e){}
+        notifyCharBeautify(scope);
+        if(window.showToast)showToast('已保存并立即生效：'+((hit&&hit.name)||id));
+      };
     }
     Promise.all([resolveChar(),openAll('BeautifyAppDB','presets'),openAll('MeetSettingsDB','cssPresets'),prefs.heartList()]).then(function(res){
       currentChar=res[0]||currentChar; if(!charName&&currentChar.name) charName=currentChar.name; refreshNick();
       var bp=res[1]||[]; var onlineList=bp.filter(function(p){return p&&p.category==='chat';}).map(function(p){return {id:p.id||p.name,name:p.name||p.id,css:p.code||p.css||''};});
       var offlineList=bp.filter(function(p){return p&&p.category==='offline';}).map(function(p){return {id:p.id||p.name,name:p.name||p.id,css:p.code||p.css||''};});
-      (res[2]||[]).forEach(function(p){ if(p) offlineList.push({id:'off:'+(p.id||p.name),name:p.name||p.id,css:p.content||p.css||''}); });
+      // 线下设置页保存的 CSS 预设存在 MeetSettingsDB/cssPresets 的 {id:'css_presets', presets:[{name,content}]} 里
+      (res[2]||[]).forEach(function(rec){
+        if(!rec) return;
+        var arr=Array.isArray(rec.presets)?rec.presets:[rec];
+        arr.forEach(function(p,idx){
+          if(!p) return;
+          var nm=String(p.name||p.title||('线下预设 '+(idx+1)));
+          var css=p.content!=null?p.content:(p.css!=null?p.css:(p.code!=null?p.code:''));
+          if(!String(css||'').trim()) return;
+          var pid=String(p.id||((rec.id||'css_presets')+'_'+idx));
+          offlineList.push({id:'off:'+pid,name:nm,css:String(css)});
+        });
+      });
+      // 内置线下美化主题也可以给单个角色指定
+      try{
+        var bt=(window.NANOOfflineThemes&&window.NANOOfflineThemes.list)||[];
+        bt.forEach(function(t){ if(t&&t.css) offlineList.push({id:'offbuiltin:'+String(t.key||t.name),name:String(t.name||t.key)+'（内置）',css:String(t.css)}); });
+      }catch(e){}
       var hl=(res[3]||[]).map(function(t){return {id:t.id,name:t.name||t.id,css:t.css||''};});
       fillSelect(document.getElementById('charBeautifyOnlineSelect'),onlineList,'beautify_online');
       fillSelect(document.getElementById('charBeautifyOfflineSelect'),offlineList,'beautify_offline');

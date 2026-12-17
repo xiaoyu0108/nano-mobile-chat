@@ -387,6 +387,14 @@ let offlineChatId = '';
 // 线下期间新到的线上消息留给线上自己按时间线总结。
 const offlineStartedAt = Date.now();
 try { offlineChatId = new URLSearchParams(window.location.search).get('chat') || ''; } catch (e) { offlineChatId = ''; }
+// 从聊天页直接切到线下时，某些入口 URL 没带 chat 参数：用最近打开的聊天补上，
+// 否则局部线下美化/局部心声/记忆都会按空 chatId 找不到角色。
+if (!offlineChatId) {
+  try {
+    const _li = JSON.parse(sessionStorage.getItem('last_chat_info') || 'null');
+    if (_li && _li.chatId) offlineChatId = String(_li.chatId);
+  } catch (e) {}
+}
 // 角色主动邀请 / 强制进入线下：进入后由角色先开口（不再等用户发第一条）
 let offlineAutoFirst = false;
 let offlineForceEnter = false;
@@ -1821,7 +1829,10 @@ function offSaveWorldbookEnabled(id, enabled) {
         const g = st.get('data');
         g.onsuccess = function () {
           const row = g.result;
-          if (row && row.value && apply(row.value)) st.put(row);
+          if (row && row.value && apply(row.value)) {
+            row.value.rev = Math.max(Date.now(), (Number(row.value.rev) || 0) + 1);
+            st.put(row);
+          }
         };
         tx.oncomplete = function () { try { db.close(); } catch (e) {} };
         tx.onerror = function () { try { db.close(); } catch (e) {} };
@@ -2495,6 +2506,52 @@ function restoreDefaultTopbar() {
   delete bar.dataset.graySkin;
 }
 
+// 角色局部「线下美化」：有配置时完全替代通用线下美化（不再叠加全局），
+// 只有选择「跟随通用」时才使用 settings.customCSS。
+function offlineCharKeys() {
+  const out = [];
+  function add(v) { v = String(v == null ? '' : v).trim(); if (v && out.indexOf(v) < 0) out.push(v); }
+  add(offlineChatId);
+  try { if (typeof offlineCharRecord !== 'undefined' && offlineCharRecord) { add(offlineCharRecord.id); add(offlineCharRecord.name); } } catch (e) {}
+  add(settings && settings.charName);
+  return out;
+}
+function offlineLocalCharCss() {
+  try {
+    if (window.NanoCharPrefs && !(typeof offlineIsGroup !== 'undefined' && offlineIsGroup)) {
+      const keys = offlineCharKeys();
+      // 1) 角色专属「线下美化」
+      for (let i = 0; i < keys.length; i++) {
+        const raw = NanoCharPrefs.heartGetCss('beautify_offline', keys[i]);
+        if (raw != null && String(raw).trim() !== '') return String(raw);
+      }
+      // 2) 没单独设线下时，沿用角色当前的局部「线上美化」，避免线上换了美化进线下又变回旧通用样式
+      for (let i = 0; i < keys.length; i++) {
+        const raw = NanoCharPrefs.heartGetCss('beautify_online', keys[i]);
+        if (raw != null && String(raw).trim() !== '') return String(raw);
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+function offlineEffectiveCss() {
+  const local = offlineLocalCharCss();
+  if (local != null) return local;
+  return (settings && settings.customCSS) || '';
+}
+// 统一写入线下样式标签，并始终移到 body 末尾，避免被内置/其他美化后加载的样式盖住
+function setOfflineCustomCssTag(css) {
+  let tag = document.getElementById('offline-custom-css');
+  if (!tag) {
+    tag = document.createElement('style');
+    tag.id = 'offline-custom-css';
+    (document.head || document.documentElement).appendChild(tag);
+  }
+  tag.textContent = offlineCssWithV2(css || '');
+  try { (document.body || document.head || document.documentElement).appendChild(tag); } catch (e) {}
+  return tag;
+}
+
 function applyOfflineCharHeartCss() {
   try {
     let el = document.getElementById('nano-char-heart-offline');
@@ -2505,24 +2562,17 @@ function applyOfflineCharHeartCss() {
     }
     let css = '';
     if (window.NanoCharPrefs) {
-      const raw = NanoCharPrefs.heartGetCss('heart', offlineChatId);
-      if (raw) css = NanoCharPrefs.transformHeartCssForOffline(raw);
+      const keys = offlineCharKeys();
+      for (let i = 0; i < keys.length; i++) {
+        const raw = NanoCharPrefs.heartGetCss('heart', keys[i]);
+        if (raw != null) { if (raw) css = NanoCharPrefs.transformHeartCssForOffline(raw); break; }
+      }
     }
     if (el.textContent !== css) el.textContent = css;
-    // 角色专属「线下美化」：有配置时用专属离线美化覆盖通用美化
-    let bEl = document.getElementById('nano-char-beautify-offline');
-    if (!bEl) {
-      bEl = document.createElement('style');
-      bEl.id = 'nano-char-beautify-offline';
-      (document.body || document.head || document.documentElement).appendChild(bEl);
-    }
-    let bCss = '';
-    if (window.NanoCharPrefs) {
-      const bRaw = NanoCharPrefs.heartGetCss('beautify_offline', offlineChatId);
-      if (bRaw) bCss = bRaw;
-    }
-    if (bEl.textContent !== bCss) bEl.textContent = bCss;
-    try { if (bEl.parentNode) bEl.parentNode.appendChild(bEl); } catch (e2) {}
+    try { (document.body || document.head || document.documentElement).appendChild(el); } catch (e2) {}
+    // 旧版曾把局部线下美化单独叠在通用样式上；现在统一由 offline-custom-css 接管，清掉旧节点避免叠加污染。
+    const oldB = document.getElementById('nano-char-beautify-offline');
+    if (oldB) oldB.textContent = '';
   } catch (e) {}
 }
 
@@ -6252,6 +6302,7 @@ ${offlineStyleLibrary()}
     let __nanoCpActive = null;
     let __nanoCpParams = null;
     try {
+      if (window.NanoChatPresets && NanoChatPresets.ready) { try { await NanoChatPresets.ready(); } catch (e) {} }
       if (window.NanoChatPresets && NanoChatPresets.getActiveFor && !plotOnly && !sectionsOnly) {
         __nanoCpActive = NanoChatPresets.getActiveFor('offline', offlineChatId || (settings && settings.chatId));
         if (__nanoCpActive) {
@@ -7100,10 +7151,12 @@ async function omClearBeautify() {
       } catch (e) { resolve(); }
     });
     settings.customCSS = '';
-    const tag = document.getElementById('offline-custom-css'); if (tag) tag.textContent = '';
-    applyOfflineSkin('', { rerender: false });
+    const eff = offlineEffectiveCss();
+    setOfflineCustomCssTag(eff);
+    runOfflineJs(eff);
+    applyOfflineSkin(eff, { rerender: false });
     render();
-    showToast('已清空美化');
+    showToast('已清空通用美化');
     try { window.parent.postMessage({ type: 'offlineSettingsChanged' }, '*'); } catch (e) {}
   } catch (e) { showToast('清空失败'); }
 }
@@ -7145,11 +7198,10 @@ function offlineCssWithV2(css) {
 // ===== 头像菜单 → 美化弹窗：切换美化预设 / 切换头像框预设 / 还原美化 / 还原头像框 =====
 function omSaveCustomCss(css) {
   settings.customCSS = String(css || '');
-  let tag = document.getElementById('offline-custom-css');
-  if (!tag) { tag = document.createElement('style'); tag.id = 'offline-custom-css'; document.head.appendChild(tag); }
-  tag.textContent = offlineCssWithV2(settings.customCSS);
-  runOfflineJs(settings.customCSS);
-  applyOfflineSkin(settings.customCSS, { rerender: true });
+  const eff = offlineEffectiveCss();
+  setOfflineCustomCssTag(eff);
+  runOfflineJs(eff);
+  applyOfflineSkin(eff, { rerender: true });
   try {
     openDB().then(function (db) {
       try {
@@ -8423,7 +8475,30 @@ async function offExtractViaMain(chatText, label, opts) {
   const where = String(label || '线下长文记录');
   const charName = String(opts.charName || settings.charName || '角色');
   const userName = String(settings.userName || '用户');
+  let offStateText = '';
+  try {
+    if (window.NanoCharState && typeof offlineChatId !== 'undefined') {
+      const sc = (typeof offlineScene !== 'undefined') ? offlineScene : 'story';
+      const st = NanoCharState.get(NanoCharState.scopeKey('offline', offlineChatId, sc));
+      if (st) {
+        const ps = [];
+        if (st.time) ps.push('当前时间/阶段：' + st.time);
+        if (st.identity) ps.push('当前身份（年龄/学校/职业等）：' + st.identity);
+        if (st.location) ps.push('当前所在地：' + st.location);
+        if (st.relationshipStage) ps.push('与用户的关系阶段：' + st.relationshipStage + (st.relationship ? ('（' + st.relationship + '）') : ''));
+        else if (st.relationship) ps.push('与用户的关系：' + st.relationship);
+        if (st.affection != null) ps.push('好感度：' + st.affection + '/100');
+        if (st.familiarity != null) ps.push('熟悉度：' + st.familiarity + '/100');
+        if (st.mindset) ps.push('当前心态/性格变化：' + st.mindset);
+        if (Array.isArray(st.events) && st.events.length) ps.push('重要经历：' + st.events.slice(-8).join('；'));
+        if (Array.isArray(st.threads) && st.threads.length) ps.push('未完成约定/线索：' + st.threads.slice(-6).join('；'));
+        offStateText = ps.join('\n');
+      }
+    }
+  } catch (e) {}
   const prompt = '你就是「' + charName + '」本人。下面是这段线下相处里所有参与者（可能包含「' + userName + '」和其他角色）说过的话（' + where + '）。请只以「我」的第一人称，写下我真正会记住、会在意的事：重要事件、约定与承诺、关键关系进展、称呼与喜好的变化、我们说过的重要话与关键决定。\n'
+    + '【当前角色动态状态账本（用来对齐当前时段 / 关系定位 / 人物成长；与对话冲突时以这里的最新状态为准）】\n'
+    + (offStateText || '（暂无动态账本记录，请根据对话自行判断当前时间推进、关系阶段与人物变化）') + '\n'
     + '【视角铁律】\n'
     + '- 每条都必须用「我」来写：我记得什么、我当时怎么想、我答应过什么。\n'
     + '- 不要写「' + charName + '和' + userName + '……」这种第三人称总结。\n'
@@ -8433,6 +8508,7 @@ async function offExtractViaMain(chatText, label, opts) {
     + '- 每条 60~160 字，至少包含：当时的具体场景/对话细节 + 我当时的感受 + 这件事对我和TA意味着什么；不要只写一句结论或几个字；\n'
     + '- 【语言】记忆正文必须用简体中文概括；绝不能只输出外语；\n'
     + '- 最多 5 条，宁缺毋滥；确实没有值得记的就什么都不要输出；\n'
+    + '- 另外必须额外输出 1 条【阶段总结|5】（不计入上面的最多 5 条限制）：概括这一段时间里我和「' + userName + '」的关系定位（当前关系阶段/称呼/亲密或疏离/边界与信任）、人物成长（我和对方各自的变化与成长）、当前时段（时间节点/年龄身份/所在地/正在经历的事件）以及悬而未决的约定或关系走向；要结合真实发生的事，不要空泛套话；\n'
     + '- 一行一条，格式：【类型|重要度】内容；重要度 1~5 由我判断，不能全部写 3：5=刻骨铭心/改变关系，4=重要且长期影响，3=稳定信息，2=轻量偏好，1=可记可不记；\n'
     + '- 保留名字、地点、数字、具体物品，不要模糊概括；不要编号、不要解释、不要照抄对话原文。\n\n对话：\n' + chatText;
   const resp = await fetch(url + '/chat/completions', {
@@ -8448,6 +8524,7 @@ async function offExtractViaMain(chatText, label, opts) {
 // 向量化允许多次调用（Embedding 模型通常免费），这里逐条向量化，兼容性更好。
 function offGuessImportance(type, content) {
   const t = String(type || '') + ' ' + String(content || '');
+  if (/阶段总结|关系定位|人物成长|当前时段/.test(String(type || ''))) return 5;
   if (/约定|承诺|答应|表白|分手|和好|吵架|纪念日|生日|求婚|结婚|订婚|未婚妻|未婚夫|领证|婚礼|秘密|禁忌|第一次/.test(t)) return 5;
   if (/重要|情感|关系|家人|朋友|身世|过往|愿望|梦想/.test(String(type || ''))) return 4;
   if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅/.test(t)) return 2;
@@ -8462,7 +8539,7 @@ async function offBuildMemoryEntries(summary, chatId, baseTs, relatedChar) {
     if (seen[k]) return false;
     seen[k] = 1;
     return true;
-  }).slice(0, 6);
+  }).slice(0, 8);
   if (!items.length) return [];
   const startedAt = Number(baseTs) || Date.now();
   return await Promise.all(items.map(async function (raw, idx) {
@@ -8745,7 +8822,7 @@ async function init() {
   const dbSettings = await loadSettingsFromDB();
   settings = { ...dbSettings, userName: settings.userName || dbSettings.userName, charName: settings.charName || dbSettings.charName, userAvatar: settings.userAvatar || dbSettings.userAvatar, charAvatar: settings.charAvatar || dbSettings.charAvatar };
   try { await loadOfflineInvites(); } catch (e) {}
-  applyOfflineSkin(settings.customCSS || '');
+  applyOfflineSkin(offlineEffectiveCss());
   try { applyBackgroundImage(settings.bgImage); } catch (e) {}
   try { await loadCharGreetings(); } catch (e) { charGreetings = []; }
   try { await offLoadWorldbooks(); } catch (e) { offWorldbooks = []; }
@@ -8862,11 +8939,11 @@ async function init() {
   }
 
   {
-    let tag = document.getElementById('offline-custom-css');
-    if (!tag) { tag = document.createElement('style'); tag.id = 'offline-custom-css'; document.head.appendChild(tag); }
-    tag.textContent = offlineCssWithV2(settings.customCSS || '');
+    const __offEff = offlineEffectiveCss();
+    setOfflineCustomCssTag(__offEff);
+    runOfflineJs(__offEff);
+    applyOfflineSkin(__offEff);
   }
-  runOfflineJs(settings.customCSS || '');
 
   render();
   try { reprocessLastAssistantWithRegex(); } catch (e) {}
@@ -8941,12 +9018,11 @@ async function reloadSettings() {
     const dbSettings = await loadSettingsFromDB();
     settings = { ...dbSettings, userName: settings.userName || dbSettings.userName, charName: settings.charName || dbSettings.charName, userAvatar: settings.userAvatar || dbSettings.userAvatar, charAvatar: settings.charAvatar || dbSettings.charAvatar };
     {
-      let tag = document.getElementById('offline-custom-css');
-      if (!tag) { tag = document.createElement('style'); tag.id = 'offline-custom-css'; document.head.appendChild(tag); }
-      tag.textContent = offlineCssWithV2(settings.customCSS || '');
+      const __offEff2 = offlineEffectiveCss();
+      setOfflineCustomCssTag(__offEff2);
+      runOfflineJs(__offEff2);
+      applyOfflineSkin(__offEff2);
     }
-    runOfflineJs(settings.customCSS || '');
-    applyOfflineSkin(settings.customCSS || '');
     try { applyBackgroundImage(settings.bgImage); } catch (e) {}
     try { await offLoadWorldbooks(); } catch (e) {}
     if (!offlineIsGroup && offlineChatId) {
@@ -8967,6 +9043,13 @@ window.addEventListener('focus', reloadSettings);
 window.addEventListener('message', function (e) {
   var d = e.data;
   if (d && d.type === 'offlineSettingsChanged') reloadSettings();
+  if (d && d.type === 'charBeautifyChanged') {
+    try {
+      // 不校验 chatId（聊天设置里可能用角色库 id，线下 URL 用会话 id）；直接重新套用当前角色局部美化
+      applyOfflineCharHeartCss();
+      reloadSettings();
+    } catch (err) {}
+  }
   // 美化预览：接收设置页发来的草稿 CSS，实时套用到预览页
   if (d && d.type === 'offlinePreviewCss') {
     try {

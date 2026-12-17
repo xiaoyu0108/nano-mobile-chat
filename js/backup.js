@@ -2632,6 +2632,7 @@ async function mergeWorldbookFiles(files) {
     const rows = await idbReadAll('nano_worldbook_db', 'worldbook_data');
     const rec = rows.find((r) => r.value && r.value.value && Array.isArray(r.value.value.files));
     const data = rec ? rec.value.value : { groups: [], files: [] };
+    data.rev = Math.max(Date.now(), (Number(data.rev) || 0) + 1);
     data.groups = Array.isArray(data.groups) ? data.groups : [];
     data.files = Array.isArray(data.files) ? data.files : [];
     files.forEach((f) => {

@@ -448,7 +448,8 @@
         }
         rdata.activeOfflineId = target.id;
         CP.write(rdata);
-        if (!CP.lastWriteOk) { toast('导入失败：本地存储空间不足，预设未保存'); return; }
+        if (CP.flush) await CP.flush();
+        if (!CP.lastWriteOk) { toast('导入失败：预设未保存（' + (CP.lastWriteError || 'IndexedDB 写入失败') + '）'); return; }
         totals.files = (totals.files || 0) + 1;
         totals.presets = (totals.presets || 0) + 1;
         totals.scripts = (totals.scripts || 0) + scripts.length;
@@ -469,8 +470,9 @@
       var data = CP.read();
       incoming.forEach(function (p) { data.presets.push(p); });
       CP.write(data);
+      if (CP.flush) await CP.flush();
       if (!CP.lastWriteOk) {
-        toast('导入失败：本地存储空间不足，预设未保存（' + (CP.lastWriteError || 'quota') + '）');
+        toast('导入失败：预设未保存（' + (CP.lastWriteError || 'IndexedDB 写入失败') + '）');
         return;
       }
       totals.files = (totals.files || 0) + 1;
@@ -490,9 +492,9 @@
   }
 
   function showDebug() {
-    var d = CP.readDebug();
     var title = $('cpDebugTitle');
     var body = $('cpDebugBody');
+    var render = function (d) {
     if (!d) {
       title.textContent = '最终提示词';
       body.textContent = '暂无记录';
@@ -517,6 +519,12 @@
       body.textContent = lines.join('\n');
     }
     $('cpDebugModal').classList.add('show');
+    };
+    try {
+      var ret = CP.readDebug();
+      if (ret && typeof ret.then === 'function') ret.then(render);
+      else render(ret);
+    } catch (e) { render(null); }
   }
 
   function addBlock() {
@@ -573,7 +581,17 @@
     });
   }
 
-  renderSelectors();
-  loadEditor(editingId);
-  bind();
+  function boot() {
+    renderSelectors();
+    loadEditor(editingId);
+    bind();
+  }
+  if (CP.ready && typeof CP.ready === 'function') {
+    CP.ready().then(boot).catch(boot);
+  } else {
+    boot();
+  }
+  window.addEventListener('nano-chat-presets-updated', function () {
+    try { renderSelectors(editingId); } catch (e) {}
+  });
 })();

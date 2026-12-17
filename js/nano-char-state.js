@@ -1,5 +1,5 @@
 // nano-char-state.js — 角色动态状态账本（线上 + 线下共用）
-// 静态人设卡只作为初始背景；本模块记录随剧情推进的当前时间/身份/地点/关系/周边人物，
+// 静态人设卡只作为初始背景；本模块记录随剧情推进的当前时间/身份/地点/关系/感情浓度/周边人物，
 // 并在每轮提示词里作为最高优先级现状覆盖角色卡初始设定。
 (function () {
   'use strict';
@@ -13,6 +13,42 @@
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function clampNum(v, min, max) {
+    var n = Number(v);
+    if (!isFinite(n)) n = min;
+    return Math.max(min, Math.min(max, Math.round(n * 10) / 10));
+  }
+
+  var STAGE_RANK = {
+    '初识/陌生': 0,
+    '同学': 1,
+    '朋友': 2,
+    '好友': 3,
+    '暧昧/暗恋': 4,
+    '复合/恋人': 5,
+    '恋人': 5,
+    '同居': 6,
+    '订婚': 7,
+    '已婚/夫妻': 8
+  };
+  var STAGE_BASE = {
+    0: { aff: 8, fam: 5 },
+    1: { aff: 15, fam: 15 },
+    2: { aff: 22, fam: 22 },
+    3: { aff: 35, fam: 38 },
+    4: { aff: 50, fam: 48 },
+    5: { aff: 66, fam: 62 },
+    6: { aff: 76, fam: 72 },
+    7: { aff: 82, fam: 78 },
+    8: { aff: 88, fam: 84 }
+  };
+  var STAGE_CAP = { 0: 32, 1: 42, 2: 52, 3: 66, 4: 80, 5: 92, 6: 96, 7: 98, 8: 100 };
+
+  function rankOf(stage) {
+    if (stage && Object.prototype.hasOwnProperty.call(STAGE_RANK, stage)) return STAGE_RANK[stage];
+    if (stage && /离婚|分手|前任/.test(stage)) return -1;
+    return -1;
+  }
 
   function emptyState() {
     return {
@@ -23,6 +59,8 @@
       location: '',
       relationshipStage: '',
       relationship: '',
+      affection: 12,
+      familiarity: 8,
       mindset: '',
       social: [],
       events: [],
@@ -48,6 +86,14 @@
       e.time = String(st.time || '').trim().slice(0, 120);
       e.identity = String(st.identity || '').trim().slice(0, 200);
       e.location = String(st.location || '').trim().slice(0, 160);
+      // 修正旧版本误把事件动作（如「纹身了」「吃饭了」）当成地点保存下来的数据。
+      if (e.location && ACTION_WORDS.test(e.location)) {
+        var badLoc = e.location;
+        e.location = '';
+        e.events = normList(st.events, MAX_EVENTS);
+        if (e.events.indexOf('事件：' + badLoc) < 0) e.events.push('事件：' + badLoc);
+        if (e.events.length > MAX_EVENTS) e.events = e.events.slice(e.events.length - MAX_EVENTS);
+      }
       e.relationshipStage = String(st.relationshipStage || '').trim().slice(0, 80);
       e.relationship = String(st.relationship || '').trim().slice(0, 260);
       e.mindset = String(st.mindset || '').trim().slice(0, 260);
@@ -56,6 +102,15 @@
       e.events = normList(st.events, MAX_EVENTS);
       e.threads = normList(st.threads, MAX_THREADS);
       e.superseded = normList(st.superseded, MAX_SUPERSEDED);
+      var hasAff = st.affection !== '' && st.affection != null && isFinite(Number(st.affection));
+      var hasFam = st.familiarity !== '' && st.familiarity != null && isFinite(Number(st.familiarity));
+      if (hasAff) e.affection = clampNum(st.affection, 0, 100);
+      if (hasFam) e.familiarity = clampNum(st.familiarity, 0, 100);
+      var rk = rankOf(e.relationshipStage);
+      if (rk >= 0) {
+        if (!hasAff) e.affection = STAGE_BASE[rk].aff;
+        if (!hasFam) e.familiarity = STAGE_BASE[rk].fam;
+      }
     }
     return e;
   }
@@ -92,26 +147,107 @@
     return s.slice(0, max) + '…';
   }
   function splitSentences(t) {
-    return String(t || '').replace(/\r/g, '').split(/(?<=[。！？!?；;\n])/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var src = String(t || '').replace(/\r/g, '');
+    return src.split(/[。！？!?；;\n]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  function isNonReality(sentence) {
+    return /(如果|假如|要是|假设|做梦|梦见|梦里|假装|扮演|电影|电视剧|小说|剧本|台词|游戏里|以前|曾经|小时候|那时候|当年|当时|之前我们|后来发现)/.test(sentence);
   }
 
+  // 关系阶段：只认明确的恋爱/婚姻事件。
+  // 「老公 / 老婆 / 丈夫 / 妻子」常只是情侣间的爱称，绝不能因此判定为已婚。
   var STAGES = [
-    { re: /(已?离婚|前夫|前妻)/, stage: '离婚/前任' },
-    { re: /(已?分手|分手了|变成前任|成为前任|前任)/, stage: '分手/前任' },
-    { re: /(结婚|婚礼|领证|成婚|嫁给|娶了|已婚|老公|老婆|丈夫|妻子)/, stage: '已婚/夫妻' },
+    { re: /(已婚|(?:我们|和我|和你|跟我|跟你|已经|正式|刚刚|刚)[^。！？]{0,8}(?:结婚|领证|登记结婚)|(?:结婚|领证)(?:了|啦)|婚礼|成婚|嫁给|娶了|结为夫妻)/, stage: '已婚/夫妻', exclusions: /(朋友|同事|同学|哥哥|姐姐|弟弟|妹妹|表哥|表姐|表妹|表哥|爸妈|父母|别人|他们|她们)[^。！？]{0,6}(?:结婚|领证|婚礼)/ },
     { re: /(订婚|求婚成功|接受求婚|未婚夫|未婚妻|订婚戒指)/, stage: '订婚' },
-    { re: /(同居|住在一起|搬到一起|一起生活)/, stage: '同居' },
-    { re: /(复合|和好了|重新在一起)/, stage: '复合/恋人' },
-    { re: /(我们在一起|在一起了|谈恋爱|谈恋爱了|交往|恋爱中|男朋友|女朋友|恋人|恋人关系|情侣|成为.*恋人)/, stage: '恋人' },
+    { re: /(同居|住在一起|搬到一起|一起生活|搬来和我住|搬来和你住)/, stage: '同居' },
+    { re: /(复合|和好了|重新在一起|我们在一起|在一起了|谈恋爱|谈恋爱了|恋爱中|恋人关系|情侣|成为.*恋人|(?:我的|成了|成为|交了|有了)[^。！？]{0,3}(?:男朋友|女朋友)|男朋友关系|女朋友关系)/, stage: '恋人' },
     { re: /(表白|告白了|喜欢你|爱上你|心动|暧昧|暗恋)/, stage: '暧昧/暗恋' },
-    { re: /(好朋友|闺蜜|兄弟|挚友|好友)/, stage: '好友' },
-    { re: /(朋友)/, stage: '朋友' },
-    { re: /(同桌|同班|同学)/, stage: '同学' },
-    { re: /(初次见面|第一次见面|刚认识|陌生人)/, stage: '初识/陌生' }
+    { re: /(我们[^。！？]{0,4}(?:好朋友|闺蜜|挚友|知己)|我的(?:好)?(?:闺蜜|兄弟|挚友|知己)|成为(?:好朋友|闺蜜|挚友|知己)|最好的朋友)/, stage: '好友' },
+    { re: /(我们[^。！？]{0,4}(?:成了|成为|是)?朋友|成为朋友|做朋友|我的(?:好)?朋友|我们只是朋友)/, stage: '朋友' },
+    { re: /(我们是同学|同班同学|和你是同学|我们同班|我们是同桌|成为同学|我的同桌)/, stage: '同学' },
+    { re: /(初次见面|第一次见面|刚认识|陌生人|第一次见)/, stage: '初识/陌生' }
   ];
+
+  // 明确的关系倒退（分手/离婚）才允许降低阶段；普通聊天提到「前男友/分手」不算。
+  var BREAKUP_RE = /(我们分手|分手吧|分手了|已经分手|决定分手|提出分手|彻底分手|变成前任|成为前任|现在是前任|我们离婚|离婚了|已经离婚|决定离婚|办离婚|我们只是朋友|只是普通朋友|还是做朋友|退回朋友|不合适做情侣)/;
+
+  // 地点提取：必须是明确的地名/场所，不能把「纹身了」「吃饭了」这种事件动作当地点。
+  var PLACE_SUFFIX = '(?:市|省|区|县|镇|村|大学|学院|高中|初中|中学|小学|学校|公司|机场|火车站|车站|地铁站|医院|公寓|小区|宿舍楼|宿舍|酒店|宾馆|民宿|餐厅|饭店|咖啡厅|咖啡馆|奶茶店|公园|图书馆|商场|超市|教学楼|教室|办公室|门口|楼下|广场|健身房|网吧|酒吧|电影院|影院|便利店|花店|书店|工作室|画室|球场|操场|食堂|礼堂|实验室)';
+  var ACTION_WORDS = /(纹身|吃饭|睡觉|洗澡|上班|上学|工作|玩|逛街|看|买|做|见|聊|洗|剪|烫|染|化妆|健身|运动|旅行|旅游|出差|回家|出来|起来|下去|过来|过去|一下|一会儿|一会|这里|那里|哪儿|什么|事情|开心|难受|生气|害怕|紧张|累|哭|笑|了|着|过)/;
+
+  function findLocation(t) {
+    var found = '';
+    var lm;
+    try {
+      var locRe = new RegExp('(?:回到了?|回到|来到了?|来到|到达了?|到达|抵达了?|抵达|搬到了?|搬到|搬去|赶往|飞到|飞去|飞往|开车去|走进|走到|站在|坐在|去|到)\\s*([\\u4e00-\\u9fa5A-Za-z0-9·]{1,12}' + PLACE_SUFFIX + ')', 'g');
+      while ((lm = locRe.exec(t))) {
+        var cand = String(lm[1] || '').replace(/^[，。,.!?！？、\s]+|[了啦吧呢啊呀哦的\s]+$/g, '');
+        if (!cand || cand.length < 2) continue;
+        if (ACTION_WORDS.test(cand)) continue;
+        if (/^(?:这里|那里|这儿|那儿|哪|我|你|他|她|它|身边|怀里|床上|房间里|梦中|心里)/.test(cand)) continue;
+        found = cand;
+      }
+      if (!found) {
+        var bareRe = /(?:回到了?|回到|来到了?|来到|到达了?|到达|抵达了?|抵达|搬到|搬去|赶往|飞到|飞去|飞往|去|到)\s*([\u4e00-\u9fa5]{2,4})(?=[，。！？,.!?\s]|$)/g;
+        while ((lm = bareRe.exec(t))) {
+          var c2 = String(lm[1] || '').trim().replace(/[了啦吧呢啊呀哦的]+$/g, '');
+          if (!c2 || c2.length < 2) continue;
+          if (ACTION_WORDS.test(c2)) continue;
+          if (/^(?:这里|那里|这儿|那儿|哪|我|你|他|她|它|这个|那个|什么|一下)/.test(c2)) continue;
+          found = c2;
+        }
+      }
+      if (!found) {
+        var locRe2 = new RegExp('(?:在|位于)\\s*([\\u4e00-\\u9fa5A-Za-z0-9·]{1,10}' + PLACE_SUFFIX + ')', 'g');
+        while ((lm = locRe2.exec(t))) {
+          var c3 = String(lm[1] || '').replace(/^[，。,.!?！？、\s]+|[，。,.!?！？、\s]+$/g, '');
+          if (!c3 || c3.length < 2) continue;
+          if (ACTION_WORDS.test(c3)) continue;
+          if (/^(?:这里|那里|哪|我家|你家|他家|她家|心里|梦里)/.test(c3)) continue;
+          found = c3;
+        }
+      }
+    } catch (e) {}
+    return found;
+  }
+
+  function posDelta(text, role) {
+    var s = String(text || '');
+    if (!s.trim()) return 0;
+    var negHits = (s.match(/(滚|闭嘴|讨厌你|烦死|分手|离婚|拉黑|别联系|不想理你|别理我|生气|失望|心寒|你根本不在乎|不相信你|骗我|恶心|贱|废物|滚开)/g) || []).length;
+    var posHits = (s.match(/(喜欢你|爱你|想你|抱抱|亲亲|宝贝|宝宝|亲爱的|心疼|辛苦|注意身体|早点休息|照顾好自己|别太累|陪你|一直在|谢谢|幸好有你|有你真好|相信你|支持你|对不起|抱歉|原谅|和好|乖|可爱|好看|帅|厉害|晚安|早安|多喝水|想见你|见你|等你|只有你|最爱你|喜欢和你|开心|幸福|温柔|可靠)/g) || []).length;
+    var deepHits = (s.match(/(难过|伤心|哭|委屈|害怕|焦虑|压力|崩溃|秘密|心事|小时候|家里|家人|以前|其实我|我跟你说|只告诉你|信任|依赖|失眠|孤独|未来|以后|我们以后)/g) || []).length;
+    var len = s.replace(/\s+/g, '').length;
+    if (negHits > 0) {
+      var dn = role === 'user' ? Math.min(6, 1.8 + negHits * 1.4) : Math.min(1.5, 0.5 + negHits * 0.5);
+      return -dn;
+    }
+    var up = 0;
+    if (role === 'user') {
+      up += Math.min(2.2, posHits * 0.7 + (deepHits ? 0.8 : 0) + (len >= 4 ? 0.2 : 0));
+    } else {
+      up += Math.min(0.8, posHits * 0.18 + (deepHits ? 0.15 : 0) + (len >= 4 ? 0.06 : 0));
+    }
+    return up;
+  }
+
+  function famDelta(text, role) {
+    var s = String(text || '');
+    if (!s.trim()) return 0;
+    var negHits = (s.match(/(滚|闭嘴|讨厌你|烦死|分手|离婚|拉黑|别联系|不想理你|别理我|生气|失望|心寒|骗我|恶心)/g) || []).length;
+    var deepHits = (s.match(/(难过|伤心|哭|委屈|害怕|焦虑|压力|崩溃|秘密|心事|小时候|家里|家人|以前|其实我|我跟你说|只告诉你|信任|依赖|失眠|孤独|未来|以后|我们以后|爱好|喜欢什么|习惯)/g) || []).length;
+    var len = s.replace(/\s+/g, '').length;
+    if (negHits > 0) return role === 'user' ? -Math.min(2.5, 0.6 + negHits * 0.6) : -0.3;
+    var up = 0;
+    if (role === 'user') up = Math.min(1.8, (deepHits ? 0.8 + deepHits * 0.25 : 0) + (len >= 4 ? 0.28 : 0));
+    else up = Math.min(0.6, (deepHits ? 0.2 : 0) + (len >= 4 ? 0.08 : 0));
+    return up;
+  }
 
   function ingest(scope, text, opts) {
     if (!scope || !text) return null;
+    opts = opts || {};
+    var role = opts.role === 'user' ? 'user' : 'assistant';
     var raw = String(text);
     if (!raw.trim()) return null;
     if (/^\s*\[[^\]]*(?:语音|call|voice)[^\]]*\]/i.test(raw) && raw.length < 30) return null;
@@ -129,24 +265,8 @@
       if (st.time !== tval) { st.time = tval; }
     }
 
-    // 2) 地点：取句子里最后一次明确的“到达/回到/搬到/在…城市或地点”
-    var locFound = '';
-    var locRe = /(?:回到了?|回到|来到了?|来到|到达了?|到达|抵达了?|抵达|搬到了?|搬到|搬去|赶往|飞到|飞去|飞往|开车去|去了?|走进|走进|站在|坐在|来到位于)\s*([\u4e00-\u9fa5A-Za-z0-9·]{1,14}(?:市|省|区|县|镇|村|大学|学院|高中|初中|中学|小学|学校|公司|机场|车站|医院|公寓|小区|宿舍|酒店|餐厅|咖啡厅|咖啡馆|公园|图书馆|商场|超市|教学楼|教室|办公室|宿舍楼|门口|楼下)?)/g;
-    var lm;
-    while ((lm = locRe.exec(t))) {
-      var cand = String(lm[1] || '').replace(/^[，。,.!?！？、\s]+|[，。,.!?！？、\s]+$/g, '');
-      if (!cand) continue;
-      if (/^(?:这里|那里|这儿|那儿|哪|我|你|他|她|它|身边|怀里|家里|床上|房间里|梦中|心里)/.test(cand)) continue;
-      if (cand.length < 2) continue;
-      locFound = cand;
-    }
-    if (!locFound) {
-      var locRe2 = /(?:在|位于)\s*([\u4e00-\u9fa5A-Za-z]{2,10}(?:市|省|区|县|镇|大学|学院|高中|学校|公司|机场|车站|医院|公寓|小区|宿舍|酒店|餐厅|咖啡厅|咖啡馆|公园|图书馆|教学楼|教室|办公室))/g;
-      while ((lm = locRe2.exec(t))) {
-        if (/^(?:这里|那里|哪|我家|你家|他家|她家|心里|梦里)/.test(lm[1])) continue;
-        locFound = lm[1];
-      }
-    }
+    // 2) 地点（严格匹配真实地名/场所；事件动作不会被当成地点）
+    var locFound = findLocation(t);
     if (locFound && st.location !== locFound) {
       if (st.location) addUnique(st.superseded, '之前所在地：' + st.location, MAX_SUPERSEDED);
       st.location = locFound;
@@ -156,11 +276,11 @@
     // 3) 身份 / 人生阶段
     var idSentence = '';
     sentences.forEach(function (sentence) {
-      if (/(毕业|考上|上大学|上了大学|读大学|上大学|研究生|读研|硕士|博士|入职|工作|上班|实习|升职|加薪|转正|创业|辞职|离职|失业|转学|搬走|搬家|结婚|生孩子|怀孕)/.test(sentence)) {
+      if (/(毕业|考上|上大学|上了大学|读大学|研究生|读研|硕士|博士|入职|工作|上班|实习|升职|加薪|转正|创业|辞职|离职|失业|转学|搬走|搬家|结婚|生孩子|怀孕)/.test(sentence)) {
         if (/(毕业|考上|上大学|读大学|研究生|读研|硕士|博士|入职|实习|升职|加薪|转正|创业|辞职|离职|失业|转学|搬家)/.test(sentence)) idSentence = sentence;
       }
     });
-    if (idSentence) {
+    if (idSentence && !isNonReality(idSentence)) {
       var idText = clipSentence(idSentence, 90);
       if (st.identity && st.identity !== idText && /(毕业|考上|上大学|读大学|研究生|读研|入职|升职|转正|创业|辞职|离职|失业|转学)/.test(idSentence)) {
         addUnique(st.superseded, '旧身份/阶段：' + st.identity, MAX_SUPERSEDED);
@@ -168,29 +288,92 @@
       if (st.identity !== idText) { st.identity = idText; if (!changedEvent) changedEvent = '身份变化：' + idText; }
     }
 
-    // 4) 关系阶段
+    // 4) 关系阶段（防误判 + 防倒退）
+    var curRank = rankOf(st.relationshipStage);
     var relStage = '';
     var relSentence = '';
-    for (var si = 0; si < STAGES.length; si++) {
-      for (var sj = 0; sj < sentences.length; sj++) {
-        if (STAGES[si].re.test(sentences[sj])) {
-          relStage = STAGES[si].stage;
-          relSentence = sentences[sj];
+    var relRank = -99;
+    var breakupSentence = '';
+    sentences.forEach(function (sentence) {
+      if (isNonReality(sentence)) return;
+      if (BREAKUP_RE.test(sentence)) { if (!breakupSentence) breakupSentence = sentence; return; }
+      if (/老婆|老公|丈夫|妻子/.test(sentence) && !/(结婚|领证|已婚|婚礼|成婚|嫁给|娶了|结为夫妻)/.test(sentence)) {
+        // 爱称/称呼不改变关系阶段
+      }
+      for (var si = 0; si < STAGES.length; si++) {
+        var def = STAGES[si];
+        if (def.exclusions && def.exclusions.test(sentence)) continue;
+        if (def.re.test(sentence)) {
+          var rk = rankOf(def.stage);
+          if (rk >= 0 && rk > relRank) {
+            relRank = rk;
+            relStage = def.stage;
+            relSentence = sentence;
+          }
           break;
         }
       }
-      if (relStage) break;
-    }
-    if (relStage && relStage !== st.relationshipStage) {
-      if (st.relationshipStage) addUnique(st.superseded, '旧关系阶段：' + st.relationshipStage, MAX_SUPERSEDED);
-      st.relationshipStage = relStage;
-      var relNote = clipSentence(relSentence, 100);
-      if (relNote) st.relationship = relNote;
-      if (!changedEvent) changedEvent = '关系变化：' + relStage;
+    });
+    if (breakupSentence && curRank >= 4) {
+      var isDivorce = /离婚/.test(breakupSentence);
+      var newStage = isDivorce ? '离婚/前任' : '分手/前任';
+      if (newStage !== st.relationshipStage) {
+        addUnique(st.superseded, '旧关系阶段：' + st.relationshipStage, MAX_SUPERSEDED);
+        st.relationshipStage = newStage;
+        st.relationship = clipSentence(breakupSentence, 100);
+        st.affection = Math.min(st.affection, 24);
+        st.familiarity = Math.max(15, Math.round(st.familiarity * 0.7 * 10) / 10);
+        changedEvent = changedEvent || ('关系变化：' + newStage);
+      }
+    } else if (relStage) {
+      var allowDowngrade = false;
+      if (curRank >= 0) {
+        if (relRank < curRank) {
+          // 普通聊天提到「朋友」「同学」不能把恋人/夫妻降级；只有明确表示退回朋友才允许。
+          allowDowngrade = /(只是朋友|普通朋友|做朋友|退回朋友|不是情侣|没在一起|不合适)/.test(relSentence);
+          if (!allowDowngrade) relStage = '';
+        }
+      }
+      if (relStage && relStage !== st.relationshipStage) {
+        if (st.relationshipStage) addUnique(st.superseded, '旧关系阶段：' + st.relationshipStage, MAX_SUPERSEDED);
+        var prevRank = curRank;
+        st.relationshipStage = relStage;
+        var relNote = clipSentence(relSentence, 100);
+        if (relNote) st.relationship = relNote;
+        var newRank = rankOf(relStage);
+        if (newRank >= 0) {
+          var base = STAGE_BASE[newRank];
+          if (newRank > prevRank) {
+            st.affection = Math.max(st.affection, base.aff);
+            st.familiarity = Math.max(st.familiarity, base.fam);
+          } else if (newRank < prevRank) {
+            st.affection = Math.min(st.affection, base.aff + 10);
+            st.familiarity = Math.min(st.familiarity, base.fam + 15);
+          }
+        }
+        changedEvent = changedEvent || ('关系变化：' + relStage);
+      }
     }
 
-    // 5) 周边人物
-    var socialRe = /(?:我(?:的)?(?:朋友|同学|同事|室友|闺蜜|兄弟|妈妈|爸爸|姐姐|哥哥|弟弟|妹妹|老师|上司|老板|男朋友|女朋友|未婚夫|未婚妻|丈夫|妻子|老公|老婆)|认识了|遇见了?|遇见了?|新来的)\s*([\u4e00-\u9fa5]{2,4})/g;
+    // 5) 感情浓度：好感度 / 熟悉度随互动缓慢变化
+    var capRank = rankOf(st.relationshipStage);
+    var affCap = capRank >= 0 ? STAGE_CAP[capRank] : 60;
+    var famCap = capRank >= 0 ? STAGE_CAP[capRank] : 55;
+    var da = posDelta(t, role);
+    var df = famDelta(t, role);
+    if (da) {
+      var nextAff = st.affection + da;
+      if (da > 0) nextAff = Math.min(nextAff, affCap);
+      st.affection = clampNum(nextAff, 0, 100);
+    }
+    if (df) {
+      var nextFam = st.familiarity + df;
+      if (df > 0) nextFam = Math.min(nextFam, famCap);
+      st.familiarity = clampNum(nextFam, 0, 100);
+    }
+
+    // 6) 周边人物
+    var socialRe = /(?:我(?:的)?(?:朋友|同学|同事|室友|闺蜜|兄弟|妈妈|爸爸|姐姐|哥哥|弟弟|妹妹|老师|上司|老板|男朋友|女朋友|未婚夫|未婚妻|丈夫|妻子)|认识了|遇见了?|新来的)\s*([\u4e00-\u9fa5]{2,4})/g;
     var sm;
     while ((sm = socialRe.exec(t))) {
       var nm = String(sm[1] || '');
@@ -205,15 +388,19 @@
       else addUnique(st.social, entry, MAX_SOCIAL);
     }
 
-    // 6) 未解决线索 / 约定
+    // 7) 未解决线索 / 约定（含未来的见面计划）
     sentences.forEach(function (sentence) {
-      if (/(决定|打算|准备|约定|答应|说好|要去|得去|需要去|明天要|第二天要|周末要|下周要|回头要|等会要)/.test(sentence)) {
+      if (/(决定|打算|准备|约定|答应|说好|要去|得去|需要去|明天要|第二天要|周末要|下周要|回头要|等会要|待会要)/.test(sentence)) {
+        addUnique(st.threads, clipSentence(sentence, 100), MAX_THREADS);
+      } else if (/(明天|今晚|等会|待会|回头|改天|下次|周末|下周|过几天|过会儿|一会|到时候)/.test(sentence) &&
+        /(来找你|去找你|来找我|去找我|见面|见一面|过来|来见|接你|一起吃饭|约会|来家里|碰面)/.test(sentence)) {
         addUnique(st.threads, clipSentence(sentence, 100), MAX_THREADS);
       }
     });
 
-    // 7) 重要事件 & 心态变化
+    // 8) 重要事件 & 心态变化
     sentences.forEach(function (sentence) {
+      if (isNonReality(sentence)) return;
       if (/(毕业|考上|上大学|读大学|入职|升职|加薪|辞职|离职|创业|见面|来到|回到|离开|搬到|搬家|表白|在一起|同居|订婚|求婚|结婚|领证|怀孕|吵架|冷战|分手|复合|和好|约定|答应|决定|发生|遇到|认识)/.test(sentence)) {
         addUnique(st.events, clipSentence(sentence, 90), MAX_EVENTS);
       }
@@ -234,11 +421,28 @@
     return null;
   }
 
+  function affLabel(n) {
+    if (n <= 20) return '还很疏离/克制，只是刚认识或普通关系，不要自来熟、不要一上来就亲密称呼';
+    if (n <= 40) return '有一点好感和在意，会留意对方，但仍有分寸、会试探';
+    if (n <= 60) return '明显亲近，会主动关心、分享日常、偶尔撒娇或吃醋';
+    if (n <= 80) return '很亲密，会直白表达想念与依赖、主动靠近、在意对方对自己的态度';
+    return '深爱且高度依赖，把对方放在很重要的位置，语气自然亲昵、会袒露脆弱';
+  }
+  function famLabel(n) {
+    if (n <= 20) return '还不了解对方，很多习惯/经历不知道，需要多问多了解';
+    if (n <= 40) return '记得对方的基本信息和一些喜好，仍在慢慢熟悉';
+    if (n <= 60) return '熟悉对方的习惯、作息和小情绪，聊天有来有回';
+    if (n <= 80) return '很有默契，记得对方说过的小事，能自然接梗和照顾';
+    return '像相处很久的人一样自然，了解对方的细节与底线';
+  }
+
   function buildPromptBlock(scope, meta) {
     meta = meta || {};
     var st = load(scope);
     var charName = meta.charName || '角色';
     var userName = meta.userName || '用户';
+    var rk = rankOf(st.relationshipStage);
+    var cap = rk >= 0 ? STAGE_CAP[rk] : 100;
     var has = !!(st.time || st.identity || st.location || st.relationshipStage || st.relationship || st.mindset || st.notes ||
       st.social.length || st.events.length || st.threads.length || st.superseded.length);
     var out = '【当前动态状态 · 最高优先级（' + charName + ' 随剧情推进后的现状）】\n';
@@ -254,15 +458,23 @@
       if (st.notes) out += '· 其他备注：' + st.notes + '\n';
       if (st.social.length) out += '· 周边人物（姓名｜关系/状态/位置）：\n' + st.social.slice(-12).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
       if (st.events.length) out += '· 已经发生的重要经历（不可遗忘/不可倒退）：\n' + st.events.slice(-15).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
-      if (st.threads.length) out += '· 未完成约定/线索：\n' + st.threads.slice(-10).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
+      if (st.threads.length) out += '· 未完成约定/线索（注意时间：还没到约定时间就不算已经发生）：\n' + st.threads.slice(-10).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
       if (st.superseded.length) out += '· 已经过时的旧设定（禁止再当作现在使用）：\n' + st.superseded.slice(-12).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
     }
-    out += `\n【动态状态使用规则 · 必须严格遵守】
-1. 角色卡里的年龄、年级、学校、城市、职业、人际关系只是“最初设定/背景来源”。如果和上面的【当前动态状态】冲突，一律以上面的当前状态为准；禁止把高中生/原学校/原城市/初始关系阶段当成现在。
-2. 未写明确移动过程不得瞬间传送：当前所在地就是角色此刻所在城市/地点；异地只能打电话/发消息，或先写路程与耗时才能到达对方所在地。上一轮刚说离开某地，下一轮不能无过程瞬移到另一地。
-3. 心声、思维、状态栏、称呼、动作、生活细节都必须与当前年龄/身份/关系阶段/所在地/周边人物一致；不要反复用初始人设的口吻对待已经推进后的关系。
-4. 不要忘记已经发生的重要经历；不得把关系、身份、年龄倒退回角色卡初始状态。
-5. 用户或剧情明确推进时间/地点/身份/关系/新人物时，在正文里自然体现这些变化；系统会自动记录并作为下一轮现状。`;
+    out += '· 对' + userName + '的好感度：' + st.affection + '/100（' + affLabel(st.affection) + '）\n';
+    out += '· 对' + userName + '的熟悉度：' + st.familiarity + '/100（' + famLabel(st.familiarity) + '）\n';
+    if (st.relationshipStage !== '已婚/夫妻' && st.relationshipStage !== '离婚/前任') {
+      out += '· 注意：' + userName + '叫你「老婆/老公/宝贝」或你叫对方爱称，都只是情侣/暧昧间的情趣称呼，不等于结婚；没有「结婚/领证/已婚」等明确事件时，关系阶段不能写成已婚/夫妻。\n';
+    }
+    out += '\n【动态状态与感情浓度使用规则 · 必须严格遵守】\n'
+      + '1. 角色卡里的年龄、年级、学校、城市、职业、人际关系只是“最初设定/背景来源”。如果和上面的【当前动态状态】冲突，一律以上面的当前状态为准；禁止把高中生/原学校/原城市/初始关系阶段当成现在。\n'
+      + '2. 未写明确移动过程不得瞬间传送：当前所在地就是角色此刻所在城市/地点；异地只能打电话/发消息，或先写路程与耗时才能到达对方所在地。上一轮刚说离开某地，下一轮不能无过程瞬移到另一地。\n'
+      + '3. 心声、思维、状态栏、称呼、动作、生活细节都必须与当前年龄/身份/关系阶段/所在地/周边人物一致；不要反复用初始人设的口吻对待已经推进后的关系。\n'
+      + '4. 不要忘记已经发生的重要经历；不得把关系、身份、年龄倒退回角色卡初始状态。\n'
+      + '5. 感情不是一开始就很熟：态度、主动程度、称呼亲密程度、是否撒娇/吃醋/依赖、愿意分享多少隐私，必须匹配当前【好感度】和【熟悉度】。低好感/低熟悉度时保持分寸，不要像相处多年或老夫老妻；随着持续陪伴、关心、认真回应、分享心事，好感度/熟悉度会自然上升，态度也要随之逐渐变亲近；吵架、冷暴力、欺骗会让它下降。\n'
+      + '6. 不要把剧情停在原地：好感度和熟悉度达到可推进关系时，用符合人设的方式自然推进（多了解对方、表白、确定关系、同居等），系统会记录阶段变化；当前阶段提升后，语气与亲密程度也要同步提升。\n'
+      + '7. 未到约定时间的见面（例如「明天来找你」「周末去见你」）只是约定，不是已经见面；在约定时间到达、双方真的见面之前，绝不能说「我到了/我在楼下/开门」，也不要重复发送线下邀请。\n'
+      + '8. 当前所在地/阶段变化时，在正文里自然体现这些变化；系统会自动记录并作为下一轮现状。';
     return out;
   }
 
@@ -292,6 +504,10 @@
       + field('ncsLocation', '当前所在地（城市 + 具体地点，例如：上海 · 浦东机场）', st.location, 1)
       + field('ncsRelStage', '与用户的关系阶段（例：高中同学 → 恋人 / 同居 / 已婚）', st.relationshipStage, 1)
       + field('ncsRel', '关系状态/称呼/细节', st.relationship, 2)
+      + '<div style="display:flex;gap:8px;margin-bottom:9px">'
+      + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">好感度（0-100）<input id="ncsAff" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.affection) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
+      + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">熟悉度（0-100）<input id="ncsFam" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.familiarity) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
+      + '</div>'
       + field('ncsMindset', '当前心态/性格变化', st.mindset, 2)
       + field('ncsSocial', '周边人物（每行一个：名字｜关系｜位置/最近状态）', st.social.join('\n'), 3)
       + field('ncsEvents', '重要经历/里程碑（每行一个，已发生的事）', st.events.join('\n'), 4)
@@ -322,6 +538,8 @@
         location: val('ncsLocation'),
         relationshipStage: val('ncsRelStage'),
         relationship: val('ncsRel'),
+        affection: val('ncsAff'),
+        familiarity: val('ncsFam'),
         mindset: val('ncsMindset'),
         social: val('ncsSocial').split(/\r?\n/),
         events: val('ncsEvents').split(/\r?\n/),
@@ -364,6 +582,10 @@
     seedFromMessages: seedFromMessages,
     buildPromptBlock: buildPromptBlock,
     openEditor: openEditor,
-    reset: function (scope) { return save(scope, emptyState()); }
+    reset: function (scope) { return save(scope, emptyState()); },
+    labels: function (st) {
+      st = normalize(st);
+      return { affection: affLabel(st.affection), familiarity: famLabel(st.familiarity) };
+    }
   };
 })();

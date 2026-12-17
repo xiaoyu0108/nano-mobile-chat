@@ -1975,11 +1975,17 @@ setTimeout(function () {
         function chatFrameChatId(f) {
             try { return f ? String(f.getAttribute('data-chat-id') || '') : ''; } catch (e) { return ''; }
         }
+        function chatFrameAlias(f) {
+            try { return f ? String(f.getAttribute('data-chat-alias') || '') : ''; } catch (e) { return ''; }
+        }
         function chatFrameUrl(f) {
             try { return f ? String(f.getAttribute('data-loaded-url') || '') : ''; } catch (e) { return ''; }
         }
         function chatIdFromUrl(url) {
             try { return String(new URL(url, location.href).searchParams.get('chat') || 'default'); } catch (e) { return 'default'; }
+        }
+        function chatAliasFromUrl(url) {
+            try { return String(new URL(url, location.href).searchParams.get('alias') || ''); } catch (e) { return ''; }
         }
         function jumpFromUrl(url) {
             try { return String(new URL(url, location.href).searchParams.get('jump') || ''); } catch (e) { return ''; }
@@ -1988,19 +1994,21 @@ setTimeout(function () {
             if (!f) return;
             chatFrameUsedAt[f.id] = Date.now();
         }
-        function findChatFrame(chatId) {
+        function findChatFrame(chatId, alias) {
             if (!chatId) return null;
+            const wantAlias = String(alias || '');
             for (let i = 0; i < chatInnerFrames.length; i++) {
                 const f = chatInnerFrames[i];
-                if (chatFrameChatId(f) === String(chatId)) return f;
+                if (chatFrameChatId(f) === String(chatId) && chatFrameAlias(f) === wantAlias) return f;
             }
             return null;
         }
         function chatFrameFor(chatId) {
-            const hit = findChatFrame(chatId);
-            if (hit) return hit;
+            // 大号会话专用（不带小号 alias），避免把小号消息/通知投到大号聊天窗
+            const hit = findChatFrame(chatId, '') || findChatFrame(chatId);
+            if (hit && chatFrameAlias(hit) === '') return hit;
             try {
-                if (chatInnerFrame && frameBase(chatInnerFrame) === 'chat_inner.html') return chatInnerFrame;
+                if (chatInnerFrame && frameBase(chatInnerFrame) === 'chat_inner.html' && !chatFrameAlias(chatInnerFrame)) return chatInnerFrame;
             } catch (e) {}
             return null;
         }
@@ -2015,8 +2023,8 @@ setTimeout(function () {
                 try { if (frameBase(f) === 'chat_inner.html') f.contentWindow.postMessage(msg, '*'); } catch (e) {}
             });
         }
-        function pickChatFrame(chatId) {
-            const exact = findChatFrame(chatId);
+        function pickChatFrame(chatId, alias) {
+            const exact = findChatFrame(chatId, alias);
             if (exact) return { frame: exact, reuse: true };
             // 先找从未用过的空白帧
             for (let i = 0; i < chatInnerFrames.length; i++) {
@@ -2257,12 +2265,13 @@ setTimeout(function () {
         }
         function openChatFrame(url) {
             const chatId = chatIdFromUrl(url);
-            const pick = pickChatFrame(chatId);
+            const alias = chatAliasFromUrl(url);
+            const pick = pickChatFrame(chatId, alias);
             const f = activateChatFrame(pick.frame);
             if (!f) return null;
-            const sameChat = pick.reuse && frameBase(f) === 'chat_inner.html' && chatFrameChatId(f) === chatId;
+            const sameChat = pick.reuse && frameBase(f) === 'chat_inner.html' && chatFrameChatId(f) === chatId && chatFrameAlias(f) === alias;
             if (sameChat) {
-                // 同一个角色的聊天页还在后台运行（可能正在生成）——直接切回来，绝不重载。
+                // 同一个角色（同一个身份）的聊天页还在后台运行——直接切回来，绝不重载。
                 f.setAttribute('data-loaded-url', url);
                 hidePageLoading();
                 const jump = jumpFromUrl(url);
@@ -2274,6 +2283,7 @@ setTimeout(function () {
             } else {
                 showPageLoading('正在打开聊天…');
                 f.setAttribute('data-chat-id', chatId);
+                f.setAttribute('data-chat-alias', alias);
                 f.setAttribute('data-loaded-url', url);
                 hideFrameUntilLoad(f);
                 f.src = url;
@@ -4982,6 +4992,14 @@ setTimeout(function () {
                 broadcastToChatFrames(data);
             }
 
+            // 角色局部美化（线上/线下/心声）改了：立刻通知聊天内页、线下聊天与设置页重新套用
+            if (data.type === 'charBeautifyChanged') {
+                document.querySelectorAll('iframe').forEach(function (f) {
+                    try { if (f && f.contentWindow && f !== event.source) f.contentWindow.postMessage(data, '*'); } catch (err) {}
+                });
+                broadcastToChatFrames(data);
+            }
+
             if (data.type === 'NANO_MEMORY_UPDATED') {
                 const target = document.getElementById('overlayFrame');
                 if (target && frameBase(target) === 'memory.html') {
@@ -5290,13 +5308,13 @@ setTimeout(function () {
                 // 上次从线下「直接退出」的角色：再点开直接进线下，不进线上
                 let chatMode = 'online';
                 try { chatMode = localStorage.getItem('nano_chat_mode_' + (chatId || 'default')) || 'online'; } catch (e) {}
-                if (chatMode === 'offline') {
+                if (chatMode === 'offline' && !data.aliasId) {
                     isChatInnerActive = false;
                     currentOverlaySource = 'main';
                     openFullscreen('offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName) + '&v=20261219a', '线下聊天', false, 'main');
                     return;
                 }
-                const url = 'chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
+                const url = 'chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName) + (data.aliasId ? ('&alias=' + encodeURIComponent(data.aliasId)) : '');
                 isChatInnerActive = true;
                 currentOverlaySource = 'main';
                 openFullscreen(url, '', false, 'main');

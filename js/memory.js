@@ -635,6 +635,7 @@
     // 模型没给重要度时的兜底：按内容/类型粗略分级，避免整库清一色 3 星
     function guessMemoryImportance(type, content) {
         const t = String(type || '') + ' ' + String(content || '');
+        if (/阶段总结|关系定位|人物成长|当前时段/.test(String(type || ''))) return 5;
         if (/约定|承诺|答应|表白|分手|和好|吵架|纪念日|生日|求婚|结婚|秘密|禁忌|第一次|原话/.test(t)) return 5;
         if (/重要事件|情感|关系|家人|朋友|身世|过往|愿望|梦想/.test(String(type || ''))) return 4;
         if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅/.test(t)) return 2;
@@ -687,6 +688,28 @@
 
             updateToastProgress('提取关键信息...', 30);
 
+            let charStateText = '';
+            try {
+                const rawState = localStorage.getItem('nano_char_state_v1_online_' + chatId);
+                if (rawState) {
+                    const st = JSON.parse(rawState);
+                    if (st && typeof st === 'object') {
+                        const parts = [];
+                        if (st.time) parts.push('当前时间/阶段：' + st.time);
+                        if (st.identity) parts.push('当前身份（年龄/学校/职业等）：' + st.identity);
+                        if (st.location) parts.push('当前所在地：' + st.location);
+                        if (st.relationshipStage) parts.push('与用户的关系阶段：' + st.relationshipStage + (st.relationship ? ('（' + st.relationship + '）') : ''));
+                        else if (st.relationship) parts.push('与用户的关系：' + st.relationship);
+                        if (st.affection != null) parts.push('好感度：' + st.affection + '/100');
+                        if (st.familiarity != null) parts.push('熟悉度：' + st.familiarity + '/100');
+                        if (st.mindset) parts.push('当前心态/性格变化：' + st.mindset);
+                        if (Array.isArray(st.events) && st.events.length) parts.push('重要经历：' + st.events.slice(-8).join('；'));
+                        if (Array.isArray(st.threads) && st.threads.length) parts.push('未完成约定/线索：' + st.threads.slice(-6).join('；'));
+                        charStateText = parts.join('\n');
+                    }
+                }
+            } catch (e) {}
+
             const summary = await callLlm([
                 { role: 'system', content: `你就是「${charName}」本人，不是在写第三方报告。请以「我」的第一人称，从我和「${currentUser}」的聊天记录里，写下我真正会记住、会在意的事。
 
@@ -703,11 +726,21 @@
 5. 社交关系：我们认识的人、家人、朋友、同事等关系网。
 6. 情感状态与承诺：说过的重要的话、答应过的事、情绪变化。
 7. 其他值得记住的细节。
+8. 阶段总结（每次总结都必须额外输出 1 条，用【阶段总结|5】开头）：专门概括「这一段时间」的情况，必须写清：
+   - 关系定位：我和${currentUser}目前的关系阶段、称呼、亲密/疏离程度、边界与信任；
+   - 人物成长：我在这段相处中的变化与成长、${currentUser}的变化与成长；
+   - 当前时段：现在的时间节点/季节、我们的年龄与身份（学校/工作等）、所在地、正在经历的人生阶段或事件；
+   - 悬而未决的约定、矛盾或关系走向。
+   要结合真实发生的事来写，不要空泛套话；即使这段时间很平淡，也要写出关系浓度和所处阶段的变化。
+
+【当前角色动态状态账本（用来对齐当前时段 / 关系定位 / 人物成长；与聊天记录冲突时以这里的最新状态为准）】
+${charStateText || '（暂无动态账本记录，请根据聊天内容自行判断当前时间推进、关系阶段与人物变化）'}
 
 格式：每条独立一行，以【类型|重要度】开头，重要度用 1~5 表示：
 【重要事件|5】我和${currentUser}约好下周在长沙见面。我住在岳麓区，TA住在五一广场附近；TA说会提前一天过来，我嘴上说不用，其实已经把那天下午空出来了。
 【${currentUser}偏好|2】${currentUser}喜欢喝冰美式，不吃香菜，习惯凌晨一点睡。我记住了这些，点单时会下意识避开香菜。
 【地理位置|3】我在长沙，${currentUser}在上海。我们隔着大约900公里，所以每一次见面都要提前很久计划。
+【阶段总结|5】这段时间我和${currentUser}从普通朋友慢慢变得更亲近……（关系定位）；我开始学会主动表达在意，TA也变得更愿意分享心事……（双方成长）；现在是……（时间/身份/所在地）；接下来我们约好……（走向）。
 
 重要度必须由我根据这条记忆对我们关系的长期影响自己判断，不能全部写 3：
 - 5 = 刻骨铭心 / 改变关系走向（重大约定、表白、分手、和好、秘密、禁忌）

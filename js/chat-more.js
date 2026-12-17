@@ -417,17 +417,55 @@
         const sp = new URLSearchParams(window.location.search || '');
         const cid = sp.get('chat') || '';
         const cname = sp.get('name') || '';
-        const mod = (window.parent !== window ? window.parent.NanoSecretChat : window.NanoSecretChat);
+        var mod = null;
+        try { mod = (window.parent !== window ? window.parent.NanoSecretChat : window.NanoSecretChat); } catch (e) { mod = null; }
         const esc = function (s) {
             return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
                 return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        };
+        const loadCharsFallback = function () {
+            return new Promise(function (resolve) {
+                try {
+                    var req = indexedDB.open('nano_characters_db', 1);
+                    req.onupgradeneeded = function (e) {
+                        try {
+                            var db = e.target.result;
+                            if (!db.objectStoreNames.contains('characters')) db.createObjectStore('characters', { keyPath: 'id' });
+                        } catch (err) {}
+                    };
+                    req.onsuccess = function (e) {
+                        try {
+                            var db = e.target.result;
+                            if (!db.objectStoreNames.contains('characters')) { resolve([]); return; }
+                            var g = db.transaction('characters', 'readonly').objectStore('characters').getAll();
+                            g.onsuccess = function () { resolve(g.result || []); };
+                            g.onerror = function () { resolve([]); };
+                        } catch (err) { resolve([]); }
+                    };
+                    req.onerror = function () { resolve([]); };
+                } catch (e) { resolve([]); }
+            }).then(function (all) {
+                var mid = '';
+                try {
+                    var h = JSON.parse(localStorage.getItem('nano_mask_data') || localStorage.getItem('nano_home_data') || 'null');
+                    if (h && Array.isArray(h.masks) && h.masks.length) {
+                        var m = h.currentMaskId ? h.masks.filter(function (x) { return x && String(x.id) === String(h.currentMaskId); })[0] : null;
+                        mid = String((m || h.masks[0] || {}).id || '');
+                    }
+                } catch (e) {}
+                var list = (all || []).filter(function (c) {
+                    return c && !c.nanoAssistant && (!mid || !c.bindUser || String(c.bindUser) === mid);
+                });
+                if (!list.length) list = (all || []).filter(function (c) { return c && !c.nanoAssistant; });
+                return list;
             });
         };
         const show = function (chars) {
             chars = (Array.isArray(chars) ? chars : []).filter(function (c) {
                 return c && String(c.id) !== String(cid) && (c.name || c.id);
             });
-            if (!chars.length) { alert('还没有可发送的好友名片。先在聊天里让角色推荐好友，或添加角色后再试。'); return; }
+            if (!chars.length) { alert('你这边还没有其他角色可以推荐给TA。先在角色页添加其他角色，再回来用好友名片把你这边的好友推荐给TA。'); return; }
             const old = document.getElementById('friendCardPicker');
             if (old) old.remove();
             const ov = document.createElement('div');
@@ -442,7 +480,7 @@
             head.querySelector('button').onclick = function () { ov.remove(); };
             const sub = document.createElement('div');
             sub.style.cssText = 'padding:8px 16px 4px;font-size:11px;color:#8e8e93;line-height:1.5;';
-            sub.textContent = '发送后立即打开小窗；两个角色会在你不在场时私下聊，关闭小窗时归档并写入双方记忆。';
+            sub.textContent = '把你这边的好友名片推荐给' + (cname || 'TA') + '；发送后立即打开小窗，两个角色会在你不在场时私下聊，关闭小窗时归档并写入双方记忆。';
             const list = document.createElement('div');
             list.style.cssText = 'flex:1;overflow:auto;padding:6px 8px 18px;-webkit-overflow-scrolling:touch;';
             list.innerHTML = chars.sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || ''), 'zh'); }).map(function (c) {
@@ -468,8 +506,14 @@
             ov.addEventListener('click', function (e) { if (e.target === ov) ov.remove(); });
             document.body.appendChild(ov);
         };
-        if (mod && mod.getBoundChars) mod.getBoundChars().then(show).catch(function () { show([]); });
-        else show([]);
+        if (mod && mod.getBoundChars) {
+            mod.getBoundChars().then(function (list) {
+                if (Array.isArray(list) && list.length) show(list);
+                else loadCharsFallback().then(show).catch(function () { show([]); });
+            }).catch(function () { loadCharsFallback().then(show).catch(function () { show([]); }); });
+        } else {
+            loadCharsFallback().then(show).catch(function () { show([]); });
+        }
     }
 
     function handleAction(action) {
@@ -624,11 +668,16 @@
                         source: 'chat_inner'
                     }, '*');
                 } else {
+                    let qsSolo = '';
                     try {
-                        const cid = new URLSearchParams(window.location.search).get('chat');
+                        const sp = new URLSearchParams(window.location.search);
+                        const cid = sp.get('chat');
+                        const nm = sp.get('name');
                         if (window.NanoOnlineHandoff) window.NanoOnlineHandoff(cid, 24);
+                        if (cid) qsSolo += 'chat=' + encodeURIComponent(cid);
+                        if (nm) qsSolo += (qsSolo ? '&' : '') + 'name=' + encodeURIComponent(nm);
                     } catch (e) {}
-                    window.location.href = 'offline.html?v=202620a&from=online';
+                    window.location.href = 'offline.html?' + (qsSolo ? qsSolo + '&' : '') + 'v=202620a&from=online';
                 }
                 break;
             case 'familycard':

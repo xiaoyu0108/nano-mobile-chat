@@ -251,25 +251,93 @@
         }).catch(function() { return null; });
     }
 
+    // 写入 IndexedDB 时比对 rev：旧页面/旧缓存晚到，不能覆盖更新的世界书数据。
     function wbIdbPut(data) {
         return openWBDb().then(function(db) {
             return new Promise(function(resolve) {
                 try {
                     var tx = db.transaction(WB_STORE, 'readwrite');
-                    tx.objectStore(WB_STORE).put({ key: 'data', value: data });
-                    tx.oncomplete = function() { resolve(); };
-                    tx.onerror = function() { resolve(); };
-                } catch (e) { resolve(); }
+                    var store = tx.objectStore(WB_STORE);
+                    var g = store.get('data');
+                    var allow = false;
+                    g.onsuccess = function() {
+                        var cur = g.result ? g.result.value : null;
+                        var curRev = cur ? (Number(cur.rev) || 0) : 0;
+                        var newRev = Number(data && data.rev) || 0;
+                        if (cur && newRev < curRev) { allow = false; return; }
+                        allow = true;
+                        if (cur && cur !== data) {
+                            try {
+                                var curFiles = Array.isArray(cur.files) ? cur.files.length : 0;
+                                var newFiles = Array.isArray(data.files) ? data.files.length : 0;
+                                if (curFiles && curRev && newRev === curRev) {
+                                    // 同一版本且数据不同：保留较丰富的一份，避免空数据覆盖。
+                                    if (newFiles < curFiles) { allow = false; return; }
+                                }
+                            } catch (e) {}
+                        }
+                        if (allow) store.put({ key: 'data', value: data });
+                    };
+                    tx.oncomplete = function() { resolve(allow); };
+                    tx.onerror = function() { resolve(false); };
+                    tx.onabort = function() { resolve(false); };
+                } catch (e) { resolve(false); }
             });
-        }).catch(function() {});
+        }).catch(function() { return false; });
+    }
+
+    var lastRev = 0;
+    function nextRev() {
+        var now = Date.now();
+        lastRev = Math.max(now, lastRev + 1);
+        return lastRev;
     }
 
     function saveData(d) {
+        if (!d) return;
         normalizeWorldbookFiles(d);
+        d.rev = nextRev();
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
         } catch (e) {}
         wbIdbPut(d);
+    }
+
+    // 合并两份世界书数据（localStorage 缓存与 IndexedDB 真数据）：
+    // 优先采用 rev 更新的一份；没有 rev 的旧数据按文件并集合并，避免任何一边把另一边清空。
+    function mergeWorldbookDocs(a, b) {
+        var valid = function(x) { return !!(x && Array.isArray(x.files)); };
+        if (!valid(a)) return valid(b) ? b : null;
+        if (!valid(b)) return a;
+        var ra = Number(a.rev) || 0, rb = Number(b.rev) || 0;
+        if (ra || rb) {
+            if (ra > rb) return a;
+            if (rb > ra) return b;
+        }
+        // 同 rev / 均无 rev：文件数多者优先；数量相同时合并。
+        var fa = a.files.length, fb = b.files.length;
+        if (fa !== fb) return fa > fb ? a : b;
+        if (!fa) return { groups: a.groups || b.groups || [], files: [], rev: Math.max(ra, rb) };
+        try {
+            if (JSON.stringify(a) === JSON.stringify(b)) return a;
+        } catch (e) {}
+        var base = rb >= ra ? b : a;
+        var other = base === a ? b : a;
+        var out = JSON.parse(JSON.stringify(base));
+        if (!Array.isArray(out.groups)) out.groups = [];
+        var groups = out.groups;
+        (other.groups || []).forEach(function(g) {
+            if (g && !groups.some(function(x) { return x && String(x.id) === String(g.id); })) groups.push(g);
+        });
+        var byId = {};
+        out.files.forEach(function(f) { if (f && f.id != null) byId[String(f.id)] = f; });
+        (other.files || []).forEach(function(f) {
+            if (!f) return;
+            var key = String(f.id);
+            if (!byId[key]) { out.files.push(f); byId[key] = f; }
+        });
+        out.rev = Math.max(ra, rb, Date.now());
+        return out;
     }
 
     // ============================================================
@@ -283,7 +351,8 @@
             var raw = localStorage.getItem(STORAGE_KEY);
             if (raw) {
                 var parsed = JSON.parse(raw);
-                if (parsed && parsed.groups && parsed.files) {
+                if (parsed && Array.isArray(parsed.files)) {
+                    if (!Array.isArray(parsed.groups)) parsed.groups = [];
                     console.log('⚡ 从 localStorage 加载，共 ' + parsed.files.length + ' 个世界书');
                     return parsed;
                 }
@@ -316,68 +385,66 @@
     }
 
     var cachedData = loadDataSync();
-
-    if (cachedData) {
-        data = cachedData;
-        normalizeWorldbookFiles(data);
-        if (ensureBuiltinWB()) { try { saveData(data); } catch (e) {} }
+    var didRender = false;
+    function firstRender() {
+        if (didRender) return;
         isLoading = false;
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', function() { render(); });
         } else {
             render();
         }
+        didRender = true;
+    }
+
+    if (cachedData) {
+        data = cachedData;
+        normalizeWorldbookFiles(data);
+        // 先把缓存画出来（秒开），但绝不能拿旧缓存去覆盖 IndexedDB 里的新数据。
+        firstRender();
         console.log('⚡ 页面秒开，共 ' + data.files.length + ' 个世界书');
-        // 秒开之后再用 IndexedDB 校准一次：角色页导入的角色卡世界书是写进 IDB 的，
-        // localStorage 缓存可能过期，这里静默刷新，保证“新世界书”能立刻看到。
-        wbIdbGet().then(function(d) {
-            if (d && d.groups && Array.isArray(d.files) && data) {
-                var same = false;
-                try { same = JSON.stringify(d) === JSON.stringify(data); } catch (e) {}
-                if (!same) {
-                    data = d;
-                    normalizeWorldbookFiles(data);
-                    if (ensureBuiltinWB()) { try { saveData(data); } catch (e) {} }
-                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
-                    render();
-                }
-            }
-        }).catch(function() {});
     } else {
         console.log('⏳ localStorage 为空，从 IndexedDB 加载...');
         data = JSON.parse(JSON.stringify(defaultData));
         ensureBuiltinWB();
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', function() { render(); });
-        } else {
-            render();
-        }
-        wbIdbGet().then(function(d) {
-            if (d && d.groups) {
-                data = d;
-                normalizeWorldbookFiles(data);
-                if (ensureBuiltinWB()) { try { saveData(data); } catch (e) {} }
-                try {
-                    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-                    console.log('💾 已写入 localStorage 缓存，共 ' + data.files.length + ' 个世界书');
-                } catch (e) {}
-                isLoading = false;
-                render();
-            } else {
-                data = JSON.parse(JSON.stringify(defaultData));
-                ensureBuiltinWB();
-                saveData(data);
-                isLoading = false;
-                render();
-            }
-        }).catch(function() {
+        firstRender();
+    }
+
+    // 以 IndexedDB 为准做一次校准/合并：较新的 rev 胜出；旧数据按文件并集合并，
+    // 不会因为 localStorage 写入失败/缓存过期而把世界书全部清空。
+    wbIdbGet().then(function(d) {
+        var local = loadDataSync();
+        var merged = mergeWorldbookDocs(d, local);
+        if (!merged) {
+            // 两份来源都为空（首次使用）才创建默认数据并存盘。
             data = JSON.parse(JSON.stringify(defaultData));
             ensureBuiltinWB();
             saveData(data);
-            isLoading = false;
             render();
-        });
-    }
+            return;
+        }
+        normalizeWorldbookFiles(merged);
+        if (ensureBuiltinWB()) { /* 内置书只加在内存里，下面统一保存 */ }
+        var same = false;
+        try { same = JSON.stringify(merged) === JSON.stringify(data); } catch (e) {}
+        if (d && JSON.stringify(d) === JSON.stringify(merged)) {
+            try { same = same && JSON.stringify(merged) === JSON.stringify(data); } catch (e) {}
+        }
+        data = merged;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) {}
+        if (!same || !Number(data.rev)) {
+            saveData(data);
+        }
+        render();
+        console.log('💾 世界书已与 IndexedDB 校准，共 ' + data.files.length + ' 个世界书');
+    }).catch(function() {
+        // 读取 IDB 失败时只保留已有缓存/内存数据，不再拿空数据覆盖存储。
+        if (!data || !Array.isArray(data.files) || !data.files.length) {
+            data = JSON.parse(JSON.stringify(defaultData));
+            ensureBuiltinWB();
+            render();
+        }
+    });
 
     // ============================================================
     // 工具函数

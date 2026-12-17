@@ -4134,6 +4134,12 @@
         /* 发完朋友圈后立刻让角色和熟人 NPC 来互动，不用手动点刷新。
            静默生成：失败不弹大窗，评论区之后仍可手动刷新。 */
         if (!editId) {
+            // 发朋友圈后偶尔有陌生人通过好友申请来加你（会出现在 Meet）
+            try {
+                if (window.NanoFriend && window.NanoFriend.addSocialStranger && Math.random() < 0.32) {
+                    window.NanoFriend.addSocialStranger('moments', text || '图片动态');
+                }
+            } catch (e) {}
             setTimeout(function () {
                 try {
                     if (typeof window.triggerPostRefresh === 'function') {

@@ -23,11 +23,13 @@ const APP_CATEGORIES = [
     {
         id: 'chat', label: '单聊', color: '#007aff',
         ls: ['chat_messages_', 'chat_hot_', 'chat_setting_', 'chat_reply_pending_', 'chat_req_', 'chat_api_result_', 'chat_cleared_', 'nano_pinned_data', 'nano_cot_presets', 'nano_moment_img_round_', 'nano_auto_pending_msgs',
-            'nano_chat_sessions_', 'nano_chat_mode_', 'nano_chat_prefill_', 'nano_current_session', 'nano_last_chat', 'nano_last_ai_', 'nano_last_preview_', 'nano_last_chat_photo_', 'nano_recent_text_', 'nano_char_sharing', 'nano_heart_', 'nano_trans_'],
+            'nano_chat_sessions_', 'nano_chat_mode_', 'nano_chat_prefill_', 'nano_current_session', 'nano_last_chat', 'nano_last_ai_', 'nano_last_preview_', 'nano_last_chat_photo_', 'nano_recent_text_', 'nano_char_sharing', 'nano_heart_', 'nano_trans_',
+            'nano_chat_presets_', 'nano_last_prompt_debug_v1', 'nano_char_state_v1_'],
         idb: [
             { db: 'localforage', store: 'keyvaluepairs', key: ['chat_messages_', 'chat_hot_', 'chat_setting_'] },
             { db: 'nano_vector_memory_db', store: 'chat_messages' },
-            { db: 'nano_vector_memory_db', store: 'chat_state' }
+            { db: 'nano_vector_memory_db', store: 'chat_state' },
+            { db: 'nano_app_storage', store: 'kv', key: ['nano_chat_presets_v1', 'nano_last_prompt_debug_v1'] }
         ]
     },
     {
