@@ -1076,7 +1076,7 @@
   try {
     if (!window.NanoApiLogs) {
       var logScript = document.createElement('script');
-      logScript.src = root + 'js/api-logs.js?v=20261023b';
+      logScript.src = root + 'js/api-logs.js?v=20261218a';
       logScript.async = false;
       (document.head || document.documentElement).appendChild(logScript);
     }

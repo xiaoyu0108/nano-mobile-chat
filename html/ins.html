@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script defer src="../js/nano-runtime.js?v=20261214f"></script>
+<script defer src="../js/nano-runtime.js?v=20261218a"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Forum</title>
-<link rel="stylesheet" href="../css/ins.css?v=20261216a">
+<link rel="stylesheet" href="../css/ins.css?v=20261218b">
 <script defer src="../js/appearance.js?v=20261217d"></script>
 <script defer src="../js/nano-gallery.js?v=20261207a"></script>
 </head>
@@ -186,8 +186,6 @@
         <div class="extra-fields" id="chainFields" hidden>
           <input id="chainTitle" maxlength="40" placeholder="接龙名称，例如：周末聚餐接龙">
         </div>
-        <div class="extra-check-title">提醒谁看（勾选后必须互动）</div>
-        <div class="must-char-list" id="mustCharList"></div>
       </details>
       <div class="publish-pane active" id="paneImage">
         <div class="media-pick" id="mediaPick" onclick="document.getElementById('mediaInput').click()">
@@ -218,6 +216,26 @@
         </div>
         <button class="publish-btn" onclick="publishPost('text')">发布</button>
       </div>
+      <div class="publish-visibility">
+        <div class="publish-vis-head">
+          <div class="publish-vis-title">提醒谁看</div>
+          <div class="publish-vis-desc">添加的 char 必须出现在评论区</div>
+        </div>
+        <div class="vis-char-add">
+          <select id="mustCharSelect"></select>
+          <button type="button" class="vis-char-add-btn" onclick="addMustChar()">添加</button>
+        </div>
+        <div class="must-char-list" id="mustCharList"></div>
+        <div class="publish-vis-head">
+          <div class="publish-vis-title">谁不能看</div>
+          <div class="publish-vis-desc">屏蔽后不会出现在评论区</div>
+        </div>
+        <div class="vis-char-add">
+          <select id="hideCharSelect"></select>
+          <button type="button" class="vis-char-add-btn hide" onclick="addHideChar()">添加</button>
+        </div>
+        <div class="must-char-list hide-char-list" id="hideCharList"></div>
+      </div>
     </div>
   </div>
 </section>
@@ -226,7 +244,7 @@
 <button class="nav-item active" onclick="go('home',this)"><svg class="icon nav-icon" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></button>
 <button class="nav-item" onclick="go('search',this)"><svg class="icon nav-icon" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.5"/><path d="m16 16 5 5"/></svg></button>
 <button class="nav-item" onclick="openPublish()"><span class="compose"><svg class="icon" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8M8 12h8"/></svg></span></button>
-<button class="nav-item" onclick="go('dm',this)"><svg class="icon nav-icon" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></button>
+<button class="nav-item dm-nav-btn" id="dmNavBtn" onclick="go('dm',this)"><svg class="icon nav-icon" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg><span class="dm-unread-dot" id="dmUnreadDot"></span></button>
 <button class="nav-item" onclick="go('profile',this)"><div class="nav-avatar letter-avatar me" id="navAvatarLetter" style="width:25px;height:25px;font-size:12px">你</div></button>
 </nav>
 <!-- 编辑资料弹窗 -->
@@ -453,7 +471,7 @@
 <script defer src="../js/social-graph.js?v=20261123a"></script>
 <script defer src="../js/album-store.js?v=20261216a"></script>
 <script defer src="../js/nano-character-prefs.js?v=20261221g"></script>
-<script defer src="../js/ins.js?v=20261217c"></script>
+<script defer src="../js/ins.js?v=20261218b"></script>
 <script defer src="../js/api-float.js?v=20261210a"></script>
 <script defer src="../js/nano-notify.js?v=20261112a"></script>
 <script defer src="../js/reroll-reason.js?v=20261204a"></script>

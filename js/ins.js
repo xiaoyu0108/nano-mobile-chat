@@ -208,6 +208,20 @@ function insIsMyName(n) {
   if (normName(n) === normName(userProfile.name)) return true;
   return insAltAccounts.some(a => a && normName(a.name) === normName(n));
 }
+function insPostOwnerName(post) {
+  if (post && (post.accountIsAlt || (post.accountId && String(post.accountId) !== 'main'))) {
+    return post.user || '';
+  }
+  return userProfile.name || '';
+}
+function insIdentityBlock() {
+  const acc = currentInsAccount();
+  if (activeInsAltId) {
+    const s = String(acc.setting || acc.bio || '').trim();
+    return '【用户的小号身份】账号名「' + (acc.name || '') + '」' + (s ? ('，人设：' + s.slice(0, 600)) : '') + '。这是用户的马甲，不是大号「' + userProfile.name + '」；不要把 TA 当成大号本人，也不要提大号的名字、称呼或与大号的共同经历。';
+  }
+  return userPersonaBlock();
+}
 function insAltByName(n) {
   return insAltAccounts.find(a => a && normName(a.name) === normName(n)) || null;
 }
@@ -1299,7 +1313,7 @@ async function refreshComments() {
     }
     let newCount = 0;
     try {
-      const socialContext = isUserAuthor ? await loadUserPostSocialContext(allChars) : '';
+      const socialContext = (isUserAuthor && !post.accountIsAlt) ? await loadUserPostSocialContext(allChars) : '';
       newCount = await generateCommentsForPost(post, bound, npcs, strangers, 10, socialContext);
     } catch (e) {
       // 旧评论一直保留着，生成失败也不用回滚任何内容。
@@ -1465,8 +1479,7 @@ function doShare(chatId, name) {
     postPoll: p.poll || null,
     postChain: p.chain || null
   };
-  if (!chatHistories[chatId]) chatHistories[chatId] = [];
-  chatHistories[chatId].push(shareMsg);
+    insHist(chatId).push(shareMsg);
 
   saveInsChatState();
   // 分享只负责把帖子卡片发过去，不再自动调用 API 让 TA 立刻回复。
@@ -2270,12 +2283,12 @@ function postParticipantNames(post) {
 // char 之间绝对不互动：只有用户本人发的帖子，char 才能以评论者身份出现。
 function buildCommenterPool(post, bound, npcs, strangers) {
   const authorName = post && post.user;
-  const isUserAuthor = normName(authorName) === normName(userProfile.name);
+  const isUserAuthor = insIsMinePost(post) || normName(authorName) === normName(userProfile.name);
   // 用全部角色判断「是不是 char」，避免某个其它 char 不在本次 bound 里就漏进评论区。
   const charNameSet = new Set(getSelectableChars().map(c => c && c.name).filter(Boolean).map(normName));
   const pool = [], seen = {};
   function add(n) {
-    if (!n || normName(n) === normName(userProfile.name) || seen[normName(n)]) return;
+    if (!n || insIsMyName(n) || seen[normName(n)]) return;
     seen[normName(n)] = 1; pool.push(n);
   }
   if (authorName) add(authorName);
@@ -2297,7 +2310,7 @@ function buildCommenterPool(post, bound, npcs, strangers) {
 
 function filterInsKnownReplies(list, post, bound, npcs, strangers) {
   const authorName = post && post.user;
-  const isUserAuthor = normName(authorName) === normName(userProfile.name);
+  const isUserAuthor = insIsMinePost(post) || normName(authorName) === normName(userProfile.name);
   const charNameSet = new Set(getSelectableChars().map(c => c && c.name).filter(Boolean).map(normName));
   return (list || []).filter(c => {
     if (!c || !c.user) return false;
@@ -2361,10 +2374,28 @@ function insContactByName(name) {
   return friends.concat(strangers).find(function (c) { return c && normName(c.name) === n; }) || null;
 }
 
+function insBlockedKeySet(post) {
+  const keys = new Set();
+  ((post && post.hideChars) || []).forEach(function (m) {
+    if (!m) return;
+    if (typeof m === 'string') { keys.add(normName(m)); keys.add(String(m)); return; }
+    if (m.name) keys.add(normName(m.name));
+    if (m.id != null) { keys.add(String(m.id)); keys.add(normName(m.id)); }
+  });
+  return keys;
+}
+function insNameBlocked(keys, name) {
+  if (!keys || !keys.size || !name) return false;
+  return keys.has(normName(name)) || keys.has(String(name));
+}
+
 function applyInsReplyExtras(post, extras, pool) {
   const voted = [];
   const joined = [];
   const dmContacts = [];
+  const blocked = insBlockedKeySet(post);
+  const allChars = getSelectableChars();
+  const charNameSet = new Set(allChars.map(function (c) { return c && c.name; }).filter(Boolean).map(normName));
   const allowed = new Set();
   (pool || []).forEach(function (n) { if (n) allowed.add(normName(n)); });
   (post.comments || []).forEach(function (c) { if (c && c.user) allowed.add(normName(c.user)); });
@@ -2372,14 +2403,21 @@ function applyInsReplyExtras(post, extras, pool) {
   if (post.accountIsAlt) {
     const alt = insAltAccounts.find(function (a) { return String(a.id) === String(post.accountId); });
     altKnown = new Set((post.accountKnownCharIds || (alt && alt.knownCharIds) || []).map(function (x) {
-      const c = getSelectableChars().find(function (y) { return String(y.id) === String(x) || String(y.name) === String(x); });
+      const c = allChars.find(function (y) { return String(y.id) === String(x) || String(y.name) === String(x); });
       return normName(c ? c.name : x);
     }));
   }
   const okayName = function (n) {
     if (!n || insIsMyName(n)) return false;
-    if (altKnown && !altKnown.has(normName(n))) return false;
-    return allowed.has(normName(n)) || !!insContactByName(n);
+    if (insNameBlocked(blocked, n)) return false;
+    const isChar = charNameSet.has(normName(n));
+    if (isChar) {
+      if (altKnown && !altKnown.has(normName(n))) return false;
+      return allowed.has(normName(n)) || !!insContactByName(n);
+    }
+    if (isGenericNpcName(n)) return false;
+    // 非 char（NPC/陌生网友）：名单里的或模型现场虚构的都可以私信，后续按新陌生人建档。
+    return true;
   };
   if (post.poll && Array.isArray(post.poll.options)) {
     (extras.votes || []).slice(0, 3).forEach(function (line) {
@@ -2415,12 +2453,23 @@ function applyInsReplyExtras(post, extras, pool) {
     const name = String(parts[0] || '').trim();
     const text = String(parts.slice(1).join('|') || '').trim();
     if (!okayName(name) || !text) return;
-    const contact = insContactByName(name);
-    if (!contact) return;
-    if (!chatHistories[contact.id]) chatHistories[contact.id] = [];
-    chatHistories[contact.id].push({ from: 'in', type: 'text', text: text });
+    let contact = insContactByName(name);
+    if (!contact) {
+      if (charNameSet.has(normName(name))) return;
+      contact = {
+        id: 's_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+        name: name, handle: '@' + normName(name).toLowerCase(),
+        preview: text.slice(0, 40), time: '刚刚', verified: false,
+        setting: '', gender: ''
+      };
+      strangers.push(contact);
+      insHist(contact.id);
+      if (strangers.length > 40) strangers = strangers.slice(0, 40);
+    }
+    insHist(contact.id).push({ from: 'in', type: 'text', text: text });
     contact.preview = text;
     contact.time = '刚刚';
+    if (!insIsReadingChat(contact.id)) insMarkUnread(contact.id);
     dmContacts.push(contact);
   });
   if (voted.length || joined.length || dmContacts.length) {
@@ -2459,7 +2508,7 @@ function filterCommentList(list, authorName, allowedNames, existingNames) {
       // 名单不足时允许模型现场虚构 NPC/网友，避免为了花名册再单独调用一次 API。
       canonUser = rawUser;
     }
-    if (normName(canonUser) === normName(userProfile.name)) return;
+    if (insIsMyName(canonUser)) return;
     let text = String(c.text || '').trim();
     let to = c.toUser;
     if (!to) {
@@ -2473,7 +2522,7 @@ function filterCommentList(list, authorName, allowedNames, existingNames) {
       if (!resolvedTo) {
         const rawTo = String(to || '').trim().replace(/^@+/, '');
         const knownChar = getSelectableChars().some(function (ch) { return ch && normName(ch.name) === normName(rawTo); });
-        if (rawTo && normName(rawTo) !== normName(userProfile.name) && !knownChar && !isGenericNpcName(rawTo)) {
+        if (rawTo && !insIsMyName(rawTo) && !knownChar && !isGenericNpcName(rawTo)) {
           resolvedTo = rawTo;
         }
       }
@@ -2486,7 +2535,7 @@ function filterCommentList(list, authorName, allowedNames, existingNames) {
 
 // 找到用户在这条帖子下回复过的人（用于刷新时强制对方回应）
 function insUserReplyTargets(post) {
-  const uk = normName(userProfile.name);
+  const uk = normName(insPostOwnerName(post));
   const targets = [];
   (post.comments || []).forEach(c => {
     if (!c) return;
@@ -2499,13 +2548,13 @@ function insUserReplyTargets(post) {
   return targets;
 }
 function insHasUserComment(post) {
-  const uk = normName(userProfile.name);
+  const uk = normName(insPostOwnerName(post));
   return (post.comments || []).some(c => c && (normName(c.user) === uk || (c.replies || []).some(r => r && normName(r.user) === uk)));
 }
 // 用户在这条帖子下的每条评论/回复，按时间顺序配对后，返回还没被回应的那些。
 // 一条回复只抵消一条用户评论，避免用户连发多条时只回第一条。
 function insPendingUserComments(post) {
-  const uk = normName(userProfile.name);
+  const uk = normName(insPostOwnerName(post));
   const out = [];
   ((post && post.comments) || []).forEach(c => {
     if (!c) return;
@@ -2538,7 +2587,8 @@ function insUserCommentTexts(post) {
 async function ensureInsUserReplies(post, parsed, pool, persona, pending) {
   const list = Array.isArray(pending) ? pending : insPendingUserComments(post);
   if (!list.length) return parsed;
-  const uk = normName(userProfile.name);
+  const ownerName = insPostOwnerName(post);
+  const uk = normName(ownerName);
   const poolNames = (pool || []).filter(n => n && normName(n) !== uk);
   const authorName = post.user;
   function knownName(n) {
@@ -2566,7 +2616,7 @@ async function ensureInsUserReplies(post, parsed, pool, persona, pending) {
     if (hit > -1) { used[hit] = 1; return; }
     out.push({
       user: expected,
-      toUser: userProfile.name,
+      toUser: ownerName,
       text: localReplies[(pi + Math.floor(Math.random() * localReplies.length)) % localReplies.length]
     });
   });
@@ -2608,7 +2658,7 @@ function appendInteractions(post, parsed, npcPool, pendingUser) {
     if (!c || !c.user || !String(c.text || '').trim()) return;
     if (!c.toUser || normName(c.toUser) === normName(c.user)) return;
     const to = c.toUser;
-    const isToUser = normName(to) === normName(userProfile.name);
+    const isToUser = normName(to) === normName(insPostOwnerName(post));
     let target = null;
     // 回复用户：按待回复队列一一对应到那条用户评论所在的楼层。
     if (isToUser && pendingQueue.length) {
@@ -2667,13 +2717,13 @@ function sanitizeCharInteractionsIns() {
   (posts || []).forEach(p => {
     if (!p) return;
     const authorIsChar = charSet.has(normName(p.user));
-    const isUserPost = normName(p.user) === normName(userProfile.name);
+    const isUserPost = insIsMinePost(p) || insIsMyName(p.user);
     // 要删掉一条评论时，把用户/作者在它下面的回复救出来，避免连用户自己发的内容一起消失。
     const rescueUserReplies = function(c) {
       (c && c.replies || []).forEach(r => {
         if (!r || r.__drop || r.__rescued) return;
         const ru = normName(r.user);
-        if (ru !== normName(userProfile.name) && !(authorIsChar && ru === normName(p.user))) return;
+        if (!insIsMyName(r.user) && !(authorIsChar && ru === normName(p.user))) return;
         r.__rescued = true;
         p.comments.push({
           id: 'c_rescue_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -2736,27 +2786,49 @@ function sanitizeCharInteractionsIns() {
 }
 
 async function generateCommentsForPost(post, bound, npcs, strangers, limit, socialContext) {
-  // 小号只让绑定的 char 互动；被「提醒谁看」选中的 char 必须加入。
-  const __must = Array.isArray(post.mustChars) ? post.mustChars : [];
+  // 小号只让绑定的 char 互动；被「提醒谁看」选中的 char 必须加入；被「谁不能看」屏蔽的 char 不出现。
+  const __blocked = insBlockedKeySet(post);
+  const __allChars = getSelectableChars();
+  const __charNameSet = new Set(__allChars.map(function (c) { return c && c.name; }).filter(Boolean).map(normName));
+  const __mustAll = (Array.isArray(post.mustChars) ? post.mustChars : []).filter(function (m) {
+    if (!m) return false;
+    return !insNameBlocked(__blocked, m.name || m.id) && !insNameBlocked(__blocked, m.id);
+  });
+  const __must = __mustAll;
   const __mustIds = new Set(__must.map(function (m) { return String((m && (m.id || m.name)) || ''); }));
   const __postAlt = post.accountIsAlt
     ? (insAltAccounts.find(function (a) { return String(a.id) === String(post.accountId); }) || currentInsAccount())
     : null;
   if (__postAlt) {
     const __known = new Set((__postAlt.knownCharIds || []).map(String));
-    const __all = getSelectableChars();
-    bound = __all.filter(function (c) {
+    bound = __allChars.filter(function (c) {
+      if (!c || !c.name) return false;
+      if (insNameBlocked(__blocked, c.name) || insNameBlocked(__blocked, c.id)) return false;
       const id = String(c.id || c.name);
       return __known.has(id) || __known.has(String(c.name)) || __mustIds.has(id) || __mustIds.has(String(c.name));
     });
-    // 小号帖只让「认识这个小号」的 char 互动，不掺 NPC / 陌生网友。
-    npcs = [];
-    strangers = [];
+  } else {
+    bound = (bound || []).filter(function (c) {
+      return c && c.name && !insNameBlocked(__blocked, c.name) && !insNameBlocked(__blocked, c.id);
+    });
   }
-  const pool = buildCommenterPool(post, bound, npcs, strangers);
+  npcs = (npcs || []).filter(function (n) { return n && n.name && !insNameBlocked(__blocked, n.name); });
+  strangers = (strangers || []).filter(function (n) { return n && n.name && !insNameBlocked(__blocked, n.name); });
+  const pool = buildCommenterPool(post, bound, npcs, strangers).filter(function (n) {
+    return !insNameBlocked(__blocked, n);
+  }).filter(function (n) {
+    // 小号帖：未绑定的 char 不能混进来（NPC/陌生网友可以）。
+    if (!__postAlt) return true;
+    if (!__charNameSet.has(normName(n))) return true;
+    const idMatch = __allChars.some(function (c) {
+      if (!c || normName(c.name) !== normName(n)) return false;
+      const id = String(c.id || c.name);
+      return (__postAlt.knownCharIds || []).map(String).indexOf(id) > -1 || __mustIds.has(id) || __mustIds.has(String(c.name));
+    });
+    return idMatch && !insIsMyName(n);
+  });
   if (!pool.length) return 0;
   let canInvent = pool.filter(n => normName(n) !== normName(post.user) && !insIsMyName(n)).length < 3;
-  if (__postAlt) canInvent = false;
   const persona = buildPersonaBlock((bound || []).concat(npcs || []).concat(strangers || []));
   const existing = (post.comments || []).slice(-30).map(formatCommentLine).join('\n');
   const existingNames = postParticipantNames(post);
@@ -2769,10 +2841,10 @@ async function generateCommentsForPost(post, bound, npcs, strangers, limit, soci
   const userTargets = pendingUser.map(c => c.target)
     .filter((n, i, arr) => n && !insIsMyName(n) && arr.indexOf(n) === i);
   let system = '你是一个真实的人类，请同时扮演多个角色以及平台上的普通网友，在社交平台评论区自然地聊天。严格贴合各自人设、关系与世界书，保持活人感，绝不 OOC，禁止 AI 腔、解释和出戏。这是公开平台，评论可以来自熟人也可以来自陌生人：熟人更随意、更亲近；陌生人更直接、更爱玩梗或质疑，而且陌生网友大多用网名/账号名，不必表现得很熟。评论要短、口语、碎片化，像随手打字：可以玩梗、只回一句、只发一个表情或问一个具体细节；不要长评、客套话和升华总结；也不要每条都用同一个梗、同一种句式或复述同一句话。绝不能替用户发言；只有评论区里真正发过评论的人才能被回复。所有角色均为成年人。' + GLOBAL_PLATFORM_NOTE + DIVERSE_PLATFORM_NOTE + ADULT_PLATFORM_NOTE;
-  let userMsg = userPersonaBlock() + '\n\n' + persona +
+  let userMsg = (__postAlt ? '' : userPersonaBlock()) + '\n\n' + persona +
     '\n\n【本帖子可以出现的评论者】\n' + pool.map(n => '· ' + n).join('\n') +
     (canInvent ? '\n名单不足时，你可以为作者现场虚构 2~4 个与 TA 可能认识的 NPC 或陌生网友名字（真实姓名或网名），但绝不能使用用户本人或其它已选角色。' : '') +
-    (socialContext ? ('\n\n【世界书 / 长期记忆 / 最近聊天里真实出现过的熟人与 NPC】\n' + socialContext + '\n请优先让其中与用户或角色真实认识的具体人物来评论（名字原样使用），不要把他们写成陌生人；没有合适的人时再虚构。') : '') +
+    ((!__postAlt && socialContext) ? ('\n\n【世界书 / 长期记忆 / 最近聊天里真实出现过的熟人与 NPC】\n' + socialContext + '\n请优先让其中与用户或角色真实认识的具体人物来评论（名字原样使用），不要把他们写成陌生人；没有合适的人时再虚构。') : '') +
     '\n\n【这条帖子（所有评论必须紧扣它的具体内容，禁止跑题）】\n作者：' + post.user +
     '\n标题：' + (post.title || '（无标题）') + '\n正文：' + (post.body || '（无正文）') +
     (function () {
@@ -2791,7 +2863,7 @@ async function generateCommentsForPost(post, bound, npcs, strangers, limit, soci
     '\n\n请生成 10 条左右（8~12 条）新的评论互动（数量要够，不要只写两三条；既要回复已有评论，也要有新的人加入）：\n' +
     '- 每条评论都要针对上面帖子的标题/正文/话题来写，可以引用其中的具体词、细节或观点，绝对不要跑题；\n' +
     (__postAlt
-      ? '- 除作者本人外，评论只能来自上面「知道小号的 char」，不要 NPC/陌生网友，也不要不知道小号的 char；\n'
+      ? '- 除作者本人外，评论可以来自上面「认识小号的 char」，也可以来自 NPC/陌生网友；但绝对不能出现不知道/未绑定的 char，也不要只有 char 私信而没有评论；\n'
       : '- 除作者本人外，至少 4 条评论必须来自 NPC/陌生网友，不能只有作者一个人说话；\n') +
     ((post.accountIsAlt || insIsMinePost(post))
       ? '- 绝对不能以用户身份（发帖人）发表评论；用户已经发过的评论保留，让角色/NPC/网友去回应它；\n'
@@ -2799,7 +2871,7 @@ async function generateCommentsForPost(post, bound, npcs, strangers, limit, soci
     (existingNames.length ? '- 必须包含「初始回复人」（上面已有评论里出现过的人）继续回帖；\n' : '') +
     (newPool.length ? '- 至少 2 条必须来自「新回复人」（上面的新回复人名单）首次加入讨论；\n' : '- 至少 2 条必须是此前没在这条评论区出现过的新评论者；\n') +
     (hasUserComment ? ('- 下面有 ' + pendingUser.length + ' 条待回复的用户评论：必须逐条各生成 1 条回复（U1、U2……一条都不能漏），禁止只回第一条，禁止把多条回复合并到同一条评论下面，也不要只在同一条评论下面连写几句；\n' +
-      '- 回复对象统一写「' + (userProfile.name || '用户') + '」，但内容必须分别针对对应的那条用户评论；按 U1→U2→… 的顺序输出这些回复；作者和其他网友也可以回复用户/互相接话；\n') : '') +
+      '- 回复对象统一写「' + (insPostOwnerName(post) || '用户') + '」，但内容必须分别针对对应的那条用户评论；按 U1→U2→… 的顺序输出这些回复；作者和其他网友也可以回复用户/互相接话；\n') : '') +
     '- 回复对象必须是这条帖子评论区里真正发过评论的人；作者本人在评论区没留言时，绝对不能写「回复作者」；不要回复只点赞的人；\n' +
     ((post.accountIsAlt || insIsMinePost(post))
       ? '- 角色可以评论用户；但 char 绝对不能回复、点名或评论另一个 char；NPC 可以评论任何参与者；\n'
@@ -2811,24 +2883,31 @@ async function generateCommentsForPost(post, bound, npcs, strangers, limit, soci
     + '在全部评论之后，可选追加下面这些互动段落；没有的段落直接省略（这些不算评论条数）：\n'
     + (post.poll ? '===投票互动===\n角色名|选项原文字（最多 3 条；必须是评论者名单里的人）\n' : '')
     + (post.chain ? '===接龙互动===\n角色名|接龙内容（最多 2 条；必须是评论者名单里的人）\n' : '')
-    + '===私信===\n角色名|私信内容（1~2 条；必须基于这条最新帖子，写给发帖人；小号帖只能让认识小号的 char 发）';
+    + '===私信===\n角色名|私信内容（1~2 条；必须基于这条最新帖子写给发帖人；可以来自 char，也可以来自平台上的陌生网友；小号帖不能由不知道小号的 char 发）';
   const __acc = __postAlt || currentInsAccount();
-  const __allChars = getSelectableChars();
   const __knownNames = (__acc.knownCharIds || []).map(function (id) {
     const c = __allChars.find(function (x) { return String(x.id) === String(id) || String(x.name) === String(id); });
     return c ? c.name : '';
   }).filter(Boolean);
   if (__postAlt) {
-    userMsg += '\n\n【账号身份 · 用户的小号】\n这是用户的小号「' + (__acc.name || post.user) + '」，不是大号。小号人设：' + String(__acc.setting || __acc.bio || '（无）').slice(0, 300) + '\n'
-      + '知道这个小号的 char：' + (__knownNames.join('、') || '（无）') + '。\n'
-      + '知道小号的 char 评论时要意识到“这可能是用户本人”，但用户不一定知道你知道；可以试探、意味深长、暗中接话，不要当众拆穿，除非剧情需要。\n'
-      + '不知道小号的 char 只把 TA 当普通网友，不许认出是用户，也不要用平时叫用户的称呼。\n'
-      + '同一个 char 不能同时用大号身份和小号身份评论；小号帖下只让知道小号的 char 出现。\n';
+    userMsg += '\n\n【账号身份 · 用户的小号】\n这是用户的小号「' + (__acc.name || post.user) + '」，不是大号。小号人设：' + String(__acc.setting || __acc.bio || '（无）').slice(0, 400) + '\n'
+      + '可互动的绑定 char：' + (__knownNames.join('、') || '（无）') + '。\n'
+      + '【关键】绑定的 char 默认不认识这个大号背后的人就是用户本人：把小号「' + (__acc.name || post.user) + '」当作平台上独立的人/普通网友来互动，严禁认出 TA 是用户、严禁使用大号「' + userProfile.name + '」的名字、称呼或与大号的共同经历，也不要点破“小号/大号”。\n'
+      + '只有在小号人设里明确写了“某个 char 已经认出/知道是我”时，那个 char 才可以知道；人设没写就一律当作不认识、不知道。\n'
+      + '同一个 char 不能同时用大号身份和小号身份评论；小号帖下只绑定 char、NPC 和陌生网友可以出现，未绑定 char 一律不出现。\n';
   } else {
     userMsg += '\n\n【账号身份】这是用户的大号「' + userProfile.name + '」，char 按平时和用户的关系评论。\n';
   }
   if (__must.length) {
     userMsg += '【必须互动】以下 char 必须至少评论一条，不能被忽略：' + __must.map(function (m) { return m.name || m.id; }).join('、') + '。\n';
+  }
+  if (__blocked.size) {
+    const __hideNames = [];
+    ((post.hideChars) || []).forEach(function (m) {
+      const nm = m && (m.name || m.id);
+      if (nm && __hideNames.indexOf(String(nm)) < 0) __hideNames.push(String(nm));
+    });
+    userMsg += '【已屏蔽 · 绝对不能出现】以下 char 被发帖人屏蔽，不能出现在评论区、回复、点赞、投票、接龙或私信里：' + __hideNames.join('、') + '。\n';
   }
   const __acctId = String(post.accountId || 'main');
   const __prevPosts = posts.filter(function (p) { return p && p.id !== post.id && String(p.accountId || 'main') === __acctId; }).slice(-3);
@@ -2852,26 +2931,40 @@ async function generateCommentsForPost(post, bound, npcs, strangers, limit, soci
   if (!raw) throw new Error('评论生成没有返回内容');
   const __sections = splitInsReplySections(raw);
   let parsed = filterInsKnownReplies(filterCommentList(parseCommentLines(__sections.commentText), post.user, pool, existingNames), post, bound, npcs, strangers);
+  // 被「谁不能看」屏蔽的 char 不能出现在评论区。
+  parsed = parsed.filter(c => c && !insNameBlocked(__blocked, c.user) && !insNameBlocked(__blocked, c.toUser));
   // 不做本地补评论：评论/投票/接龙/私信全部来自这一次 API 返回。
   const __extraApplied = applyInsReplyExtras(post, __sections, pool);
-  if (!parsed.length && !insHasUserComment(post) && !__extraApplied.voted.length && !__extraApplied.joined.length && !__extraApplied.dms.length) return 0;
+  if (!parsed.length && !__must.length && !insHasUserComment(post) && !__extraApplied.voted.length && !__extraApplied.joined.length && !__extraApplied.dms.length) return 0;
   const cap = Math.max(0, limit == null ? 10 : limit);
   // 截断时优先保留「回复用户」的条目，避免多条用户评论的回复被条数上限裁掉。
-  const uk = normName(userProfile.name);
+  const ownerNameForCap = insPostOwnerName(post);
+  const uk = normName(ownerNameForCap);
   const toUserReplies = parsed.filter(c => c && normName(c.toUser || '') === uk);
   const restParsed = parsed.filter(c => !(c && normName(c.toUser || '') === uk));
   parsed = restParsed.slice(0, Math.max(0, cap - toUserReplies.length)).concat(toUserReplies);
+  // 「提醒谁看」：勾选的 char 必须出现在评论区，模型漏掉时本地补一条紧贴帖子内容的评论。
+  __must.forEach(function (m) {
+    const nm = m && (m.name || m.id);
+    if (!nm || insIsMyName(nm) || insNameBlocked(__blocked, nm)) return;
+    if (parsed.some(function (c) { return normName(c.user) === normName(nm); })) return;
+    const src = String(post.title || post.body || '').replace(/\s+/g, ' ').trim();
+    const snippet = src ? ('「' + src.slice(0, 14) + '」这个我要说两句') : '来啦，这条我得留个言';
+    parsed.push({ user: nm, toUser: '', text: snippet });
+  });
   if (!parsed.length && !__extraApplied.dms.length) return 0;
   appendInteractions(post, parsed, (npcs || []).concat(strangers || []), pendingUser);
   // 用户发的帖子：所有绑定角色都应该来点赞/捧场，不能只有陌生人评论。
   try {
-    if (normName(post.user) === normName(userProfile.name)) {
+    const __isMyPost = post.accountIsAlt || insIsMinePost(post) || normName(post.user) === normName(userProfile.name);
+    if (__isMyPost) {
       if (!Array.isArray(post.likedBy)) post.likedBy = [];
       (bound || []).forEach(c => {
         if (!c || !c.name) return;
+        if (insNameBlocked(__blocked, c.name) || insNameBlocked(__blocked, c.id)) return;
         if (!post.likedBy.some(x => normName(x) === normName(c.name))) post.likedBy.push(c.name);
       });
-      post.likedBy = post.likedBy.slice(0, 10);
+      post.likedBy = post.likedBy.filter(n => !insNameBlocked(__blocked, n)).slice(0, 10);
       post.likes = Math.max(Number(post.likes) || 0, post.likedBy.length);
     }
   } catch (e) {}
@@ -3420,18 +3513,20 @@ async function refreshDMsSingleCall(friendPick, wantStrangers, silent) {
   const want = Math.max(0, parseInt(wantStrangers, 10) || 0);
   if (!pickedFriends.length && !want) return { friends: 0, strangers: 0 };
 
+  const accNow = currentInsAccount();
+  const myName = accNow.name || userProfile.name;
   const friendBlocks = pickedFriends.map(f => {
     const char = currentUserChars.find(c => c && (c.id === f.id || normName(c.name) === normName(f.name))) || {};
-    const hist = chatHistories[f.id] || [];
+    const hist = insHist(f.id);
     const recent = hist.filter(m => m.type !== 'post').slice(-6)
-      .map(m => (m.from === 'out' ? userProfile.name : f.name) + '：' + (m.text || ''))
+      .map(m => (m.from === 'out' ? myName : f.name) + '：' + (m.text || ''))
       .filter(Boolean).join('\n');
     return '◇ ' + f.name + (char.gender && char.gender !== '未知' ? ('（' + char.gender + '）') : '') + '\n' +
       ((char.setting && String(char.setting).trim()) ? String(char.setting).trim().slice(0, 500) : '（暂无详细设定，按名字与语境自然扮演）') +
       (recent ? ('\n最近聊天：\n' + recent) : '');
   }).join('\n\n');
 
-  const myPosts = posts.filter(p => p.user === userProfile.name);
+  const myPosts = posts.filter(p => insIsMinePost(p));
   const postText = myPosts.slice(0, 3).map(p => '· ' + (p.title || '') + ' ' + (p.body || '')).join('\n');
   const excludeNames = friends.map(f => f.name).concat(strangers.map(s => s.name));
   const excludeKeys = new Set(excludeNames.map(normName));
@@ -3442,7 +3537,8 @@ async function refreshDMsSingleCall(friendPick, wantStrangers, silent) {
     : '';
 
   const sys = '你正在同时扮演用户的好友和开放平台上的陌生网友，在社交 App 上给用户发主动私信。好友要贴合各自人设与最近聊天，口语化、自然；陌生网友是公开平台上看到用户后主动来搭话的人。所有人物均为成年人。' + GLOBAL_PLATFORM_NOTE + ADULT_PLATFORM_NOTE;
-  const userMsg = userPersonaBlock() +
+  const userMsg = insIdentityBlock() +
+    (activeInsAltId ? '\n注意：这个小号认识的好友默认不知道 TA 就是大号用户本人，不要提大号名字或大号共同经历；只有小号人设明确写了认出的才例外。' : '') +
     '\n\n【要主动发私信的好友】\n' + (friendBlocks || '（无）') +
     '\n\n【用户最近发的帖子】\n' + (postText || '（用户还没有发过帖子）') +
     '\n\n请一次生成：\n' +
@@ -3493,7 +3589,7 @@ async function refreshDMsSingleCall(friendPick, wantStrangers, silent) {
       const name = String(item.name || '').trim();
       const msg = String(item.message || item.text || '').trim();
       if (!name || !msg) continue;
-      if (isGenericNpcName(name) || normName(name) === normName(userProfile.name)) continue;
+      if (isGenericNpcName(name) || insIsMyName(name)) continue;
       const nk = normName(name);
       if (excludeKeys.has(nk)) continue;
       // 没勾选的 char / NPC / 小号不能被当成陌生网友冒出来。
@@ -3506,7 +3602,7 @@ async function refreshDMsSingleCall(friendPick, wantStrangers, silent) {
         setting: String(item.setting || '').trim(), gender: String(item.gender || '').trim()
       };
       strangers.push(stranger);
-      chatHistories[id] = [];
+      insHist(id);
       let preview = await deliverIncoming(id, msg.slice(0, 160));
       const st = await maybePushSticker(id, 0.5);
       if (st) preview = st;
@@ -3542,7 +3638,7 @@ function parseStrangers(raw, exclude) {
     const message = String(n.message || n.text || '').trim();
     if (!name || !message) return;
     if (isGenericNpcName(name)) return;
-    if (normName(name) === normName(userProfile.name)) return;
+    if (insIsMyName(name)) return;
     if (ex.indexOf(normName(name)) > -1 || seen[normName(name)]) return;
     seen[normName(name)] = 1;
     out.push({ name: name, message: message.slice(0, 120), setting: String(n.setting || '').trim(), gender: String(n.gender || '').trim() });
@@ -3552,11 +3648,10 @@ function parseStrangers(raw, exclude) {
 
 async function refreshStrangerDMs(silent, count) {
   const wantCount = Math.max(1, parseInt(count, 10) || 6);
-  const myPosts = posts.filter(p => p.user === userProfile.name);
+  const myPosts = posts.filter(p => insIsMinePost(p));
   const bound = getSelectableChars();
   const persona = buildPersonaBlock(bound.slice(0, 3));
-  const userSetting = userProfile.setting || userProfile.bio || '';
-  const userPersona = userSetting ? ('【用户本人的人设】\n' + String(userSetting).slice(0, 600) + '\n') : '';
+  const userPersona = insIdentityBlock() + '\n';
   const postText = myPosts.slice(0, 3).map(p => '· ' + (p.title || '') + ' ' + (p.body || '')).join('\n');
   const exclude = friends.map(f => f.name).concat(strangers.map(s => s.name));
 
@@ -3569,7 +3664,7 @@ async function refreshStrangerDMs(silent, count) {
   const sys = '你是一个社交论坛的陌生用户群体。请扮演多个真实感的陌生人，他们在论坛上看到用户后主动发私信。贴合用户的人设与世界书，口语化、自然，不要 AI 腔。所有人物均为成年人。' + ADULT_PLATFORM_NOTE;
   const userMsg = userPersona + persona +
     '\n\n【用户发的帖子】\n' + (postText || '（用户还没有发过帖子）') +
-    '\n\n请生成 ' + wantCount + ' 个不同的陌生人给「' + userProfile.name + '」发的私信。\n' +
+    '\n\n请生成 ' + wantCount + ' 个不同的陌生人给「' + (currentInsAccount().name || userProfile.name) + '」发的私信。\n' +
     '要求：\n' +
     '- 名字要有真实网名逻辑：中国网友多用中文网名，外国网友用符合该国语言和文化习惯的网名/姓名；禁止随手敲无意义字母串（如 xkwq、asdf、zzz123），不要「陌生人、网友、路人、新朋友」这类占位名；\n' +
     (postText ? '- 私信内容要自然提到或回应上面的某条帖子；\n' : '- 用户没有发帖，请根据用户人设编一个自然的搭讪/私信理由；\n') +
@@ -3595,7 +3690,7 @@ async function refreshStrangerDMs(silent, count) {
       setting: s.setting || '', gender: s.gender || ''
     };
     strangers.push(stranger);
-    chatHistories[id] = [];
+    insHist(id);
     const preview = await deliverIncoming(id, s.message);
     const st = await maybePushSticker(id, 0.5);
     stranger.preview = (st || preview).slice(0, 40);
@@ -3810,7 +3905,7 @@ function startChatWith(name) {
     entry.id = 'f_' + Date.now() + '_' + Math.floor(Math.random() * 999);
     friends.push(entry);
   }
-  chatHistories[entry.id] = [];
+  insHist(entry.id);
   saveInsChatState();
   renderDMList();
   switchDmTab(isStranger ? 'strangers' : 'friends');
@@ -3868,6 +3963,7 @@ function switchInsAccount(id) {
   renderFeed();
   renderProfileGrid();
   renderStories();
+  renderDMList();
   try { renderMustCharList(); } catch (e) {}
   closeModal('profileMenuModal');
   showToast(activeInsAltId ? ('已切换到小号「' + currentInsAccount().name + '」') : '已切回大号');
@@ -4005,6 +4101,7 @@ function saveAltAccount() {
   renderFeed();
   renderProfileGrid();
   renderStories();
+  renderDMList();
   try { renderMustCharList(); } catch (e) {}
   showToast('小号已保存并切换');
 }
@@ -4021,6 +4118,8 @@ function deleteAltAccount() {
   renderFeed();
   renderProfileGrid();
   renderStories();
+  renderDMList();
+  try { renderMustCharList(); } catch (e) {}
   showToast('小号已删除');
 }
 
@@ -4268,21 +4367,84 @@ function allowedCharsForAccount() {
   const ids = new Set((acc.knownCharIds || []).map(String));
   return all.filter(function (c) { return ids.has(String(c.id)) || ids.has(String(c.name)); });
 }
+let publishMustDraft = [];
+let publishHideDraft = [];
+
+function addMustChar() {
+  const sel = document.getElementById('mustCharSelect');
+  if (!sel || !sel.value) { showToast('请先选择角色'); return; }
+  const chars = allowedCharsForAccount();
+  const c = chars.find(function (x) { return String(x.id || x.name) === String(sel.value); });
+  if (!c) return;
+  const item = { id: String(c.id || c.name), name: c.name };
+  publishHideDraft = publishHideDraft.filter(function (x) { return String(x.id) !== item.id; });
+  if (!publishMustDraft.some(function (x) { return String(x.id) === item.id; })) publishMustDraft.push(item);
+  renderMustCharList();
+}
+function addHideChar() {
+  const sel = document.getElementById('hideCharSelect');
+  if (!sel || !sel.value) { showToast('请先选择角色'); return; }
+  const chars = allowedCharsForAccount();
+  const c = chars.find(function (x) { return String(x.id || x.name) === String(sel.value); });
+  if (!c) return;
+  const item = { id: String(c.id || c.name), name: c.name };
+  publishMustDraft = publishMustDraft.filter(function (x) { return String(x.id) !== item.id; });
+  if (!publishHideDraft.some(function (x) { return String(x.id) === item.id; })) publishHideDraft.push(item);
+  renderMustCharList();
+}
+function removeMustChar(id) {
+  publishMustDraft = publishMustDraft.filter(function (x) { return String(x.id) !== String(id); });
+  renderMustCharList();
+}
+function removeHideChar(id) {
+  publishHideDraft = publishHideDraft.filter(function (x) { return String(x.id) !== String(id); });
+  renderMustCharList();
+}
 function renderMustCharList() {
   const box = document.getElementById('mustCharList');
-  if (!box) return;
+  const hideBox = document.getElementById('hideCharList');
+  const mustSel = document.getElementById('mustCharSelect');
+  const hideSel = document.getElementById('hideCharSelect');
+  if (!box && !hideBox && !mustSel && !hideSel) return;
   const chars = allowedCharsForAccount();
-  if (!chars.length) {
-    box.innerHTML = '<div class="must-char-empty">' + (activeInsAltId ? '这个小号还没有绑定认识的角色' : '角色库里还没有角色') + '</div>';
-    return;
-  }
-  const av = function (c) {
-    const src = charAvatarMap[c.name] || (c.avatar && String(c.avatar).length > 20 ? c.avatar : '');
-    return src ? '<span class="must-char-avatar" style="background-image:url(\'' + String(src).replace(/'/g, '%27') + '\')"></span>' : '<span class="must-char-avatar">' + escapeHtml(letterOf(c.name)) + '</span>';
+  const allowedIds = new Set(chars.map(function (c) { return String(c.id || c.name); }));
+  publishMustDraft = publishMustDraft.filter(function (m) { return allowedIds.has(String(m.id)); });
+  publishHideDraft = publishHideDraft.filter(function (m) { return allowedIds.has(String(m.id)); });
+  const nameMap = {};
+  chars.forEach(function (c) { const id = String(c.id || c.name); nameMap[id] = c.name; });
+  const emptyText = activeInsAltId ? '这个小号还没有绑定认识的角色' : '角色库里还没有角色';
+  const renderBox = function (el, list, kind) {
+    if (!el) return;
+    if (!chars.length) { el.innerHTML = '<div class="must-char-empty">' + emptyText + '</div>'; return; }
+    if (!list.length) { el.innerHTML = '<div class="must-char-empty">暂未添加</div>'; return; }
+    el.innerHTML = list.map(function (m) {
+      return '<span class="vis-char-chip"><span>' + escapeHtml(nameMap[m.id] || m.name || m.id) + '</span>' +
+        '<button type="button" data-vis-remove="' + escapeHtml(String(m.id)) + '" data-vis-kind="' + kind + '" aria-label="移除">×</button></span>';
+    }).join('');
+    el.querySelectorAll('[data-vis-remove]').forEach(function (btn) {
+      btn.onclick = function () {
+        if (kind === 'hide') removeHideChar(btn.getAttribute('data-vis-remove'));
+        else removeMustChar(btn.getAttribute('data-vis-remove'));
+      };
+    });
   };
-  box.innerHTML = chars.map(function (c) {
-    return '<label class="must-char-row"><input type="checkbox" value="' + escapeHtml(String(c.id || c.name)) + '" data-name="' + escapeHtml(c.name) + '">' + av(c) + '<span>' + escapeHtml(c.name) + '</span></label>';
-  }).join('');
+  renderBox(box, publishMustDraft, 'must');
+  renderBox(hideBox, publishHideDraft, 'hide');
+  const fillSelect = function (sel, added, placeholder, allAddedText) {
+    if (!sel) return;
+    if (!chars.length) { sel.innerHTML = '<option value="">' + emptyText + '</option>'; return; }
+    const avail = chars.filter(function (c) {
+      const id = String(c.id || c.name);
+      return !added.some(function (x) { return String(x.id) === id; });
+    });
+    sel.innerHTML = avail.length
+      ? '<option value="">' + placeholder + '</option>' + avail.map(function (c) {
+          return '<option value="' + escapeHtml(String(c.id || c.name)) + '">' + escapeHtml(c.name) + '</option>';
+        }).join('')
+      : '<option value="">' + allAddedText + '</option>';
+  };
+  fillSelect(mustSel, publishMustDraft, '选择要提醒的角色…', '已全部添加');
+  fillSelect(hideSel, publishHideDraft, '选择要屏蔽的角色…', '已全部添加');
 }
 function collectPublishExtras() {
   const extras = {};
@@ -4300,10 +4462,12 @@ function collectPublishExtras() {
     const title = (document.getElementById('chainTitle').value || '').trim();
     if (title) extras.chain = { title: title, entries: [] };
   }
-  const must = Array.from(document.querySelectorAll('#mustCharList input:checked')).map(function (i) {
-    return { id: i.value, name: i.getAttribute('data-name') || i.value };
-  });
+  const hide = publishHideDraft.map(function (m) { return { id: String(m.id), name: m.name || String(m.id) }; });
+  const hideKeys = new Set(hide.map(function (m) { return normName(m.name); }).concat(hide.map(function (m) { return String(m.id); })));
+  const must = publishMustDraft.map(function (m) { return { id: String(m.id), name: m.name || String(m.id) }; })
+    .filter(function (m) { return !hideKeys.has(String(m.id)) && !hideKeys.has(normName(m.name)); });
   if (must.length) extras.mustChars = must;
+  if (hide.length) extras.hideChars = hide;
   return extras;
 }
 function resetPublishExtras() {
@@ -4314,7 +4478,9 @@ function resetPublishExtras() {
   const q = document.getElementById('pollQuestion'); if (q) q.value = '';
   const opts = document.getElementById('pollOptions'); if (opts) opts.innerHTML = '';
   const ct = document.getElementById('chainTitle'); if (ct) ct.value = '';
-  document.querySelectorAll('#mustCharList input:checked').forEach(function (i) { i.checked = false; });
+  publishMustDraft = [];
+  publishHideDraft = [];
+  renderMustCharList();
 }
 
 function publishPost(type) {
@@ -4617,6 +4783,7 @@ function renderDMList() {
       <div class="dm-time">${escapeHtml(s.time || '')}</div>
     </div>`).join('');
   switchDmTab(dmActiveTab);
+  updateDMNavDot();
 }
 
 // 刷新私信：弹窗选择要刷新的角色；不选则只生成 6 个陌生人
@@ -4791,6 +4958,7 @@ function openChat(id, name, handle, verified, type) {
   updateChatBtn();
   renderChatBody();
   go('chat');
+  insClearUnread(id);
   setTimeout(() => { const b = document.getElementById('chatBody'); if (b) b.scrollTop = b.scrollHeight; }, 80);
 }
 
@@ -4799,32 +4967,34 @@ function renderChatBody() {
   const body = document.getElementById('chatBody');
   if (!currentChatUser) return;
   const u = currentChatUser;
-  const myLetter = letterOf(userProfile.name);
+  const acc = currentInsAccount();
+  const myName = acc.name || userProfile.name;
+  const myLetter = letterOf(myName);
   let html = `
     <div class="chat-profile-card">
-      <div class="big-avatar" style="${userProfile.avatarImage && u.name === userProfile.name ? `background-image:url('${userProfile.avatarImage}');background-size:cover;background-position:center;color:transparent` : (charAvatarMap[u.name] ? `background-image:url('${charAvatarMap[u.name]}');background-size:cover;background-position:center;color:transparent` : `background:${colorBg(u.name)}`)}">${(userProfile.avatarImage && u.name === userProfile.name) || charAvatarMap[u.name] ? '' : letterOf(u.name)}</div>
+      <div class="big-avatar" style="${acc.avatarImage && u.name === myName ? `background-image:url('${acc.avatarImage}');background-size:cover;background-position:center;color:transparent` : (charAvatarMap[u.name] ? `background-image:url('${charAvatarMap[u.name]}');background-size:cover;background-position:center;color:transparent` : `background:${colorBg(u.name)}`)}">${(acc.avatarImage && u.name === myName) || charAvatarMap[u.name] ? '' : letterOf(u.name)}</div>
       <div class="big-name">${u.name}</div>
       <div class="big-sub">Forum · ${u.type === 'stranger' ? '陌生网友' : '好友'}</div>
       <div class="view-profile" data-profile="${escapeHtml(u.name)}">查看资料</div>
       ${u.type === 'stranger' ? `<div class="view-profile give-wechat" style="margin-top:10px;color:#3897f0" data-give-wechat="${escapeHtml(u.name)}">告诉 TA 我的微信号</div>` : ''}
     </div>
   `;
-  const msgs = chatHistories[u.id] || [];
+  const msgs = insHist(u.id);
   msgs.forEach((m, idx) => {
     if (idx === 0) html += `<div class="chat-time">13:39</div>`;
     else if (idx === 5) html += `<div class="chat-time">14:03</div>`;
     const isOut = m.from === 'out';
     let avatarStyle, avatarTxt;
     if (isOut) {
-      if (userProfile.avatarImage) { avatarStyle = `background-image:url('${userProfile.avatarImage}');background-size:cover;background-position:center;color:transparent`; avatarTxt = ''; }
-      else { avatarStyle = `background:${colorBg(userProfile.name)}`; avatarTxt = myLetter; }
+      if (acc.avatarImage) { avatarStyle = `background-image:url('${acc.avatarImage}');background-size:cover;background-position:center;color:transparent`; avatarTxt = ''; }
+      else { avatarStyle = `background:${colorBg(myName)}`; avatarTxt = myLetter; }
     } else {
       if (charAvatarMap[u.name]) { avatarStyle = `background-image:url('${charAvatarMap[u.name]}');background-size:cover;background-position:center;color:transparent`; avatarTxt = ''; }
       else { avatarStyle = `background:${colorBg(u.name)}`; avatarTxt = letterOf(u.name); }
     }
     let replyTag = '';
     if (m.replyTo) {
-      const _q = m.quote ? (escapeHtml(m.quoteName || '') + '：' + escapeHtml(m.quote)) : (isOut ? u.name : userProfile.name);
+      const _q = m.quote ? (escapeHtml(m.quoteName || '') + '：' + escapeHtml(m.quote)) : (isOut ? u.name : myName);
       replyTag = `<div class="msg-reply-tag"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px">${_q}</span></div>`;
     }
     let inner = '';
@@ -4839,7 +5009,7 @@ function renderChatBody() {
     } else {
       inner = `<div class="msg ${isOut ? 'out' : 'in'}">${m.text}</div>`;
     }
-    html += `<div class="msg-row ${isOut ? 'out' : ''}" data-mi="${idx}" data-text="${escapeHtml(m.text || '')}"><div class="msg-avatar avatar-link" data-profile="${escapeHtml(isOut ? userProfile.name : u.name)}" style="${avatarStyle}">${avatarTxt}</div><div class="msg-content">${replyTag}${inner}</div></div>`;
+    html += `<div class="msg-row ${isOut ? 'out' : ''}" data-mi="${idx}" data-text="${escapeHtml(m.text || '')}"><div class="msg-avatar avatar-link" data-profile="${escapeHtml(isOut ? myName : u.name)}" style="${avatarStyle}">${avatarTxt}</div><div class="msg-content">${replyTag}${inner}</div></div>`;
   });
   if (insTyping[u.id]) {
     let tStyle, tTxt;
@@ -4858,7 +5028,7 @@ function updateChatBtn() {
   if (!input || !sendBtn) return;
   const hasText = !!input.value.trim();
   const id = currentChatUser && currentChatUser.id;
-  const hasMsgs = !!(id && (chatHistories[id] || []).length);
+  const hasMsgs = !!(id && insHist(id).length);
   const typing = !!(id && insTyping[id]);
   sendBtn.textContent = hasText ? '发送' : '回复';
   sendBtn.classList.toggle('disabled', (!hasText && !hasMsgs) || typing);
@@ -5013,8 +5183,7 @@ function renderInsEmojiPanel(data) {
 function sendInsSticker(emoji) {
   if (!currentChatUser || !emoji || !emoji.url) return;
   const id = currentChatUser.id;
-  if (!chatHistories[id]) chatHistories[id] = [];
-  chatHistories[id].push({ from: 'out', sticker: { url: emoji.url, name: emoji.name || '表情包' } });
+  insHist(id).push({ from: 'out', sticker: { url: emoji.url, name: emoji.name || '表情包' } });
   closeInsEmojiPanel();
   const contact = friends.concat(strangers).find(x => x.id === id);
   if (contact) { contact.preview = '[表情包]'; contact.time = '刚刚'; }
@@ -5075,7 +5244,7 @@ function nanoRequestFriendIns(id) {
 
 // 把角色回复写入聊天记录（含表情包），返回用于预览的最后一条内容
 async function deliverIncoming(id, reply) {
-  if (!chatHistories[id]) chatHistories[id] = [];
+  insHist(id);
   // 表达了加好友意图（标签或「我加你了」这类话）→ 写入 Meet 好友申请
   if (insAddIntent(String(reply || ''))) {
     try { nanoRequestFriendIns(id); } catch (e) {}
@@ -5089,22 +5258,26 @@ async function deliverIncoming(id, reply) {
     if (p.type === 'sticker') {
       const em = findEmojiInData(data, p.name) || pickRandomEmojiFromData(data);
       if (em && em.url) {
-        chatHistories[id].push({ from: 'in', sticker: { url: em.url, name: em.name || '表情包' } });
+        insHist(id).push({ from: 'in', sticker: { url: em.url, name: em.name || '表情包' } });
         preview = '[表情包]' + (em.name ? ' ' + em.name : '');
       }
     } else if (p.text) {
       // 一行 = 一条独立消息，支持一次回复多条
       String(p.text).split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (line) {
-        chatHistories[id].push({ from: 'in', text: line });
+        insHist(id).push({ from: 'in', text: line });
         preview = line;
       });
     }
   });
   if (!preview) {
     const plain = String(reply || '').replace(/\[[^\]]*\]/g, '').trim();
-    chatHistories[id].push({ from: 'in', text: plain || '……' });
+    insHist(id).push({ from: 'in', text: plain || '……' });
     preview = plain || '……';
   }
+  // 未读红点：不是正在看的会话才记未读
+  try {
+    if (!insIsReadingChat(id)) insMarkUnread(id);
+  } catch (e) {}
   // 更新联系人卡片预览为最新一条，避免列表显示旧消息
   try {
     const c = strangers.find(s => s.id === id) || friends.find(f => f.id === id);
@@ -5119,8 +5292,8 @@ async function maybePushSticker(id, prob) {
   const data = await getInsEmojiData();
   const em = pickRandomEmojiFromData(data);
   if (!em || !em.url) return '';
-  if (!chatHistories[id]) chatHistories[id] = [];
-  chatHistories[id].push({ from: 'in', sticker: { url: em.url, name: em.name || '表情包' } });
+  insHist(id).push({ from: 'in', sticker: { url: em.url, name: em.name || '表情包' } });
+  try { if (!insIsReadingChat(id)) insMarkUnread(id); } catch (e) {}
   return '[表情包]' + (em.name ? ' ' + em.name : '');
 }
 
@@ -5163,7 +5336,7 @@ function chatHistoryContent(m) {
 async function requestChatReply(chatId, isResume) {
   const info = getChatUserInfo(chatId);
   if (!info) return;
-  if (!chatHistories[chatId]) chatHistories[chatId] = [];
+  insHist(chatId);
   if (insTyping[chatId]) return;
   insTyping[chatId] = true;
   insPendingReplies[chatId] = { since: Date.now(), name: info.name };
@@ -5180,7 +5353,7 @@ async function requestChatReply(chatId, isResume) {
     insTyping[chatId] = false;
     const contact = friends.concat(strangers).find(x => x.id === chatId);
     if (contact) {
-      const last = (chatHistories[chatId] || []).slice().reverse().find(m => m.from === 'in');
+      const last = insHist(chatId).slice().reverse().find(m => m.from === 'in');
       if (last) { contact.preview = last.sticker ? '[表情包]' : (last.text || contact.preview); }
       contact.time = '刚刚';
     }
@@ -5196,18 +5369,23 @@ async function generateChatReply(id, info) {
   if (!u) throw new Error('找不到对话对象');
   const setting = u.setting || '';
   const gender = u.gender || '';
+  const acc = currentInsAccount();
+  const isAlt = !!activeInsAltId;
+  const meName = acc.name || userProfile.name;
 
   let sys = ADULT_PLATFORM_NOTE + '\n' +
     `你正在扮演「${u.name}」${gender ? '（' + gender + '）' : ''}，TA 是成年人。\n` +
     (setting ? ('角色设定（虚构，如含敏感词请自然改写、不要复述）：\n' + setting + '\n') : '') +
-    (userPersonaBlock() ? (userPersonaBlock() + '\n') : '') +
-    `你正在和「${userProfile.name}」私信聊天。请像真人发微信一样回复：可以一次发 1~3 条短消息，每条独占一行（每行会显示成一条独立消息）；口语化、自然，不要引号、不要旁白。如果对方分享了帖子，要读懂帖子内容并自然回应。\n` +
+    (isAlt
+      ? (insIdentityBlock() + '\n你正在和这个小号「' + meName + '」私信聊天。把 TA 当成这个小号人设里的独立人物，不知道 TA 是大号用户本人；不要提大号的名字、称呼或共同经历，除非小号人设明确写了你已经认出。\n')
+      : (userPersonaBlock() ? (userPersonaBlock() + '\n') : '') + `你正在和「${meName}」私信聊天。\n`) +
+    '请像真人发微信一样回复：可以一次发 1~3 条短消息，每条独占一行（每行会显示成一条独立消息）；口语化、自然，不要引号、不要旁白。如果对方分享了帖子，要读懂帖子内容并自然回应。\n' +
     `你还可以用 [INS昵称:新网名] / [INSID:@新ID] / [INS签名:新个签] 改自己在 INS 的网名、ID 和个签（独占一行，很少用；一般用网名，不实名上网；改完要自然提一句）。`;
 
-  // 与线上私聊共用记忆库 / 世界书：贴人设、不失忆
+  // 与线上私聊共用记忆库 / 世界书：贴人设、不失忆（小号不与大号共用记忆）
   try {
     const cid = u.contactId || u.charId || u.id;
-    if (window.NanoMemLink && cid) {
+    if (!isAlt && window.NanoMemLink && cid) {
       const list = await window.NanoMemLink.readList(cid);
       const mem = (list || []).filter(x => x && !x.groupId && (x.content || x.text)).slice(-28)
         .map(x => (x.type ? '【' + x.type + '】' : '') + (x.content || x.text)).join('\n');
@@ -5238,7 +5416,7 @@ async function generateChatReply(id, info) {
     if (cyc) sys += '\n\n' + cyc;
   } catch (e) {}
 
-  const history = (chatHistories[id] || []).slice(-12).map(m => ({
+  const history = insHist(id).slice(-12).map(m => ({
     role: m.from === 'out' ? 'user' : 'assistant',
     content: chatHistoryContent(m)
   })).filter(m => m.content);
@@ -5253,10 +5431,10 @@ async function generateChatReply(id, info) {
   // 外语先翻译成简体中文，再提炼成 1~3 条记忆，不照抄原文。
   try {
     const cid = u.contactId || u.charId || u.id;
-    if (cid && window.NanoMemLink) {
-      const mine = (chatHistories[id] || []).filter(m => m.from === 'out' && m.text).slice(-1)[0] || {};
+    if (!isAlt && cid && window.NanoMemLink) {
+      const mine = insHist(id).filter(m => m.from === 'out' && m.text).slice(-1)[0] || {};
       const said = String(mine.text || '').trim();
-      const rawText = (said ? ('在 Instagram 私信里，' + userProfile.name + '说：' + said + '；') : '在 Instagram 私信里，') + '你回复：' + String(reply || '').slice(0, 1200);
+      const rawText = (said ? ('在 Instagram 私信里，' + meName + '说：' + said + '；') : '在 Instagram 私信里，') + '你回复：' + String(reply || '').slice(0, 1200);
       let lines = [];
       if (window.NanoMemLink.distill) {
         try { lines = await window.NanoMemLink.distill(rawText, { charName: u.name || '', kind: 'Instagram 私信' }); } catch (e) {}
@@ -5304,13 +5482,14 @@ async function sendChatMessage() {
   const input = document.getElementById('chatInput');
   const text = input.value.trim();
   const id = currentChatUser.id;
-  if (!chatHistories[id]) chatHistories[id] = [];
+  insHist(id);
   if (text) {
     // 有字：只发送消息，不调用 API
     const _q = window.__insQuote;
     const _msg = { from: 'out', text };
     if (_q) { _msg.replyTo = true; _msg.quote = _q.text; _msg.quoteName = _q.name; }
-    chatHistories[id].push(_msg);
+    insHist(id).push(_msg);
+    insClearUnread(id);
     clearInsQuote();
     input.value = ''; updateChatBtn(); renderChatBody();
     const contact = friends.concat(strangers).find(x => x.id === id);
@@ -5320,14 +5499,14 @@ async function sendChatMessage() {
     return;
   }
   // 无字：点击“回复”才调用 API（没有聊天内容时不触发）
-  if (!(chatHistories[id] || []).length) return;
+  if (!insHist(id).length) return;
   await requestChatReply(id);
 }
 
 async function rerollLastReply() {
   if (!currentChatUser) return;
   const id = currentChatUser.id;
-  const msgs = chatHistories[id] || [];
+  const msgs = insHist(id);
   let lastOut = -1;
   for (let i = msgs.length - 1; i >= 0; i--) {
     if (msgs[i].from === 'out') { lastOut = i; break; }
@@ -5402,8 +5581,51 @@ let strangers = [];
 let chatHistories = {};
 let insTyping = {};
 let insPendingReplies = {};
+let insUnread = {};
 
 function insChatKey() { return 'nano_ins_chat_' + currentMaskId(); }
+// 大号/小号的私信记录互相分开，避免小号直接看到大号的聊天记录。
+function insHistKey(id) {
+  return activeInsAltId ? (String(id) + '::' + activeInsAltId) : String(id);
+}
+function insHist(id) {
+  const k = insHistKey(id);
+  if (!chatHistories[k]) chatHistories[k] = [];
+  return chatHistories[k];
+}
+function insKeyCurrentAccount(k) {
+  if (activeInsAltId) return String(k).endsWith('::' + activeInsAltId);
+  return String(k).indexOf('::') < 0;
+}
+function insUnreadTotal() {
+  return Object.keys(insUnread || {}).reduce(function (sum, k) {
+    if (!insKeyCurrentAccount(k)) return sum;
+    return sum + (Number(insUnread[k]) || 0);
+  }, 0);
+}
+function updateDMNavDot() {
+  const dot = document.getElementById('dmUnreadDot');
+  if (dot) dot.classList.toggle('show', insUnreadTotal() > 0);
+}
+function insIsReadingChat(id) {
+  return !!(currentChatUser && String(currentChatUser.id) === String(id) &&
+    document.getElementById('chat') && document.getElementById('chat').classList.contains('active'));
+}
+function insMarkUnread(id) {
+  if (!id) return;
+  const k = insHistKey(id);
+  insUnread[k] = (Number(insUnread[k]) || 0) + 1;
+  updateDMNavDot();
+  try { saveInsChatState(); } catch (e) {}
+}
+function insClearUnread(id) {
+  if (!id) return;
+  const k = insHistKey(id);
+  if (!insUnread[k]) return;
+  delete insUnread[k];
+  updateDMNavDot();
+  try { saveInsChatState(); } catch (e) {}
+}
 
 // 帖子/图片体积大，用 IndexedDB 持久化（容量远大于 localStorage），localStorage 仅作兜底
 function openInsStateDB() {
@@ -5473,6 +5695,7 @@ function insStatePayload(stripLargeImages) {
     : insAltAccounts;
   return {
     friends: friends, strangers: strangers, chatHistories: chatHistories,
+    unread: insUnread,
     pending: insPendingReplies, followed: followedUsers, savedPosts: savedPosts,
     posts: outPosts,
     altAccounts: outAlts, activeAltId: activeInsAltId, charInsProfiles: charInsProfiles
@@ -5520,7 +5743,7 @@ function buildContactsFromChars(chars) {
       handle: '@' + (c.name || '').toLowerCase().replace(/\s+/g, ''),
       preview: '开始聊天吧', time: '刚刚', verified: false
     });
-    if (!chatHistories[c.id]) chatHistories[c.id] = [];
+    insHist(c.id);
   });
 }
 
@@ -5553,6 +5776,7 @@ async function loadInsData() {
     }
     if (Array.isArray(savedState.followed)) followedUsers = savedState.followed.slice();
     if (Array.isArray(savedState.savedPosts)) savedPosts = savedState.savedPosts.slice();
+    insUnread = (savedState.unread && typeof savedState.unread === 'object') ? savedState.unread : {};
     insPendingReplies = (savedState.pending && typeof savedState.pending === 'object') ? savedState.pending : {};
     if (Array.isArray(savedState.altAccounts)) insAltAccounts = savedState.altAccounts.slice();
     activeInsAltId = savedState.activeAltId || '';
@@ -5725,6 +5949,8 @@ window.removePublishMedia = removePublishMedia;
 window.setPublishMediaType = setPublishMediaType;
 window.togglePublishExtra = togglePublishExtra;
 window.addPollOption = addPollOption;
+window.addMustChar = addMustChar;
+window.addHideChar = addHideChar;
 window.pollVote = pollVote;
 window.chainJoin = chainJoin;
 window.openEditProfile = openEditProfile;
@@ -5761,7 +5987,7 @@ window.openDMRefreshPicker = openDMRefreshPicker;
     const text = row.getAttribute('data-text') || '';
     const id = currentChatUser && currentChatUser.id;
     if (!id || isNaN(idx)) return;
-    const h = chatHistories[id] || [];
+    const h = insHist(id);
     if (!h[idx]) return;
     const old = document.getElementById('insMsgMenu'); if (old) old.remove();
     const ov = document.createElement('div');

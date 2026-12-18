@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script defer src="../js/nano-runtime.js?v=20261210b"></script>
+<script defer src="../js/nano-runtime.js?v=20261218a"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>共享集市</title>
-<link rel="stylesheet" href="../css/market.css?v=20261204a">
+<link rel="stylesheet" href="../css/market.css?v=20261218b">
 <link rel="stylesheet" href="../css/account.css?v=20261204a">
 </head>
 <body>
@@ -34,9 +34,19 @@
   <main>
     <!-- 首页 -->
     <section class="page active" id="page-home">
-      <div class="hero">
-        <div class="eyebrow">SHARE · COLLECT · CREATE</div>
-        <h1>好资源，<br><em>值得被看见。</em></h1>
+      <div class="home-top">
+        <div class="home-heading">
+          <span class="home-kicker">NANO MARKET</span>
+          <h1>共享集市</h1>
+          <p>发现好资源，也分享你的创作。</p>
+        </div>
+        <div class="search-row home-search">
+          <label class="search-box">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+            <input id="homeSearch" placeholder="搜索资源、作者或关键词">
+          </label>
+          <button class="search-btn" id="homeSearchBtn">搜索</button>
+        </div>
       </div>
 
       <div class="mode-banner" id="modeBanner" style="display:none">
@@ -45,17 +55,10 @@
         <button class="set" id="modeSet" hidden>去设置</button>
       </div>
 
-      <div class="section-label"><h2>资源分类</h2><span>FOLDERS</span></div>
-      <div class="folder-grid" id="folderGrid"></div>
+      <div class="section-label home-sec-head"><h2>浏览分类</h2><span>EXPLORE</span></div>
+      <div class="cat-rail" id="folderGrid"></div>
 
-      <div class="section-label"><h2>最近分享</h2><span id="recentLabel">LATEST</span></div>
-      <div class="search-row">
-        <label class="search-box">
-          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
-          <input id="homeSearch" placeholder="搜索资源、作者或关键词">
-        </label>
-        <button class="search-btn" id="homeSearchBtn">搜索</button>
-      </div>
+      <div class="section-label home-sec-head"><h2>最新分享</h2><span id="recentLabel">LATEST</span></div>
       <div class="post-list" id="homePosts"></div>
     </section>
 
@@ -78,8 +81,8 @@
     <!-- 发布页 -->
     <section class="page" id="page-upload">
       <div class="page-header">
-        <h1>发布资源</h1>
-        <p>填写资源信息即可发布；图片和文件都是可选的，纯文字、纯文件也可以分享。</p>
+        <h1 id="uploadHeading">发布资源</h1>
+        <p id="uploadSub">填写资源信息即可发布；图片和文件都是可选的，纯文字、纯文件也可以分享。</p>
       </div>
       <form id="uploadForm">
         <div class="form-group">
@@ -117,7 +120,7 @@
           <label class="upload-zone" for="resourceFile">
             <svg viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v4h16v-4"/></svg>
             <strong id="fileLabel">点击选择文件</strong>
-            <span>角色卡 PNG / JSON · 表情 PNG（支持 Nano 票根，导入还原整组） / 美化 / 世界书 / 小组件 / 状态栏（JSON 或 HTML+CSS+写什么 分节文本） / 提示词 / 线下文件 / APP HTML</span>
+            <span>角色卡 PNG / JSON · 表情 PNG（支持 Nano 票根，导入还原整组） / 美化 / 世界书 / 小组件 / 状态栏（JSON 或 HTML+CSS+写什么 分节文本） / 提示词 / 对话预设 JSON（含酒馆预设） / 线下文件 / APP HTML</span>
             <input id="resourceFile" type="file" multiple>
           </label>
           <div class="upload-file-list" id="uploadFileList"></div>
@@ -233,8 +236,9 @@
 <script defer src="../js/nano-prompts.js?v=20261215a"></script>
   <script defer src="../js/pako.min.js"></script>
     <script defer src="../js/nano-png-json.js?v=20261116a"></script>
-    <script defer src="../js/tavern-regex.js?v=20261130k"></script>
-    <script defer src="../js/market.js?v=20261217b"></script>
+<script defer src="../js/tavern-regex.js?v=20261130k"></script>
+<script defer src="../js/chat-presets.js?v=20261218c"></script>
+<script defer src="../js/market.js?v=20261218b"></script>
 <script defer src="../js/account.js?v=20261208a"></script>
 </body>
 </html>

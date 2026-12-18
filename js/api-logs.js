@@ -7,7 +7,7 @@
    ============================================================ */
 (function () {
   'use strict';
-  var VERSION = '20261023b';
+  var VERSION = '20261218a';
   if (window.NanoApiLogs && window.NanoApiLogs.VERSION === VERSION) return;
 
   var KEY = 'nano_api_logs_v1';
@@ -136,7 +136,23 @@
     var u = String(url || '');
     if (!u || u.indexOf('data:') === 0 || u.indexOf('blob:') === 0) return false;
     if (SKIP_RE.test(u)) return false;
+    if (u.indexOf('nano://') === 0) return false;
     return API_RE.test(u);
+  }
+
+  // 判断是否属于我们自己的后端（nano-push / 集市 / 账号 / 推送等），用于后台日志里一键隐藏。
+  function isOwnBackend(url) {
+    var s = String(url || '');
+    if (!s || s.indexOf('nano://') === 0 || s.indexOf('data:') === 0 || s.indexOf('blob:') === 0) return false;
+    try {
+      var u = new URL(s, location.href);
+      var host = u.hostname || '';
+      if (/nanopush\.nano315\.online/i.test(host) || /(^|\.)nano-push/i.test(host)) return true;
+      if (/\/chat\/completions|\/responses|\/messages|\/generateContent/i.test(u.pathname)) return false;
+      if (/\/(market|account|auto|peek|schedule|subscribe|vapid|link\/preview|mcp\/proxy|push)(\/|$)/i.test(u.pathname)) return true;
+      if (/\/hot$/i.test(u.pathname)) return true;
+    } catch (e) {}
+    return false;
   }
 
   function add(entry) {
@@ -156,9 +172,12 @@
       duration: 0,
       error: '',
       detail: '',
-      meta: {}
+      meta: {},
+      backend: false,
+      source: ''
     }, entry);
     e.url = redactUrl(e.url);
+    if (entry.backend == null) e.backend = isOwnBackend(entry.url || e.url);
     var list = read();
     list.unshift(e);
     write(list);
@@ -215,11 +234,57 @@
     window.fetch = wrapped;
   }
 
+  // Nano 本地侧报错（空回复 / 解析失败 / 运行时异常）也写入同一份后台日志。
+  function nanoError(err, detail, meta, extra) {
+    try {
+      var payload = {};
+      if (err && typeof err === 'object' && !(err instanceof Error)) payload = Object.assign({}, err);
+      else payload.error = (err && (err.message || err.stack)) ? String(err.message || err) : String(err || 'Nano 本地错误');
+      if (detail != null) payload.detail = String(detail || '');
+      if (meta != null) payload.meta = meta;
+      if (extra != null) payload = Object.assign(payload, extra);
+      payload.kind = 'nano';
+      payload.source = 'nano';
+      payload.method = payload.method || 'ERR';
+      payload.url = payload.url || ('nano://' + ((location.pathname || '').split('/').pop() || 'page'));
+      payload.ok = false;
+      payload.status = 0;
+      if (!payload.error) payload.error = 'Nano 本地错误';
+      return add(payload);
+    } catch (e) { return null; }
+  }
+
+  var __errHooksInstalled = false;
+  function installErrorHooks() {
+    if (__errHooksInstalled || !window.addEventListener) return;
+    __errHooksInstalled = true;
+    window.addEventListener('error', function (ev) {
+      try {
+        if (!ev) return;
+        var msg = String(ev.message || '脚本错误');
+        // 忽略资源加载失败这类无信息的报错
+        if (!ev.error && /Script error|Failed to load resource/i.test(msg)) return;
+        var stack = ev.error && ev.error.stack ? String(ev.error.stack) : '';
+        var where = (ev.filename ? (String(ev.filename).split('/').pop() + ':' + (ev.lineno || 0) + ':' + (ev.colno || 0)) : '');
+        nanoError(msg, (where ? ('位置：' + where + '\n') : '') + stack, { source: 'window.onerror' });
+      } catch (e) {}
+    });
+    window.addEventListener('unhandledrejection', function (ev) {
+      try {
+        var r = ev && ev.reason;
+        var msg = (r && (r.message || r.msg || r.reason)) ? String(r.message || r.msg || r.reason) : String(r || '未处理的 Promise 异常');
+        var stack = r && r.stack ? String(r.stack) : '';
+        nanoError('未处理的 Promise：' + msg, stack, { source: 'unhandledrejection' });
+      } catch (e) {}
+    });
+  }
+
   function clear() { try { localStorage.removeItem(KEY); } catch (e) {} }
   function remove(id) { write(read().filter(function (x) { return x && x.id !== id; })); }
   function exportJson() { return JSON.stringify({ exportedAt: Date.now(), logs: read() }, null, 2); }
 
   installFetch();
+  installErrorHooks();
 
   window.NanoApiLogs = {
     VERSION: VERSION,
@@ -227,6 +292,9 @@
     MAX: MAX,
     read: read,
     add: add,
+    nanoError: nanoError,
+    logNanoError: nanoError,
+    isOwnBackend: isOwnBackend,
     clear: clear,
     remove: remove,
     exportJson: exportJson,

@@ -4470,6 +4470,26 @@ export default {
       try { body = await request.json(); } catch (e) {}
       const item = body.item, summary = body.summary, token = String(body.token || '');
       if (!item || !item.id) return json({ ok: false, error: 'no item' }, 400);
+      // 编辑已有帖子：必须带原发布凭证；保留原有点赞/下载/导入计数，只更新内容。
+      let existing = null;
+      if (supabaseConf(env)) {
+        try {
+          const rows = await supabase(env, '/rest/v1/market_items?id=eq.' + encodeURIComponent(item.id) + '&select=token,likes,downloads,imports&limit=1');
+          if (Array.isArray(rows) && rows[0]) existing = rows[0];
+        } catch (e) {}
+      }
+      if (!existing) {
+        try { const rawEx = await marketKv(env).get('market:post:' + item.id); if (rawEx) existing = JSON.parse(rawEx); } catch (e) {}
+      }
+      if (existing) {
+        const exTok = String(existing.token != null ? existing.token : (existing.tok || ''));
+        if (exTok && exTok !== token) return json({ ok: false, error: 'forbidden' }, 403);
+        const exLikes = existing.likes != null ? Number(existing.likes) : Number(existing.item && existing.item.likes) || 0;
+        const exDownloads = existing.downloads != null ? Number(existing.downloads) : Number(existing.item && existing.item.downloads) || 0;
+        const exImports = existing.imports != null ? Number(existing.imports) : Number(existing.item && existing.item.imports) || 0;
+        item.likes = exLikes || 0; item.downloads = exDownloads || 0; item.imports = exImports || 0;
+        if (summary) { summary.likes = item.likes; summary.downloads = item.downloads; summary.imports = item.imports; }
+      }
       // 绑了 R2 就搬到 R2；没 R2 但配了 Supabase 就搬到 Supabase Storage。
       // 两者都没有时保持旧行为（dataURL 存在 Supabase/D1 里）。
       if (env.MEDIA || supabaseConf(env)) {
@@ -4486,7 +4506,7 @@ export default {
               id: String(item.id),
               summary: summary || {},
               item: item,
-              token: token,
+              token: (existing && existing.token) ? String(existing.token) : token,
               likes: Number(item.likes) || 0,
               downloads: Number(item.downloads) || 0,
               imports: Number(item.imports) || 0,

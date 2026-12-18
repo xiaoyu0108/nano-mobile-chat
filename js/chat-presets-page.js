@@ -594,4 +594,12 @@
   window.addEventListener('nano-chat-presets-updated', function () {
     try { renderSelectors(editingId); } catch (e) {}
   });
+  window.addEventListener('message', function (e) {
+    var d = e && e.data;
+    if (!d) return;
+    if (d.type === 'marketResourceImported' && d.category === 'preset') {
+      var reload = function () { try { renderSelectors(editingId); } catch (er) {} };
+      try { if (CP.ready) CP.ready().then(reload).catch(reload); else reload(); } catch (er) { reload(); }
+    }
+  });
 })();

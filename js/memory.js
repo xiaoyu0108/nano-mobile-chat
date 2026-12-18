@@ -643,6 +643,59 @@
         return 3;
     }
 
+    function getCharStateScopeId(chatId) {
+        let alias = '';
+        try { alias = new URLSearchParams(window.location.search).get('alias') || ''; } catch (e) {}
+        return alias ? (chatId + '__alt__' + alias) : chatId;
+    }
+    function getCharStateScope(chatId) {
+        const id = getCharStateScopeId(chatId);
+        if (window.NanoCharState && NanoCharState.scopeKey) return NanoCharState.scopeKey('online', id);
+        return 'online:' + id;
+    }
+    function extractStatePatchFromSummary(raw) {
+        const text = String(raw || '');
+        const markerRe = /(?:===|【)?\s*角色状态更新\s*(?:===|】)?\s*[:：]?/;
+        let memText = text;
+        let patch = null;
+        const m = markerRe.exec(text);
+        let block = '';
+        if (m) {
+            memText = text.slice(0, m.index);
+            block = text.slice(m.index + m[0].length);
+        } else {
+            // 兼容模型漏写标题：找最后一个包含状态字段的 JSON 块
+            const idx = text.lastIndexOf('{');
+            const start = text.lastIndexOf('{', idx - 1) > -1 ? text.lastIndexOf('{', idx - 1) : idx;
+            const jsonGuess = text.match(/```(?:json)?\s*([\s\S]*?\{[\s\S]*?\})\s*```\s*$/);
+            if (jsonGuess) {
+                block = jsonGuess[1];
+                memText = text.slice(0, jsonGuess.index);
+            } else if (start > -1 && /"?(?:affection|relationshipStage|characterView|hostility|directives)"?\s*:/.test(text.slice(start))) {
+                block = text.slice(start);
+                memText = text.slice(0, start);
+            }
+        }
+        if (block) {
+            let clean = block.replace(/```[a-zA-Z]*/g, '').trim();
+            const first = clean.indexOf('{');
+            const last = clean.lastIndexOf('}');
+            if (first > -1 && last > first) {
+                const tail = clean.slice(last + 1).replace(/```/g, '').trim();
+                clean = clean.slice(first, last + 1);
+                if (tail) memText += '\n' + tail;
+            }
+            try {
+                let obj = JSON.parse(clean);
+                if (obj && typeof obj === 'object' && obj.state && typeof obj.state === 'object') obj = obj.state;
+                if (obj && typeof obj === 'object' && !Array.isArray(obj)) patch = obj;
+            } catch (e) {
+                console.warn('[Memory] 角色状态 JSON 解析失败:', e.message, clean.slice(0, 120));
+            }
+        }
+        return { memoryText: memText, patch: patch };
+    }
+
     async function performSummary(messages, isAuto) {
         if (isProcessing) return;
         if (IS_GROUP) return performGroupSummary(messages, isAuto);
@@ -690,22 +743,14 @@
 
             let charStateText = '';
             try {
-                const rawState = localStorage.getItem('nano_char_state_v1_online_' + chatId);
-                if (rawState) {
-                    const st = JSON.parse(rawState);
-                    if (st && typeof st === 'object') {
-                        const parts = [];
-                        if (st.time) parts.push('当前时间/阶段：' + st.time);
-                        if (st.identity) parts.push('当前身份（年龄/学校/职业等）：' + st.identity);
-                        if (st.location) parts.push('当前所在地：' + st.location);
-                        if (st.relationshipStage) parts.push('与用户的关系阶段：' + st.relationshipStage + (st.relationship ? ('（' + st.relationship + '）') : ''));
-                        else if (st.relationship) parts.push('与用户的关系：' + st.relationship);
-                        if (st.affection != null) parts.push('好感度：' + st.affection + '/100');
-                        if (st.familiarity != null) parts.push('熟悉度：' + st.familiarity + '/100');
-                        if (st.mindset) parts.push('当前心态/性格变化：' + st.mindset);
-                        if (Array.isArray(st.events) && st.events.length) parts.push('重要经历：' + st.events.slice(-8).join('；'));
-                        if (Array.isArray(st.threads) && st.threads.length) parts.push('未完成约定/线索：' + st.threads.slice(-6).join('；'));
-                        charStateText = parts.join('\n');
+                const scopeKey = getCharStateScope(chatId);
+                if (window.NanoCharState && NanoCharState.buildSummaryContext) {
+                    charStateText = NanoCharState.buildSummaryContext(scopeKey);
+                } else {
+                    const rawState = localStorage.getItem('nano_char_state_v1_' + scopeKey);
+                    if (rawState) {
+                        const st = JSON.parse(rawState);
+                        if (st && typeof st === 'object') charStateText = JSON.stringify(st, null, 2);
                     }
                 }
             } catch (e) {}
@@ -736,6 +781,24 @@
 【当前角色动态状态账本（用来对齐当前时段 / 关系定位 / 人物成长；与聊天记录冲突时以这里的最新状态为准）】
 ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判断当前时间推进、关系阶段与人物变化）'}
 
+【角色状态同步更新 · 与上面的记忆在同一次输出里完成，不要另开回答】
+在全部记忆条目之后，另起一行输出：
+===角色状态更新===
+{ ...合法 JSON... }
+
+状态更新必须基于这次聊天记录里真实出现的内容，没变化就不要改；不确定就不写这个字段：
+- 只写“相对当前状态有变化/新增”的字段，未变化的字段直接省略，不要抄一遍旧值。
+- 所有人物状态都要有依据：不能因为用户叫一声「老公/老婆/宝贝」就写已婚；没有明确事件不能突然深爱、突然原谅、突然恨。
+- 好感 affection、熟悉 familiarity、怨气/敌意 hostility 都是 0~100，正常一次总结只变化 0~6，重大事件最多不超过 12；系统还会限制单次变化幅度。三者可以同时存在（例如爱恨交织），char 不必一直爱 user，受到伤害/背叛/反复冲突可以有真实怨气甚至恨意，恨也要有具体原因。
+- 关系类型 bondType 只能是：爱情 / 亲情 / 友情 / 其他；关系阶段 relationshipStage 用具体词（如：初识 / 同学 / 朋友 / 挚友 / 暧昧 / 恋人 / 同居 / 家人 / 疏远 / 冷战 / 决裂 / 已分手 / 已婚 / 已离婚），必须和事件一致，可以升温也可以降温，不要默认一路恋爱。
+- characterView：用 char 第一人称写“我对 user / 这段关系现在的真实看法”，允许有保留、失望、独立判断，不要永远顺从或恋爱脑。
+- growth：写 char 自己的成长轨迹（想法、性格、价值观、底线怎样因经历慢慢变化）；opinions：写 char 对具体事物/事件的独立见解或立场（数组，每项一句话）。
+- directives：只记录 user 在聊天里明确反复强调的“不能做/希望做”，格式 {"text":"...","kind":"禁止或希望","reason":"为什么","strength":1~5}；同一件事这次又被强调就再次输出相同 text，系统会累加强度；不要把自己的猜测算成 user 的要求。
+- events：只列本次新发生的具体事件（数组）；threads：新增的未完成约定；resolvedThreads：已经完成/作废的旧约定片段；social：新增或变化的人物，格式“姓名｜关系｜现状”；growthPlace：成长地/出身（只有明确提到才写）；superseded：已经作废、不能再当现在用的旧状态。
+- evidence：如果改了关系、好感、熟悉、怨气或阶段，必须用一句话引用本次聊天里的具体依据；没有改数值就省略。
+- JSON 字段可用：time, identity, location, growthPlace, bondType, relationshipStage, relationship, affection, familiarity, hostility, mindset, characterView, growth, opinions, directives, social, events, threads, resolvedThreads, superseded, evidence。
+- 只输出合法 JSON，不要注释、不要 markdown 代码块之外的文字混入记忆条目。
+
 格式：每条独立一行，以【类型|重要度】开头，重要度用 1~5 表示：
 【重要事件|5】我和${currentUser}约好下周在长沙见面。我住在岳麓区，TA住在五一广场附近；TA说会提前一天过来，我嘴上说不用，其实已经把那天下午空出来了。
 【${currentUser}偏好|2】${currentUser}喜欢喝冰美式，不吃香菜，习惯凌晨一点睡。我记住了这些，点单时会下意识避开香菜。
@@ -759,11 +822,14 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
                 { role: 'user', content: chatText }
             ]);
 
-            if (!summary.trim()) throw new Error('AI 未返回内容');
+            const parsedSummary = extractStatePatchFromSummary(summary);
+            let statePatchApplied = false;
+            const memorySummary = parsedSummary.memoryText;
+            if (!memorySummary.trim() && !parsedSummary.patch) throw new Error('AI 未返回内容');
 
             updateToastProgress('生成记忆...', 60);
 
-            const lines = summary.split('\n').filter(l => l.trim());
+            const lines = memorySummary.split('\n').filter(l => l.trim());
             const items = [];
 
             // 检查是否有向量配置
@@ -828,6 +894,13 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
                 return;
             }
 
+            if (parsedSummary.patch && window.NanoCharState && NanoCharState.applyPatch) {
+                try {
+                    NanoCharState.applyPatch(getCharStateScope(chatId), parsedSummary.patch, { charName, userName: currentUser });
+                    statePatchApplied = true;
+                } catch (e) { console.warn('[Memory] 同步角色状态失败:', e.message); }
+            }
+
             const state = await getChatState(chatId);
             state.summarizedCount = (state.summarizedCount || 0) + messages.length;
             await setChatState(chatId, state);
@@ -842,7 +915,7 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
                 manualSummaryBtn.disabled = false;
                 const vectorStatus = hasVector ? '（已向量化）' : '（纯文本）';
                 notifyRefresh('success', '已生成 ' + items.length + ' 条记忆');
-                if (isPageVisible()) alert('总结完成，生成 ' + items.length + ' 条记忆 ' + vectorStatus);
+                if (isPageVisible()) alert('总结完成，生成 ' + items.length + ' 条记忆 ' + vectorStatus + (statePatchApplied ? '，角色状态已同步更新' : ''));
             }
             console.log('[Memory] 总结完成 chatId=', chatId, '生成', items.length, '条记忆');
             await renderMemoryList();

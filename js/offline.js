@@ -8423,7 +8423,8 @@ async function summarizeOnlinePendingBeforeOffline() {
     }).join('\n');
     const summary = await offExtractViaMain(chatText, '线上聊天记录');
     if (!summary) { OFF_ONLINE_CATCHUP_DONE = false; return 0; }
-    const entries = await offBuildMemoryEntries(summary, offlineChatId, offlineMsgTs(pending[0]));
+    const parsedSum = offExtractStatePatch(summary);
+    const entries = await offBuildMemoryEntries(parsedSum.memoryText, offlineChatId, offlineMsgTs(pending[0]));
     if (!entries.length) { OFF_ONLINE_CATCHUP_DONE = false; return 0; }
     let appended = true;
     if (window.NanoMemLink && window.NanoMemLink.append) {
@@ -8435,6 +8436,7 @@ async function summarizeOnlinePendingBeforeOffline() {
       await offMemPut('memlist_' + offlineChatId, arr);
     }
     if (appended === false) { OFF_ONLINE_CATCHUP_DONE = false; return 0; }
+    if (parsedSum.patch && window.NanoCharState) offApplyStatePatch(NanoCharState.scopeKey('online', offlineChatId), parsedSum.patch, charName);
     await put('chat_state', Object.assign({}, st || {}, { chatId: offlineChatId, summarizedCount: cutIndex + 1 }));
     try { window.parent.postMessage({ type: 'NANO_MEMORY_UPDATED', chatId: offlineChatId }, '*'); } catch (e) {}
     return entries.length;
@@ -8479,20 +8481,11 @@ async function offExtractViaMain(chatText, label, opts) {
   try {
     if (window.NanoCharState && typeof offlineChatId !== 'undefined') {
       const sc = (typeof offlineScene !== 'undefined') ? offlineScene : 'story';
-      const st = NanoCharState.get(NanoCharState.scopeKey('offline', offlineChatId, sc));
-      if (st) {
-        const ps = [];
-        if (st.time) ps.push('当前时间/阶段：' + st.time);
-        if (st.identity) ps.push('当前身份（年龄/学校/职业等）：' + st.identity);
-        if (st.location) ps.push('当前所在地：' + st.location);
-        if (st.relationshipStage) ps.push('与用户的关系阶段：' + st.relationshipStage + (st.relationship ? ('（' + st.relationship + '）') : ''));
-        else if (st.relationship) ps.push('与用户的关系：' + st.relationship);
-        if (st.affection != null) ps.push('好感度：' + st.affection + '/100');
-        if (st.familiarity != null) ps.push('熟悉度：' + st.familiarity + '/100');
-        if (st.mindset) ps.push('当前心态/性格变化：' + st.mindset);
-        if (Array.isArray(st.events) && st.events.length) ps.push('重要经历：' + st.events.slice(-8).join('；'));
-        if (Array.isArray(st.threads) && st.threads.length) ps.push('未完成约定/线索：' + st.threads.slice(-6).join('；'));
-        offStateText = ps.join('\n');
+      const scope = NanoCharState.scopeKey('offline', offlineChatId, sc);
+      if (NanoCharState.buildSummaryContext) offStateText = NanoCharState.buildSummaryContext(scope);
+      else {
+        const st = NanoCharState.get(scope);
+        if (st) offStateText = JSON.stringify(st, null, 2);
       }
     }
   } catch (e) {}
@@ -8510,7 +8503,17 @@ async function offExtractViaMain(chatText, label, opts) {
     + '- 最多 5 条，宁缺毋滥；确实没有值得记的就什么都不要输出；\n'
     + '- 另外必须额外输出 1 条【阶段总结|5】（不计入上面的最多 5 条限制）：概括这一段时间里我和「' + userName + '」的关系定位（当前关系阶段/称呼/亲密或疏离/边界与信任）、人物成长（我和对方各自的变化与成长）、当前时段（时间节点/年龄身份/所在地/正在经历的事件）以及悬而未决的约定或关系走向；要结合真实发生的事，不要空泛套话；\n'
     + '- 一行一条，格式：【类型|重要度】内容；重要度 1~5 由我判断，不能全部写 3：5=刻骨铭心/改变关系，4=重要且长期影响，3=稳定信息，2=轻量偏好，1=可记可不记；\n'
-    + '- 保留名字、地点、数字、具体物品，不要模糊概括；不要编号、不要解释、不要照抄对话原文。\n\n对话：\n' + chatText;
+    + '- 保留名字、地点、数字、具体物品，不要模糊概括；不要编号、不要解释、不要照抄对话原文。\n\n'
+    + '【角色状态同步更新 · 与上面的记忆在同一次输出里完成，不要另开回答】\n'
+    + '在全部记忆条目之后，另起一行输出：\n===角色状态更新===\n{ ...合法 JSON... }\n'
+    + '只写有变化的字段，没变就省略；必须基于这次真实对话，有依据，不凭空改变。\n'
+    + '- 好感 affection、熟悉 familiarity、怨气/敌意 hostility 均为 0~100，一次总结通常只变 0~6，重大事件最多 12；三者可并存（爱恨交织），不必一直爱，也不要无故突然恨。\n'
+    + '- bondType 只能是 爱情/亲情/友情/其他；relationshipStage 可用 初识/朋友/挚友/暧昧/恋人/同居/家人/疏远/冷战/决裂/已分手/已婚/已离婚 等，必须符合事件，可升温也可降温。\n'
+    + '- characterView 用我第一人称写对 ' + userName + ' / 这段关系的独立真实看法；growth 写我的成长轨迹；opinions 是我对具体事物的独立见解数组；允许有保留、失望、不同意见。\n'
+    + '- directives 只记 ' + userName + ' 明确反复强调的不能做/希望做：{"text":"...","kind":"禁止或希望","reason":"...","strength":1~5}，再次强调就再次输出同 text。\n'
+    + '- events 只写新事件数组；threads 新增未完成约定；resolvedThreads 已完成/作废的旧约定；social 新增或变化人物“姓名｜关系｜现状”；growthPlace 成长地/出身；superseded 已作废旧状态。\n'
+    + '- 若改了关系/数值，evidence 写一句具体依据；没改数值可省略。\n'
+    + '- 可用字段：time, identity, location, growthPlace, bondType, relationshipStage, relationship, affection, familiarity, hostility, mindset, characterView, growth, opinions, directives, social, events, threads, resolvedThreads, superseded, evidence。只输出合法 JSON。\n\n对话：\n' + chatText;
   const resp = await fetch(url + '/chat/completions', {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -8530,6 +8533,35 @@ function offGuessImportance(type, content) {
   if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅/.test(t)) return 2;
   if (String(content || '').length > 120) return 4;
   return 3;
+}
+function offExtractStatePatch(summary) {
+  const text = String(summary || '');
+  const markerRe = /(?:===|【)?\s*角色状态更新\s*(?:===|】)?\s*[:：]?/;
+  let memText = text, patch = null, block = '';
+  const m = markerRe.exec(text);
+  if (m) { memText = text.slice(0, m.index); block = text.slice(m.index + m[0].length); }
+  else {
+    const jm = text.match(/```(?:json)?\s*([\s\S]*?\{[\s\S]*?\})\s*```\s*$/);
+    if (jm) { block = jm[1]; memText = text.slice(0, jm.index); }
+  }
+  if (block) {
+    let clean = block.replace(/```[a-zA-Z]*/g, '').trim();
+    const a = clean.indexOf('{'), b = clean.lastIndexOf('}');
+    if (a > -1 && b > a) {
+      const tail = clean.slice(b + 1).replace(/```/g, '').trim();
+      clean = clean.slice(a, b + 1);
+      if (tail) memText += '\n' + tail;
+    }
+    try { let obj = JSON.parse(clean); if (obj && obj.state && typeof obj.state === 'object') obj = obj.state; if (obj && typeof obj === 'object' && !Array.isArray(obj)) patch = obj; } catch (e) {}
+  }
+  return { memoryText: memText, patch: patch };
+}
+function offApplyStatePatch(scope, patch, charName) {
+  try {
+    if (patch && window.NanoCharState && NanoCharState.applyPatch && scope) {
+      NanoCharState.applyPatch(scope, patch, { charName: charName || settings.charName || '角色', userName: settings.userName || '用户' });
+    }
+  } catch (e) {}
 }
 async function offBuildMemoryEntries(summary, chatId, baseTs, relatedChar) {
   let items = String(summary || '').split('\n').map(l => l.trim()).map(l => l.replace(/^[-*\d.\s、)]+/, '')).filter(l => l && l.length >= 6);
@@ -8617,9 +8649,13 @@ async function summarizeTextToMemory(chatText, chatId, baseTs, relatedChar) {
   if (!chatText || !String(chatText).trim()) return 0;
   const summary = await offExtractViaMain(chatText, '线下长文记录', { charName: relatedChar });
   if (!summary) return 0;
+  const parsedSum = offExtractStatePatch(summary);
   const targetId = chatId || offlineChatId;
-  const entries = await offBuildMemoryEntries(summary, targetId, baseTs, relatedChar);
+  const entries = await offBuildMemoryEntries(parsedSum.memoryText, targetId, baseTs, relatedChar);
   if (!entries.length) return 0;
+  if (parsedSum.patch && window.NanoCharState && String(targetId) === String(offlineChatId)) {
+    offApplyStatePatch(NanoCharState.scopeKey('offline', offlineChatId, offlineScene), parsedSum.patch, relatedChar);
+  }
   if (window.NanoMemLink && window.NanoMemLink.append) {
     await window.NanoMemLink.append(targetId, entries);   // 小号记忆计入大号记忆库
   } else {
@@ -8686,9 +8722,13 @@ async function offSummarizeCharOnce(target, force) {
   if (!chatText.trim()) return 0;
   var summary = await offExtractViaMain(chatText, '线下相处', { charName: defaultName });
   if (!summary) return 0;
+  var parsedSum = offExtractStatePatch(summary);
   var targetId = target && target.id != null ? target.id : offlineChatId;
-  var entries = await offBuildMemoryEntries(summary, targetId, offlineMsgTs(take[0]), defaultName);
+  var entries = await offBuildMemoryEntries(parsedSum.memoryText, targetId, offlineMsgTs(take[0]), defaultName);
   if (!entries.length) return 0;
+  if (parsedSum.patch && window.NanoCharState && (!target || target.isMain || String(targetId) === String(offlineChatId))) {
+    offApplyStatePatch(NanoCharState.scopeKey('offline', offlineChatId, offlineScene), parsedSum.patch, defaultName);
+  }
   if (window.NanoMemLink && window.NanoMemLink.append) {
     await window.NanoMemLink.append(targetId, entries);
   } else {

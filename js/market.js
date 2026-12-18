@@ -31,6 +31,7 @@
     { name: '小组件',   desc: '桌面小组件与代码', key: 'widget' },
     { name: '状态栏',   desc: 'HTML / CSS / 写什么', key: 'statusbar' },
     { name: '提示词',   desc: '线下 / 线上 / 群聊 / 社交', key: 'prompt' },
+    { name: '对话预设', desc: '线上 / 线下 Prompt 预设', key: 'preset' },
     { name: '其他',     desc: '线下文件与 APP HTML', key: 'other' }
   ];
 
@@ -45,6 +46,7 @@
     widget: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/></svg>',
     statusbar: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 9h18"/><path d="M7 13h4M7 16h7"/></svg>',
     prompt: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/><path d="M8 8h8M8 12h5"/></svg>',
+    preset: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="17" cy="18" r="2.5"/></svg>',
     other: '<svg viewBox="0 0 24 24"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5v-9Z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/><path d="M7.5 5.2 16.5 9.7"/></svg>'
   };
 
@@ -306,6 +308,10 @@
   var totalImports = 0;
   var selectedCategory = 'all';
   var detailId = null;
+  var editingPostId = null;
+  var editExistingImages = []; // 编辑帖子时保留的旧图片 URL/dataURL
+  var editExistingFiles = [];  // 编辑帖子时保留的旧文件对象
+  var editBaseItem = null;
   var draftImages = [];        // {blob,name}
   var draftFiles = [];         // File
   var avatarDraft = null;
@@ -328,7 +334,7 @@
       id: it.id, title: it.title, category: it.category,
       desc: (it.desc || '').slice(0, 200), tags: it.tags || [],
       author: it.author, avatar: it.avatar || '', date: it.date, created: it.created,
-      cover: (it.images && it.images[0]) || '', imageCount: (it.images || []).length,
+      cover: it.cover || (it.images && it.images[0]) || '', imageCount: (it.images || []).length,
       fileCount: (it.files || []).length,
       promptPart: it.promptPart || '', otherType: it.otherType || '',
       likes: it.likes || 0, downloads: it.downloads || 0, imports: it.imports || 0
@@ -377,13 +383,12 @@
      渲染
      ============================================================ */
   function renderFolders() {
-    $('folderGrid').innerHTML = CATEGORIES.map(function (c) {
-      return '<button class="folder" data-cat="' + c.key + '">'
-        + '<div class="folder-tab"></div>'
-        + '<div class="folder-body"><div class="folder-icon">' + catSvgs[c.key] + '</div>'
-        + '<div class="folder-meta"><strong>' + esc(c.name) + '</strong><small>' + esc(c.desc) + '</small></div></div>'
-        + '<span class="folder-arrow">›</span></button>';
-    }).join('');
+    var allIcon = '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/></svg>';
+    $('folderGrid').innerHTML = '<button class="cat-chip cat-chip-all" data-cat="all"><span class="cat-chip-ic">' + allIcon + '</span><span>全部</span></button>'
+      + CATEGORIES.map(function (c) {
+        return '<button class="cat-chip" data-cat="' + c.key + '" title="' + esc(c.desc) + '">'
+          + '<span class="cat-chip-ic">' + catSvgs[c.key] + '</span><span>' + esc(c.name) + '</span></button>';
+      }).join('');
     $('resourceCategory').innerHTML = CATEGORIES.map(function (c) {
       return '<option value="' + c.key + '">' + esc(c.name) + ' — ' + esc(c.desc) + '</option>';
     }).join('');
@@ -407,29 +412,30 @@
   }
 
   function makePostCard(p) {
-    var cover = p.cover ? '<img src="' + esc(p.cover) + '" alt="" style="width:100%;height:130px;object-fit:cover;border-radius:12px;margin-bottom:12px">' : '';
+    var cover = p.cover ? '<div class="post-cover"><img src="' + esc(p.cover) + '" alt="" loading="lazy"></div>' : '';
     var fileBadge = p.fileCount > 1 ? (p.fileCount + 'F') : (p.fileCount ? fileExt((p.title || 'FILE')) : (p.imageCount ? 'IMG' : 'TXT'));
     var fileTitle = p.fileCount ? (p.fileCount + ' 个文件') : (p.imageCount ? '仅图片分享' : '纯文字分享');
     var fileSub = [p.imageCount ? (p.imageCount + ' 张图片') : '', p.fileCount ? (p.fileCount + ' 个文件') : ''].filter(Boolean).join(' · ') || '无附件';
-    return '<article class="post" data-post="' + p.id + '">'
+    return '<article class="post' + (cover ? ' has-cover' : '') + '" data-post="' + p.id + '">'
+      + cover
+      + '<div class="post-inner">'
       + '<div class="post-head">' + avatarHTML(p.avatar, p.author)
       + '<div class="post-head-info"><div class="author">' + esc(p.author) + '</div><div class="date">' + esc(p.date) + '</div></div>'
       + '<span class="post-tag">' + (p.pinned ? '<i class="pin-dot">置顶</i> · ' : '') + esc(catName(p.category))
       + (p.category === 'prompt' ? (' · ' + esc(promptPartName(p.promptPart))) : (p.category === 'other' ? (' · ' + esc(otherTypeName(p.otherType))) : ''))
       + '</span></div>'
-      + cover
       + '<h3>' + esc(p.title) + '</h3>'
       + '<p class="post-excerpt">' + esc(p.desc || '发布者暂未填写详细介绍。') + '</p>'
       + '<div class="post-file">'
       + '<div class="file-badge">' + esc(fileBadge) + '</div>'
       + '<div class="file-info"><strong>' + esc(fileTitle) + '</strong>'
       + '<small>' + esc(fileSub) + '</small></div>'
-      + '<span style="color:#ccc;font-size:18px;margin-left:auto;">›</span></div>'
+      + '<span class="post-arrow">›</span></div>'
       + '<div class="post-foot">'
       + '<span class="post-stat">' + ICONS.like + (p.likes || 0) + '</span>'
       + '<span class="post-stat">' + ICONS.download + (p.downloads || 0) + '</span>'
       + '<span class="post-stat">' + (p.imports || 0) + ' 导入</span>'
-      + '</div></article>';
+      + '</div></div></article>';
   }
 
   function renderPosts(target, list) {
@@ -457,6 +463,7 @@
         + '<div class="file-badge">' + fileExt(p.title || 'FILE') + '</div>'
         + '<div class="my-resource-info"><strong>' + esc(p.title) + '</strong>'
         + '<small>' + esc(catName(p.category)) + ' · ' + esc(p.date) + ' · ' + (p.fileCount || 0) + ' 个文件</small></div>'
+        + '<button class="my-resource-edit" data-edit="' + p.id + '">编辑</button>'
         + '<button class="my-resource-delete" data-delete="' + p.id + '">删除</button></div>';
     }).join('') : '<div class="empty"><strong>你还没有上传资源</strong>去「发布」分享你的第一份资源</div>';
   }
@@ -478,7 +485,7 @@
   var OPEN_IMPORT = {
     online: '线上美化', global: '聊天美化', offline: '线下美化', thought: '心声美化',
     lore: '世界书', sticker: '表情包', character: '角色卡',
-    widget: '桌面小组件', statusbar: '状态栏', prompt: '提示词'
+    widget: '桌面小组件', statusbar: '状态栏', prompt: '提示词', preset: '对话预设'
   };
 
   function renderDetail(p) {
@@ -505,6 +512,7 @@
 
     var target = OPEN_IMPORT[p.category] ? ('导入后将写入：<b>' + OPEN_IMPORT[p.category] + '</b>') : '该类资源可下载后自行使用';
     if (p.category === 'statusbar') target = '导入后将写入：<b>线下设置 → 状态栏</b>（HTML / CSS / 写什么）';
+    if (p.category === 'preset') target = '导入后将写入：<b>对话预设</b>（原预设默认开启项保持开启，并自动分配新 ID）';
     if (p.category === 'prompt') {
       target = '导入后将写入：<b>提示词 · ' + promptPartName(p.promptPart) + '</b>';
     } else if (p.category === 'other') {
@@ -528,6 +536,9 @@
       + '<button class="detail-reaction' + (p.likedByMe ? ' liked' : '') + '" id="detailLike">' + ICONS.like + ' ' + (p.likes || 0) + '</button>'
       + (isAdmin() && mode === MODE.server
         ? '<button class="detail-admin" id="detailPin" title="置顶/取消置顶">' + (p.pinned ? '取消置顶' : '置顶') + '</button>'
+        : '')
+      + (isOwner(p.id)
+        ? '<button class="detail-reaction" id="detailEdit" title="编辑这条资源并重新上传">编辑</button>'
         : '')
       + ((isOwner(p.id) || isAdmin())
         ? '<button class="detail-delete" id="detailDelete" title="删除这条资源">' + ICONS.trash + '</button>'
@@ -1395,6 +1406,64 @@
     postToShell({ type: 'nanoPromptsUpdated' });
   }
 
+  // ---- 对话预设 ----
+  function presetKeepDefaultsOn(p) {
+    if (!p || typeof p !== 'object') return p;
+    if (p.online === undefined) p.online = true;
+    if (p.offline === undefined) p.offline = true;
+    if (p.regexEnabled === undefined) p.regexEnabled = true;
+    if (Array.isArray(p.blocks)) p.blocks.forEach(function (b) {
+      if (!b) return;
+      if (b.enabled === undefined) b.enabled = true;
+      if (b.system_prompt === undefined) b.system_prompt = true;
+    });
+    if (Array.isArray(p.regexScripts)) p.regexScripts.forEach(function (r) {
+      if (r && r.enabled === undefined) r.enabled = true;
+    });
+    return p;
+  }
+  async function importPreset(file, post) {
+    if (!window.NanoChatPresets) throw new Error('对话预设模块未加载');
+    var CP = window.NanoChatPresets;
+    if (CP.ready) { try { await CP.ready(); } catch (e) {} }
+    var text = await dataURLToText(file.data);
+    var parsed = null;
+    try { parsed = JSON.parse(text); } catch (e) { throw new Error('不是有效的预设 JSON'); }
+    var baseName = String((post && post.title) || file.name || '集市对话预设').replace(/\.[^.]+$/, '');
+    var incoming = [];
+    if (CP.isRegexFile && CP.isRegexFile(parsed)) {
+      var scripts = CP.extractRegexScripts(parsed);
+      if (!scripts.length) throw new Error('没有识别到酒馆正则');
+      var rx = CP.normalize({
+        name: baseName,
+        online: false, offline: true, st: false,
+        regexEnabled: true,
+        regexScripts: scripts
+      });
+      rx.id = CP.uid();
+      incoming.push(presetKeepDefaultsOn(rx));
+    } else {
+      var list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.presets) ? parsed.presets : (parsed && typeof parsed === 'object' ? [parsed] : []));
+      list.forEach(function (item) {
+        if (!item || typeof item !== 'object') return;
+        var p = (CP.isSillyTavernPreset && CP.isSillyTavernPreset(item))
+          ? CP.fromSillyTavern(item, (post && post.title) || file.name)
+          : CP.normalize(item);
+        p.id = CP.uid();
+        if (!p.name || p.name === '未命名预设') p.name = baseName;
+        presetKeepDefaultsOn(p);
+        incoming.push(p);
+      });
+    }
+    if (!incoming.length) throw new Error('没有识别到可导入的对话预设');
+    var data = CP.read();
+    incoming.forEach(function (p) { data.presets.push(p); });
+    CP.write(data);
+    if (CP.flush) await CP.flush();
+    if (!CP.lastWriteOk) throw new Error('预设未保存（' + (CP.lastWriteError || 'IndexedDB 写入失败') + '）');
+    try { window.dispatchEvent(new CustomEvent('nano-chat-presets-updated')); } catch (e) {}
+  }
+
   // ---- 线下规则 / 文风 / APP HTML ----
   function openMeetSettingsDB() {
     return new Promise(function (res, rej) {
@@ -1673,7 +1742,8 @@
     character: importCharacter,
     widget: importWidget,
     statusbar: importStatusBar,
-    prompt: importPrompt
+    prompt: importPrompt,
+    preset: importPreset
   };
 
   async function importResource(p, index) {
@@ -1713,8 +1783,19 @@
       countRemote(p.id, 'imports', 1);
       // 通知外壳广播给美化 / 储存等页面，让它们立刻重新读取最新预设与占用。
       postToShell({ type: 'marketResourceImported', category: p.category || '' });
+      if (p.category === 'preset') {
+        try {
+          if (window.parent && window.parent !== window && window.parent.frames) {
+            for (var fi = 0; fi < window.parent.frames.length; fi++) {
+              var fw = window.parent.frames[fi];
+              if (fw !== window) { try { fw.postMessage({ type: 'marketResourceImported', category: 'preset' }, '*'); } catch (er) {} }
+            }
+          }
+        } catch (er) {}
+      }
       renderHome(); updateProfile();
       var targetName = OPEN_IMPORT[p.category] || catName(p.category);
+      if (p.category === 'preset') targetName = '对话预设';
       if (p.category === 'prompt') targetName = '提示词 · ' + promptPartName(p.promptPart);
       if (p.category === 'other') targetName = otherTypeName(p.otherType);
       toast('已导入到「' + targetName + '」并生效');
@@ -1740,28 +1821,40 @@
      发布
      ============================================================ */
   function renderImagePreviews() {
-    $('imagePreviewGrid').innerHTML = draftImages.map(function (img, i) {
+    var oldHtml = editExistingImages.map(function (src, i) {
+      return '<div class="upload-image-item"><img src="' + esc(src) + '" alt="">'
+        + '<button type="button" class="remove-img" data-remove-existing-img="' + i + '">×</button></div>';
+    }).join('');
+    $('imagePreviewGrid').innerHTML = oldHtml + draftImages.map(function (img, i) {
       return '<div class="upload-image-item"><img src="' + blobURL(img.blob) + '" alt="">'
         + '<button type="button" class="remove-img" data-remove-img="' + i + '">×</button></div>';
     }).join('');
   }
   function renderFilePreviews() {
-    $('uploadFileList').innerHTML = draftFiles.map(function (f, i) {
+    var oldHtml = editExistingFiles.map(function (f, i) {
+      return '<div class="upload-file-item"><div class="file-badge">' + esc(fileExt(f.name)) + '</div>'
+        + '<div class="file-info"><strong>' + esc(f.name) + '</strong><small>' + esc(fileSize(f.size)) + (i === 0 && editingPostId ? ' · 现有' : '') + '</small></div>'
+        + '<button type="button" class="remove-btn" data-remove-existing-file="' + i + '">×</button></div>';
+    }).join('');
+    $('uploadFileList').innerHTML = oldHtml + draftFiles.map(function (f, i) {
       return '<div class="upload-file-item"><div class="file-badge">' + esc(fileExt(f.name)) + '</div>'
         + '<div class="file-info"><strong>' + esc(f.name) + '</strong><small>' + esc(fileSize(f.size)) + '</small></div>'
         + '<button type="button" class="remove-btn" data-remove-file="' + i + '">×</button></div>';
     }).join('');
-    $('fileLabel').textContent = draftFiles.length ? ('已选择 ' + draftFiles.length + ' 个文件') : '点击选择文件';
+    var totalFiles = editExistingFiles.length + draftFiles.length;
+    $('fileLabel').textContent = totalFiles ? ('已选择 ' + totalFiles + ' 个文件') : '点击选择文件';
   }
 
-  async function buildItem() {
-    var images = [];
+  async function buildItem(base) {
+    var images = editExistingImages.slice();
     for (var i = 0; i < draftImages.length; i++) {
       images.push(await compressImage(draftImages[i].blob, 2048, 0.9));
     }
-    var cover = draftImages.length ? await compressImage(draftImages[0].blob, 520, 0.72) : '';
+    var cover = '';
+    if (editExistingImages.length) cover = editExistingImages[0];
+    else if (draftImages.length) cover = await compressImage(draftImages[0].blob, 520, 0.72);
     var category = $('resourceCategory').value;
-    var files = [];
+    var files = editExistingFiles.map(function (f) { return Object.assign({}, f); });
     for (var j = 0; j < draftFiles.length; j++) {
       var f = draftFiles[j];
       files.push({ name: f.name, size: f.size, mime: f.type || 'application/octet-stream', data: await blobToDataURL(f) });
@@ -1780,8 +1873,9 @@
         });
       }
     }
+    var b = base || {};
     return {
-      id: 'p' + Date.now() + rand(4),
+      id: b.id || ('p' + Date.now() + rand(4)),
       title: $('resourceTitle').value.trim(),
       category: category,
       promptPart: category === 'prompt' ? ($('promptPart') ? $('promptPart').value : 'offline') : '',
@@ -1789,10 +1883,53 @@
       desc: $('resourceDesc').value.trim(),
       tags: $('resourceTags').value.split(/[,，、]/).map(function (s) { return s.trim(); }).filter(Boolean),
       images: images, cover: cover, files: files,
-      author: user.name, avatar: user.avatar || '', owner: true,
-      date: today(), created: Date.now(),
-      likes: 0, downloads: 0, imports: 0, likedByMe: false
+      author: b.author || user.name, avatar: b.avatar || user.avatar || '', owner: true,
+      date: b.date || today(), created: b.created || Date.now(),
+      updated: base ? Date.now() : undefined,
+      likes: Number(b.likes) || 0, downloads: Number(b.downloads) || 0, imports: Number(b.imports) || 0, likedByMe: false
     };
+  }
+
+  function updateUploadModeUI() {
+    var h = $('uploadHeading'), sub = $('uploadSub'), btn = $('submitBtn'), clearBtn = $('clearUpload');
+    if (h) h.textContent = editingPostId ? '编辑资源' : '发布资源';
+    if (sub) sub.textContent = editingPostId ? '修改后会直接更新原来的帖子，不会重复发布一条新的；不重新选图片/文件则保留原来的。' : '填写资源信息即可发布；图片和文件都是可选的，纯文字、纯文件也可以分享。';
+    if (btn && !btn.disabled) btn.textContent = editingPostId ? '保存修改' : '发布资源';
+    if (clearBtn) clearBtn.textContent = editingPostId ? '取消编辑' : '清空';
+  }
+  function resetUploadForm() {
+    $('uploadForm').reset();
+    draftImages = []; draftFiles = [];
+    editingPostId = null; editBaseItem = null; editExistingImages = []; editExistingFiles = [];
+    renderImagePreviews(); renderFilePreviews(); syncSubGroups(); updateUploadModeUI();
+  }
+  async function startEditPost(id) {
+    try {
+      var full = await ensureFull(id);
+      if (!full) { toast('资源读取失败'); return; }
+      var sum = feed.filter(function (x) { return x.id === id; })[0] || {};
+      var item = Object.assign({}, sum, full);
+      if (!isOwner(id)) { toast('只能编辑自己发布的资源'); return; }
+      editingPostId = id;
+      editBaseItem = item;
+      editExistingImages = Array.isArray(item.images) ? item.images.slice() : [];
+      editExistingFiles = Array.isArray(item.files) ? item.files.map(function (f) { return Object.assign({}, f); }) : [];
+      draftImages = []; draftFiles = [];
+      $('resourceTitle').value = item.title || '';
+      $('resourceCategory').value = item.category || 'other';
+      syncSubGroups();
+      if ($('promptPart')) $('promptPart').value = item.promptPart || 'offline';
+      if ($('otherType')) $('otherType').value = item.otherType || 'file';
+      $('resourceDesc').value = item.desc || '';
+      $('resourceTags').value = (item.tags || []).join('，');
+      closeDetail();
+      renderImagePreviews(); renderFilePreviews();
+      showPage('page-upload');
+      updateUploadModeUI();
+      toast('已载入原帖，修改后点「保存修改」');
+    } catch (e) {
+      toast('读取原帖失败，请重试');
+    }
   }
 
   async function submitForm() {
@@ -1802,16 +1939,24 @@
       return;
     }
     if (!$('resourceTitle').value.trim()) { toast('请填写资源名称'); return; }
+    var catNow = $('resourceCategory').value;
+    if (catNow === 'preset' && !draftFiles.length && !editExistingFiles.length) {
+      toast('请选择对话预设 JSON 文件（支持普通 JSON 与酒馆预设）');
+      return;
+    }
+    var isEdit = !!editingPostId;
+    var editId = editingPostId;
     var btn = $('submitBtn');
-    btn.disabled = true; btn.textContent = '发布中…';
+    btn.disabled = true; btn.textContent = isEdit ? '保存中…' : '发布中…';
     try {
-      var item = await buildItem();
+      var item = await buildItem(isEdit ? editBaseItem : null);
       var summary = toSummary(item);
-      var token = 'tok_' + Date.now() + rand(8);
+      var token = isEdit ? (owned[editId] || '') : ('tok_' + Date.now() + rand(8));
       if (mode === MODE.server) {
         try {
           await api('/market/post', { method: 'POST', body: JSON.stringify({ item: item, summary: summary, token: token }) });
         } catch (e) {
+          if (isEdit) throw new Error('保存到服务器失败：' + ((e && e.message) || '请检查网络或发布凭证'));
           console.warn('[market] post failed, saving local', e);
           mode = MODE.local;
           updateModeBanner();
@@ -1822,18 +1967,26 @@
       try { await idbPut('posts', item); } catch (e) {}
       fullCache[item.id] = item;
       owned[item.id] = token; saveOwned();
-      feed = feed.filter(function (x) { return x.id !== item.id; });
-      feed.unshift(summary);
-      $('uploadForm').reset();
-      draftImages = []; draftFiles = [];
-      renderImagePreviews(); renderFilePreviews(); syncSubGroups();
+      if (isEdit) {
+        var oldIdx = feed.findIndex(function (x) { return x.id === item.id; });
+        var oldSum = oldIdx >= 0 ? feed[oldIdx] : {};
+        var newSum = toSummary(item);
+        newSum.pinned = oldSum.pinned; newSum.pinRank = oldSum.pinRank;
+        if (oldIdx >= 0) feed[oldIdx] = newSum; else feed.unshift(newSum);
+      } else {
+        feed = feed.filter(function (x) { return x.id !== item.id; });
+        feed.unshift(summary);
+      }
+      writeFeedCache();
+      resetUploadForm();
       renderHome();
       showPage('page-profile');
-      toast('发布成功');
+      toast(isEdit ? '修改已保存并更新到集市' : '发布成功');
     } catch (e) {
-      toast('发布失败：' + (e && e.message ? e.message : '请重试'));
+      toast((isEdit ? '保存失败：' : '发布失败：') + (e && e.message ? e.message : '请重试'));
     } finally {
-      btn.disabled = false; btn.textContent = '发布资源';
+      btn.disabled = false;
+      btn.textContent = editingPostId ? '保存修改' : '发布资源';
     }
   }
 
@@ -1880,6 +2033,8 @@
   document.addEventListener('click', function (e) {
     var folder = e.target.closest('[data-cat]');
     if (folder) { openCategory(folder.dataset.cat); return; }
+    var editBtn = e.target.closest('[data-edit]');
+    if (editBtn) { e.stopPropagation(); startEditPost(editBtn.dataset.edit); return; }
     var del = e.target.closest('[data-delete]');
     if (del) { e.stopPropagation(); if (confirm('确定删除这条资源吗？')) deletePost(del.dataset.delete); return; }
     var post = e.target.closest('[data-post]');
@@ -1920,6 +2075,8 @@
     renderImagePreviews(); e.target.value = '';
   });
   $('imagePreviewGrid').addEventListener('click', function (e) {
+    var rmOld = e.target.closest('[data-remove-existing-img]');
+    if (rmOld) { editExistingImages.splice(parseInt(rmOld.dataset.removeExistingImg, 10), 1); renderImagePreviews(); return; }
     var rm = e.target.closest('[data-remove-img]');
     if (rm) { draftImages.splice(parseInt(rm.dataset.removeImg, 10), 1); renderImagePreviews(); }
   });
@@ -1929,12 +2086,13 @@
     renderFilePreviews(); e.target.value = '';
   });
   $('uploadFileList').addEventListener('click', function (e) {
+    var rmOld = e.target.closest('[data-remove-existing-file]');
+    if (rmOld) { editExistingFiles.splice(parseInt(rmOld.dataset.removeExistingFile, 10), 1); renderFilePreviews(); return; }
     var rm = e.target.closest('[data-remove-file]');
     if (rm) { draftFiles.splice(parseInt(rm.dataset.removeFile, 10), 1); renderFilePreviews(); }
   });
   $('clearUpload').onclick = function () {
-    $('uploadForm').reset(); draftImages = []; draftFiles = [];
-    renderImagePreviews(); renderFilePreviews(); syncSubGroups();
+    resetUploadForm();
   };
   if ($('resourceCategory')) $('resourceCategory').addEventListener('change', syncSubGroups);
   $('uploadForm').addEventListener('submit', function (e) { e.preventDefault(); submitForm(); });
@@ -1946,6 +2104,7 @@
     var sum = feed.filter(function (x) { return x.id === detailId; })[0] || {};
     var p = Object.assign({}, sum, cached || {});
   if (e.target.closest('#detailLike')) { await toggleLike(detailId); return; }
+  if (e.target.closest('#detailEdit')) { await startEditPost(detailId); return; }
   if (e.target.closest('#detailPin')) {
     if (confirm(p.pinned ? '取消置顶这条资源？' : '把这条资源置顶到最上方？')) togglePinPost(detailId, !p.pinned);
     return;

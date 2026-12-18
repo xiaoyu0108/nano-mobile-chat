@@ -12293,6 +12293,24 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
 
     // 嵌入聊天 iframe 时优先交给父页面发起（切页/离开也能后台生成、各会话互不污染），
     // 父页面通道失败再本页直接 fetch 兜底；顶层页面直接 fetch。
+    function nanoLogChatError(error, detail, meta, url, status) {
+        try {
+            var logs = window.NanoApiLogs;
+            if (!logs || !logs.add) return;
+            logs.add({
+                url: url || ('nano://' + ((location.pathname || '').split('/').pop() || 'chat')),
+                method: 'POST',
+                kind: 'nano',
+                source: 'nano',
+                ok: false,
+                status: Number(status) || 0,
+                error: String(error || 'Nano 聊天报错').slice(0, 600),
+                detail: String(detail || '').slice(0, 1800),
+                meta: meta || {}
+            });
+        } catch (e) {}
+    }
+
     function sendChatRequest(payload, onDelta) {
         let ctrl = null;
         try {
@@ -13891,10 +13909,19 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     const errData = JSON.parse((result && result.text) || '{}');
                     apiMsg = (errData && errData.error && errData.error.message) || (errData && errData.message) || '';
                 } catch (e) {}
+                const __failStatus = Number(result && result.status) || 0;
+                const __failErr = (result && result.error) || apiMsg || describeHttpError(__failStatus);
+                const __failPrefix = (result && result.error) ? (__failStatus > 0 ? ('API 错误（' + __failStatus + '）：') : '网络错误：') : 'API 错误：';
+                nanoLogChatError(
+                    __failPrefix + __failErr,
+                    (result && result.text) || '',
+                    { model: typeof model !== 'undefined' ? model : '', messages: typeof history !== 'undefined' && history ? history.length : null, stream: __streamOut === true, status: __failStatus, url: payload.url },
+                    payload.url, __failStatus
+                );
                 if (result && result.error) {
                     // 有 HTTP 状态码时明确写出来（400 / 401 / 403 / 409 / 429 / 5xx…），
                     // 不要一律报“网络错误”，否则用户不知道是鉴权、限流还是模型参数问题。
-                    const st = Number(result.status) || 0;
+                    const st = __failStatus;
                     if (st > 0) {
                         if (!suppressApiAlerts) showAlert('API 错误（' + st + '）', describeHttpError(st) + '\n\n服务端信息：' + result.error);
                     } else if (!suppressApiAlerts) {
@@ -13914,6 +13941,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (data && data.error && !data.choices) {
                 const em = (data.error && (data.error.message || data.error.msg)) || data.error;
                 lastEmptyReplyInfo = '接口返回错误：' + String(typeof em === 'string' ? em : JSON.stringify(em)).slice(0, 300);
+                nanoLogChatError('中转站 HTTP 200 但返回错误：' + lastEmptyReplyInfo, result.text || '', { model: model, messages: history ? history.length : null, stream: __streamOut === true, url: payload.url, httpStatus: result.status }, payload.url, result.status);
                 return null;
             }
             const picked = extractChoiceReply(data);
@@ -13953,6 +13981,15 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 if (picked.finish && picked.finish !== 'length') lastEmptyReplyInfo += '\nfinish_reason: ' + picked.finish;
                 const rawHint = String(result.text || '').replace(/\s+/g, ' ').slice(0, 300);
                 if (rawHint) lastEmptyReplyInfo += '\n\n服务器原始返回：' + rawHint;
+                nanoLogChatError('空回复：' + lastEmptyReplyInfo, result.text || '', {
+                    model: typeof model !== 'undefined' ? model : '',
+                    messages: typeof history !== 'undefined' && history ? history.length : null,
+                    stream: __streamOut === true,
+                    finishReason: picked.finish || '',
+                    completionTokens: Number(picked.completionTokens) || 0,
+                    hasReasoning: !!(picked.reasoning && String(picked.reasoning).trim()),
+                    url: payload.url
+                }, payload.url, result.status);
                 return null;
             }
             // 只有思维链 / 心声 / 状态标签，没有任何正文：按“空回”处理，直接把原因返回给用户，
@@ -13973,11 +14010,33 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 if (picked.reasoning && String(picked.reasoning).trim()) {
                     lastEmptyReplyInfo += '\n服务器返回了 reasoning_content，但正文 content 为空。';
                 }
+                nanoLogChatError('空回复：' + lastEmptyReplyInfo, result.text || '', {
+                    model: typeof model !== 'undefined' ? model : '',
+                    messages: typeof history !== 'undefined' && history ? history.length : null,
+                    stream: __streamOut === true,
+                    finishReason: picked.finish || '',
+                    completionTokens: Number(picked.completionTokens) || 0,
+                    url: payload.url
+                }, payload.url, result.status);
                 return null;
+            }
+            if (result && (result.__streamError || result.__incomplete)) {
+                nanoLogChatError('流式回复异常：' + (result.__streamError || '流式响应未完整结束'), result.text || '', {
+                    model: typeof model !== 'undefined' ? model : '',
+                    messages: typeof history !== 'undefined' && history ? history.length : null,
+                    stream: true,
+                    incomplete: !!result.__incomplete,
+                    url: payload.url
+                }, payload.url, result.status);
             }
             return content;
         } catch (error) {
             console.error('[Chat API] 异常', error);
+            nanoLogChatError('Nano 聊天异常：' + ((error && (error.message || error.name)) || String(error)), (error && error.stack) || '', {
+                model: typeof config !== 'undefined' && config ? config.mainModel : '',
+                url: (typeof baseUrl !== 'undefined' ? baseUrl : ''),
+                stream: (typeof __streamOut !== 'undefined' ? __streamOut === true : false)
+            }, (typeof payload !== 'undefined' && payload ? payload.url : ''), 0);
             const addr = (typeof baseUrl !== 'undefined' && baseUrl)
                 ? baseUrl
                 : ((typeof config !== 'undefined' && config && config.mainUrl) ? config.mainUrl : '');

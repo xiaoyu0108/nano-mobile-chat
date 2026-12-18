@@ -52,22 +52,53 @@
 
   function emptyState() {
     return {
-      v: 1,
+      v: 2,
       updatedAt: 0,
       time: '',
       identity: '',
       location: '',
+      growthPlace: '',
+      bondType: '',
       relationshipStage: '',
       relationship: '',
       affection: 12,
       familiarity: 8,
+      hostility: 0,
       mindset: '',
+      characterView: '',
+      growth: '',
+      opinions: [],
+      directives: [],
+      basis: '',
       social: [],
       events: [],
       threads: [],
       superseded: [],
       notes: ''
     };
+  }
+  function normalizeDirectives(v) {
+    var out = [];
+    var arr = Array.isArray(v) ? v : (typeof v === 'string' ? v.split(/\r?\n/) : []);
+    arr.forEach(function (x) {
+      var o = null;
+      if (typeof x === 'string') {
+        var parts = x.split(/[｜|]/).map(function (s) { return String(s || '').trim(); });
+        if (parts[0]) o = { text: parts[0], kind: parts[1] || '希望', reason: parts[3] || '', strength: parseInt(parts[2], 10) || 3, count: 1, updatedAt: 0 };
+      } else if (x && typeof x === 'object') {
+        var txt = String(x.text || x.content || x.directive || '').trim();
+        if (txt) o = {
+          text: txt.slice(0, 160),
+          kind: /禁|不要|不能|不许|避免/.test(String(x.kind || '') + txt) ? '禁止' : String(x.kind || '希望').slice(0, 12),
+          reason: String(x.reason || '').trim().slice(0, 200),
+          strength: clampNum(x.strength == null ? 3 : x.strength, 1, 5),
+          count: Math.max(1, parseInt(x.count, 10) || 1),
+          updatedAt: Number(x.updatedAt) || 0
+        };
+      }
+      if (o && o.text && !out.some(function (y) { return y.text === o.text; })) out.push(o);
+    });
+    return out.slice(-30);
   }
   function normList(v, max) {
     var out = [];
@@ -94,18 +125,27 @@
         if (e.events.indexOf('事件：' + badLoc) < 0) e.events.push('事件：' + badLoc);
         if (e.events.length > MAX_EVENTS) e.events = e.events.slice(e.events.length - MAX_EVENTS);
       }
+      e.growthPlace = String(st.growthPlace || '').trim().slice(0, 200);
+      e.bondType = String(st.bondType || '').trim().slice(0, 30);
       e.relationshipStage = String(st.relationshipStage || '').trim().slice(0, 80);
       e.relationship = String(st.relationship || '').trim().slice(0, 260);
-      e.mindset = String(st.mindset || '').trim().slice(0, 260);
+      e.mindset = String(st.mindset || '').trim().slice(0, 300);
+      e.characterView = String(st.characterView || '').trim().slice(0, 700);
+      e.growth = String(st.growth || '').trim().slice(0, 700);
+      e.basis = String(st.basis || '').trim().slice(0, 400);
       e.notes = String(st.notes || '').trim().slice(0, 500);
+      e.opinions = normList(st.opinions, 20);
+      e.directives = normalizeDirectives(st.directives);
       e.social = normList(st.social, MAX_SOCIAL);
       e.events = normList(st.events, MAX_EVENTS);
       e.threads = normList(st.threads, MAX_THREADS);
       e.superseded = normList(st.superseded, MAX_SUPERSEDED);
       var hasAff = st.affection !== '' && st.affection != null && isFinite(Number(st.affection));
       var hasFam = st.familiarity !== '' && st.familiarity != null && isFinite(Number(st.familiarity));
+      var hasHos = st.hostility !== '' && st.hostility != null && isFinite(Number(st.hostility));
       if (hasAff) e.affection = clampNum(st.affection, 0, 100);
       if (hasFam) e.familiarity = clampNum(st.familiarity, 0, 100);
+      if (hasHos) e.hostility = clampNum(st.hostility, 0, 100);
       var rk = rankOf(e.relationshipStage);
       if (rk >= 0) {
         if (!hasAff) e.affection = STAGE_BASE[rk].aff;
@@ -244,7 +284,8 @@
     return up;
   }
 
-  function ingest(scope, text, opts) {
+  // 旧版关键词语法状态机：不再默认运行，只保留为 legacyRegex 兜底，避免关键词误判。
+  function legacyIngest(scope, text, opts) {
     if (!scope || !text) return null;
     opts = opts || {};
     var role = opts.role === 'user' ? 'user' : 'assistant';
@@ -421,6 +462,148 @@
     return null;
   }
 
+  // 默认不再用关键词直接改状态；需要旧兜底时显式传 legacyRegex。
+  function ingest(scope, text, opts) {
+    if (opts && opts.legacyRegex) return legacyIngest(scope, text, opts);
+    return null;
+  }
+
+  // 由记忆总结同一次 LLM 输出调用：只更新 patch 里明确给出的字段，并限制每次变化幅度。
+  function applyPatch(scope, patch, meta) {
+    if (!scope || !patch || typeof patch !== 'object') return null;
+    if (Array.isArray(patch)) patch = patch[0] || {};
+    var st = load(scope);
+    var before = JSON.stringify(st);
+    var changed = [];
+    function has(k) { return Object.prototype.hasOwnProperty.call(patch, k); }
+    function setText(key, max, label, opts) {
+      if (!has(key)) return;
+      var v = String(patch[key] == null ? '' : patch[key]).trim().slice(0, max);
+      if (!v || v === st[key]) return;
+      var old = st[key];
+      if (opts && opts.supersede && old) addUnique(st.superseded, opts.supersede + old, MAX_SUPERSEDED);
+      st[key] = v;
+      changed.push(label || key);
+      if (opts && opts.event) addUnique(st.events, clipSentence(opts.event.replace('{old}', old || '未明确').replace('{new}', v), 90), MAX_EVENTS);
+    }
+    setText('time', 120, '时间');
+    setText('identity', 200, '身份', { supersede: '旧身份/阶段：' });
+    setText('location', 160, '地点', { supersede: '之前所在地：' });
+    setText('growthPlace', 200, '成长地');
+    setText('bondType', 30, '关系类型');
+    setText('relationshipStage', 80, '关系阶段', { supersede: '旧关系阶段：', event: '关系变化：{old} → {new}' });
+    setText('relationship', 260, '关系细节');
+    setText('mindset', 300, '心态');
+    setText('characterView', 700, '角色看法');
+    setText('growth', 700, '成长');
+    setText('notes', 500, '备注');
+
+    function applyNum(key, maxDelta, label) {
+      if (!has(key)) return;
+      var raw = patch[key];
+      if (raw === '' || raw == null) return;
+      var n = Number(raw);
+      if (!isFinite(n)) return;
+      n = clampNum(n, 0, 100);
+      var old = Number(st[key]) || 0;
+      var next = clampNum(Math.max(old - maxDelta, Math.min(old + maxDelta, n)), 0, 100);
+      if (Math.abs(next - old) >= 0.1) {
+        st[key] = next;
+        changed.push(label + ' ' + old + '→' + next);
+      }
+    }
+    // 爱/熟悉/怨恨都慢慢变化：一次总结最多只走一小步，避免无依据暴涨或清零。
+    applyNum('affection', 12, '好感/爱意');
+    applyNum('familiarity', 8, '熟悉度');
+    applyNum('hostility', 12, '怨气/敌意');
+
+    if (Array.isArray(patch.events)) {
+      patch.events.forEach(function (x) { var s = clipSentence(String(x || '').replace(/\s+/g, ' ').trim(), 120); if (s) addUnique(st.events, s, MAX_EVENTS); });
+    } else if (typeof patch.events === 'string' && patch.events.trim()) {
+      addUnique(st.events, clipSentence(patch.events.trim(), 120), MAX_EVENTS);
+    }
+    if (Array.isArray(patch.social)) {
+      patch.social.forEach(function (x) {
+        var entry = String(x || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        if (!entry) return;
+        var nm = entry.split(/[｜|]/)[0].trim();
+        if (!nm) return;
+        var idx = st.social.findIndex(function (y) { return String(y).split(/[｜|]/)[0].trim() === nm; });
+        if (idx >= 0) st.social[idx] = entry; else addUnique(st.social, entry, MAX_SOCIAL);
+      });
+    }
+    if (Array.isArray(patch.opinions)) {
+      patch.opinions.forEach(function (x) { var s = clipSentence(String(x || '').trim(), 160); if (s) addUnique(st.opinions, s, 20); });
+    }
+    if (Array.isArray(patch.threads)) {
+      patch.threads.forEach(function (x) { var s = clipSentence(String(x || '').trim(), 120); if (s) addUnique(st.threads, s, MAX_THREADS); });
+    }
+    if (Array.isArray(patch.resolvedThreads)) {
+      st.threads = st.threads.filter(function (t) {
+        return !patch.resolvedThreads.some(function (r) { var s = String(r || '').trim(); return s && (t.indexOf(s) > -1 || s.indexOf(t) > -1); });
+      });
+    }
+    if (Array.isArray(patch.superseded)) {
+      patch.superseded.forEach(function (x) { var s = clipSentence(String(x || '').trim(), 120); if (s) addUnique(st.superseded, s, MAX_SUPERSEDED); });
+    }
+    var dirs = normalizeDirectives(patch.directives);
+    dirs.forEach(function (d) {
+      var idx = st.directives.findIndex(function (y) { return String(y.text || '').trim() === d.text; });
+      if (idx >= 0) {
+        var old = st.directives[idx];
+        old.count = (Number(old.count) || 1) + 1;
+        old.strength = clampNum(Math.max(Number(old.strength) || 3, d.strength, old.count >= 3 ? ((Number(old.strength) || 3) + 1) : 0), 1, 5);
+        if (d.kind === '禁止') old.kind = '禁止';
+        if (d.reason) old.reason = d.reason;
+        old.updatedAt = Date.now();
+      } else {
+        d.count = 1;
+        d.updatedAt = Date.now();
+        st.directives.push(d);
+      }
+    });
+    if (st.directives.length > 30) st.directives = st.directives.slice(-30);
+
+    if (has('evidence') || has('basis')) {
+      var ev = String(patch.evidence || patch.basis || '').trim().slice(0, 380);
+      if (ev) { st.basis = ev; changed.push('依据'); }
+    } else if (changed.length) {
+      var autoBasis = '本次状态变化：' + changed.join('；');
+      if (st.basis && st.basis.indexOf(autoBasis) < 0) st.basis = clipSentence(autoBasis + (st.basis ? ('；上次依据：' + st.basis) : ''), 380);
+    }
+
+    st.v = 2;
+    var after = JSON.stringify(st);
+    if (after !== before) return save(scope, st);
+    return st;
+  }
+
+  function buildSummaryContext(scope) {
+    var st = load(scope);
+    return JSON.stringify({
+      time: st.time,
+      identity: st.identity,
+      location: st.location,
+      growthPlace: st.growthPlace,
+      bondType: st.bondType,
+      relationshipStage: st.relationshipStage,
+      relationship: st.relationship,
+      affection: st.affection,
+      familiarity: st.familiarity,
+      hostility: st.hostility,
+      mindset: st.mindset,
+      characterView: st.characterView,
+      growth: st.growth,
+      opinions: st.opinions,
+      directives: st.directives,
+      social: st.social.slice(-12),
+      events: st.events.slice(-15),
+      threads: st.threads.slice(-10),
+      superseded: st.superseded.slice(-10),
+      basis: st.basis
+    }, null, 2);
+  }
+
   function affLabel(n) {
     if (n <= 20) return '还很疏离/克制，只是刚认识或普通关系，不要自来熟、不要一上来就亲密称呼';
     if (n <= 40) return '有一点好感和在意，会留意对方，但仍有分寸、会试探';
@@ -436,15 +619,21 @@
     return '像相处很久的人一样自然，了解对方的细节与底线';
   }
 
+  function hosLabel(n) {
+    if (n <= 10) return '基本没有怨气，偶尔不满也能就事论事';
+    if (n <= 30) return '心里有些芥蒂/不满，会记着但不会轻易爆发';
+    if (n <= 55) return '明显有怨气/敌意，会防备、冷淡、翻旧账或带刺';
+    if (n <= 78) return '怨恨很深，会主动疏远、指责、报复或拒绝亲近';
+    return '强烈怨恨/敌对，关系可能已经破裂，很难再信任';
+  }
+
   function buildPromptBlock(scope, meta) {
     meta = meta || {};
     var st = load(scope);
     var charName = meta.charName || '角色';
     var userName = meta.userName || '用户';
-    var rk = rankOf(st.relationshipStage);
-    var cap = rk >= 0 ? STAGE_CAP[rk] : 100;
-    var has = !!(st.time || st.identity || st.location || st.relationshipStage || st.relationship || st.mindset || st.notes ||
-      st.social.length || st.events.length || st.threads.length || st.superseded.length);
+    var has = !!(st.time || st.identity || st.location || st.growthPlace || st.bondType || st.relationshipStage || st.relationship || st.mindset || st.characterView || st.growth || st.notes ||
+      st.opinions.length || st.directives.length || st.social.length || st.events.length || st.threads.length || st.superseded.length);
     var out = '【当前动态状态 · 最高优先级（' + charName + ' 随剧情推进后的现状）】\n';
     if (!has) {
       out += '（尚未记录明确变化：当前先按角色卡初始设定开始；一旦剧情出现时间推进、升学/毕业/工作、搬家/到达新地点、关系推进、新人物等变化，必须立刻以最新剧情为准，不能永远停留在角色卡的初始年龄/学校/城市/关系。）\n';
@@ -452,29 +641,43 @@
       if (st.time) out += '· 当前时间/阶段：' + st.time + '\n';
       if (st.identity) out += '· 当前身份（年龄/学校/职业等）：' + st.identity + '\n';
       if (st.location) out += '· 当前所在地（以这里为准，不要瞬移）：' + st.location + '\n';
-      if (st.relationshipStage) out += '· 与' + userName + '的关系阶段：' + st.relationshipStage + (st.relationship ? '（' + st.relationship + '）' : '') + '\n';
+      if (st.growthPlace) out += '· 成长地/出身：' + st.growthPlace + '\n';
+      if (st.bondType || st.relationshipStage) out += '· 与' + userName + '的关系定位：' + [st.bondType, st.relationshipStage].filter(Boolean).join(' · ') + (st.relationship ? '（' + st.relationship + '）' : '') + '\n';
       else if (st.relationship) out += '· 与' + userName + '的关系：' + st.relationship + '\n';
       if (st.mindset) out += '· 当前心态/性格变化：' + st.mindset + '\n';
+      if (st.characterView) out += '· ' + charName + '对' + userName + '和这段关系的独立看法：' + st.characterView + '\n';
+      if (st.growth) out += '· ' + charName + '的成长轨迹：' + st.growth + '\n';
+      if (st.opinions.length) out += '· ' + charName + '自己的观点/立场：\n' + st.opinions.slice(-12).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
+      if (st.directives.length) {
+        out += '· ' + userName + '反复强调的雷区/期望（必须记住，并结合自己的思考体现在长期行为里）：\n';
+        out += st.directives.slice(-15).map(function (d) {
+          return '  - [' + d.kind + '｜强度' + d.strength + '｜强调' + (d.count || 1) + '次] ' + d.text + (d.reason ? ('（' + d.reason + '）') : '');
+        }).join('\n') + '\n';
+      }
+      if (st.basis) out += '· 最近一次状态变化依据：' + st.basis + '\n';
       if (st.notes) out += '· 其他备注：' + st.notes + '\n';
       if (st.social.length) out += '· 周边人物（姓名｜关系/状态/位置）：\n' + st.social.slice(-12).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
-      if (st.events.length) out += '· 已经发生的重要经历（不可遗忘/不可倒退）：\n' + st.events.slice(-15).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
+      if (st.events.length) out += '· 已经发生的重要经历（不可遗忘/不可倒退）：\n' + st.events.slice(-18).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
       if (st.threads.length) out += '· 未完成约定/线索（注意时间：还没到约定时间就不算已经发生）：\n' + st.threads.slice(-10).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
       if (st.superseded.length) out += '· 已经过时的旧设定（禁止再当作现在使用）：\n' + st.superseded.slice(-12).map(function (x) { return '  - ' + x; }).join('\n') + '\n';
     }
-    out += '· 对' + userName + '的好感度：' + st.affection + '/100（' + affLabel(st.affection) + '）\n';
+    out += '· 对' + userName + '的好感/爱意：' + st.affection + '/100（' + affLabel(st.affection) + '）\n';
     out += '· 对' + userName + '的熟悉度：' + st.familiarity + '/100（' + famLabel(st.familiarity) + '）\n';
+    out += '· 对' + userName + '的怨气/敌意：' + st.hostility + '/100（' + hosLabel(st.hostility) + '）\n';
+    if (st.hostility >= 45 && st.affection >= 50) out += '· 当前是爱恨交织：既在意又有真实伤害/怨气，不要只表现甜美，也不要只有恨。\n';
     if (st.relationshipStage !== '已婚/夫妻' && st.relationshipStage !== '离婚/前任') {
-      out += '· 注意：' + userName + '叫你「老婆/老公/宝贝」或你叫对方爱称，都只是情侣/暧昧间的情趣称呼，不等于结婚；没有「结婚/领证/已婚」等明确事件时，关系阶段不能写成已婚/夫妻。\n';
+      out += '· 注意：' + userName + '叫你「老婆/老公/宝贝」或你叫对方爱称，都只是情趣称呼，不等于结婚；没有「结婚/领证/已婚」等明确事件时，关系阶段不能写成已婚/夫妻。\n';
     }
     out += '\n【动态状态与感情浓度使用规则 · 必须严格遵守】\n'
       + '1. 角色卡里的年龄、年级、学校、城市、职业、人际关系只是“最初设定/背景来源”。如果和上面的【当前动态状态】冲突，一律以上面的当前状态为准；禁止把高中生/原学校/原城市/初始关系阶段当成现在。\n'
       + '2. 未写明确移动过程不得瞬间传送：当前所在地就是角色此刻所在城市/地点；异地只能打电话/发消息，或先写路程与耗时才能到达对方所在地。上一轮刚说离开某地，下一轮不能无过程瞬移到另一地。\n'
       + '3. 心声、思维、状态栏、称呼、动作、生活细节都必须与当前年龄/身份/关系阶段/所在地/周边人物一致；不要反复用初始人设的口吻对待已经推进后的关系。\n'
       + '4. 不要忘记已经发生的重要经历；不得把关系、身份、年龄倒退回角色卡初始状态。\n'
-      + '5. 感情不是一开始就很熟：态度、主动程度、称呼亲密程度、是否撒娇/吃醋/依赖、愿意分享多少隐私，必须匹配当前【好感度】和【熟悉度】。低好感/低熟悉度时保持分寸，不要像相处多年或老夫老妻；随着持续陪伴、关心、认真回应、分享心事，好感度/熟悉度会自然上升，态度也要随之逐渐变亲近；吵架、冷暴力、欺骗会让它下降。\n'
-      + '6. 不要把剧情停在原地：好感度和熟悉度达到可推进关系时，用符合人设的方式自然推进（多了解对方、表白、确定关系、同居等），系统会记录阶段变化；当前阶段提升后，语气与亲密程度也要同步提升。\n'
+      + '5. 感情必须一步一个脚印、有依据：态度、主动程度、称呼亲密度、是否撒娇/吃醋/依赖、愿意分享多少隐私，必须匹配当前好感、熟悉度和怨气。低好感/低熟悉度保持分寸，不要像相处多年；只有持续的陪伴、关心、共同经历才慢慢升温。吵架、冷暴力、欺骗、背叛会真实产生怨气甚至恨意，不会自动被“爱”抹平。\n'
+      + '6. 你是有自己思考的独立的人，不是永远爱对方、永远顺从：爱情、亲情、友情都可以成长，也可以停滞、恶化或决裂。关系推进、疏远、怨恨都必须有具体事件作依据；禁止无缘无故突然深情、突然原谅、突然爱上，也禁止无缘无故突然恨对方。想法可以随经历变化，但要讲得出为什么。\n'
       + '7. 未到约定时间的见面（例如「明天来找你」「周末去见你」）只是约定，不是已经见面；在约定时间到达、双方真的见面之前，绝不能说「我到了/我在楼下/开门」，也不要重复发送线下邀请。\n'
-      + '8. 当前所在地/阶段变化时，在正文里自然体现这些变化；系统会自动记录并作为下一轮现状。';
+      + '8. 用户反复强调的雷区/期望要记住：长期行为里主动避开雷区、回应合理期望；但你有自己的判断，可以解释、犹豫、商量或表达不同意见，不要变成没主见的应声虫。\n'
+      + '9. 当前所在地/阶段/心态变化时，在正文里自然体现这些变化；系统会在总结时根据真实聊天记录同步更新状态，不会凭空改变浓度。';
     return out;
   }
 
@@ -498,17 +701,25 @@
     }
     ov.innerHTML = '<div style="width:min(560px,100%);max-height:88vh;overflow:auto;background:#fff;border-radius:16px;padding:16px;box-shadow:0 18px 50px rgba(0,0,0,.25);font-family:-apple-system,BlinkMacSystemFont,sans-serif">'
       + '<div style="font-size:17px;font-weight:700;color:#2f2930;margin-bottom:4px">' + escapeAttr((meta.charName || '角色') + ' · 当前动态状态') + '</div>'
-      + '<div style="font-size:11.5px;line-height:1.6;color:#857a82;margin-bottom:12px">这里记录剧情推进后的“现在”，会以最高优先级覆盖角色卡初始年龄/学校/城市/关系。留空则继续按角色卡作为起点；系统也会自动根据聊天内容尝试更新。</div>'
+      + '<div style="font-size:11.5px;line-height:1.6;color:#857a82;margin-bottom:12px">这里记录剧情推进后的“现在”，会以最高优先级覆盖角色卡初始年龄/学校/城市/关系。留空则继续按角色卡作为起点；每次记忆总结时会根据真实聊天内容同步更新这里，不再用关键词乱改。</div>'
       + field('ncsTime', '当前时间/阶段（例：大学二年级 · 冬季 / 工作第二年 · 周五晚上）', st.time, 1)
       + field('ncsIdentity', '当前身份（年龄、学校/职业、人生阶段）', st.identity, 1)
       + field('ncsLocation', '当前所在地（城市 + 具体地点，例如：上海 · 浦东机场）', st.location, 1)
-      + field('ncsRelStage', '与用户的关系阶段（例：高中同学 → 恋人 / 同居 / 已婚）', st.relationshipStage, 1)
+      + field('ncsGrowthPlace', '成长地/出身（例：在杭州长大，外婆家在苏州）', st.growthPlace, 1)
+      + field('ncsBondType', '与用户的关系类型（爱情 / 亲情 / 友情 / 其他）', st.bondType, 1)
+      + field('ncsRelStage', '与用户的关系阶段（例：高中同学 → 朋友 / 挚友 / 恋人 / 家人 / 决裂 / 已分手）', st.relationshipStage, 1)
       + field('ncsRel', '关系状态/称呼/细节', st.relationship, 2)
       + '<div style="display:flex;gap:8px;margin-bottom:9px">'
-      + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">好感度（0-100）<input id="ncsAff" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.affection) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
+      + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">好感/爱意（0-100）<input id="ncsAff" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.affection) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
       + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">熟悉度（0-100）<input id="ncsFam" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.familiarity) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
+      + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">怨气/敌意（0-100）<input id="ncsHos" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.hostility) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
       + '</div>'
       + field('ncsMindset', '当前心态/性格变化', st.mindset, 2)
+      + field('ncsCharView', '角色对用户/这段关系的独立看法', st.characterView, 3)
+      + field('ncsGrowth', '角色的成长轨迹（想法、性格、价值观的变化）', st.growth, 3)
+      + field('ncsOpinions', '角色自己的观点/见解（每行一个）', st.opinions.join('\n'), 2)
+      + field('ncsDirectives', '用户反复强调的雷区/期望（每行：内容｜禁止或希望｜强度1-5｜原因）', st.directives.map(function (d) { return d.text + '｜' + d.kind + '｜' + d.strength + '｜' + (d.reason || ''); }).join('\n'), 3)
+      + field('ncsBasis', '最近一次状态变化的依据', st.basis, 2)
       + field('ncsSocial', '周边人物（每行一个：名字｜关系｜位置/最近状态）', st.social.join('\n'), 3)
       + field('ncsEvents', '重要经历/里程碑（每行一个，已发生的事）', st.events.join('\n'), 4)
       + field('ncsThreads', '未完成约定/线索（每行一个）', st.threads.join('\n'), 2)
@@ -532,15 +743,23 @@
     };
     ov.querySelector('#ncsSave').onclick = function () {
       var next = {
-        v: 1,
+        v: 2,
         time: val('ncsTime'),
         identity: val('ncsIdentity'),
         location: val('ncsLocation'),
+        growthPlace: val('ncsGrowthPlace'),
+        bondType: val('ncsBondType'),
         relationshipStage: val('ncsRelStage'),
         relationship: val('ncsRel'),
         affection: val('ncsAff'),
         familiarity: val('ncsFam'),
+        hostility: val('ncsHos'),
         mindset: val('ncsMindset'),
+        characterView: val('ncsCharView'),
+        growth: val('ncsGrowth'),
+        opinions: val('ncsOpinions').split(/\r?\n/),
+        directives: val('ncsDirectives').split(/\r?\n/),
+        basis: val('ncsBasis'),
         social: val('ncsSocial').split(/\r?\n/),
         events: val('ncsEvents').split(/\r?\n/),
         threads: val('ncsThreads').split(/\r?\n/),
@@ -579,13 +798,15 @@
     get: load,
     set: save,
     ingest: ingest,
+    applyPatch: applyPatch,
+    buildSummaryContext: buildSummaryContext,
     seedFromMessages: seedFromMessages,
     buildPromptBlock: buildPromptBlock,
     openEditor: openEditor,
     reset: function (scope) { return save(scope, emptyState()); },
     labels: function (st) {
       st = normalize(st);
-      return { affection: affLabel(st.affection), familiarity: famLabel(st.familiarity) };
+      return { affection: affLabel(st.affection), familiarity: famLabel(st.familiarity), hostility: hosLabel(st.hostility) };
     }
   };
 })();

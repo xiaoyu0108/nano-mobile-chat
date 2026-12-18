@@ -2,14 +2,14 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<script src="../js/nano-runtime.js?v=20261210b"></script>
+<script src="../js/nano-runtime.js?v=20261218a"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>后台日志</title>
 <link rel="icon" href="../icons/icon-192.png">
 <script>window.__NANO_FONT_ONLY = true;</script>
 <script src="../js/appearance.js?v=20261217d"></script>
 <script src="../js/nano-idb.js"></script>
-<link rel="stylesheet" href="../css/settings.css?v=20261208a">
+<link rel="stylesheet" href="../css/settings.css?v=20261218a">
 </head>
 <body data-page="logs">
 <div class="app">
@@ -43,6 +43,8 @@
       <button class="log-chip" type="button" data-filter="mcp">MCP</button>
       <button class="log-chip" type="button" data-filter="market">集市</button>
       <button class="log-chip" type="button" data-filter="link">链接</button>
+      <button class="log-chip" type="button" data-filter="nano">Nano 报错</button>
+      <button class="log-chip active" type="button" id="logHideBackend" title="隐藏 Nano 自己的后端请求（集市 / 账号 / 推送等），只保留站子请求和 Nano 本地报错">隐藏后端日志</button>
     </div>
 
     <div class="log-summary" id="logSummary">正在读取日志…</div>
@@ -53,11 +55,11 @@
       <button class="log-btn" type="button" id="logExport">导出 JSON</button>
       <button class="log-btn danger" type="button" id="logClear">清空日志</button>
     </div>
-    <p class="hint">只记录 API 请求的地址、状态码、耗时和错误摘要；不会记录聊天正文、API Key 或 Authorization。</p>
+    <p class="hint">记录 API 请求的地址、状态码、耗时和错误摘要，也会记录 Nano 本地报错（空回复、解析失败、运行异常等）；不会记录聊天正文、API Key 或 Authorization。默认隐藏 Nano 自己的后端请求，可点上方「隐藏后端日志」切换。</p>
   </main>
 </div>
 <div class="toast" id="toast"></div>
-<script src="../js/api-logs.js?v=20261023b"></script>
-<script src="../js/settings-logs.js?v=20261023b"></script>
+<script src="../js/api-logs.js?v=20261218a"></script>
+<script src="../js/settings-logs.js?v=20261218a"></script>
 </body>
 </html>

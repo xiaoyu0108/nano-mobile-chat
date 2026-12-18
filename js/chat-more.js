@@ -617,8 +617,10 @@
                 try {
                     const sp = new URLSearchParams(window.location.search);
                     const cid = sp.get('chat') || 'default';
+                    const alias = sp.get('alias') || '';
+                    const sid = alias ? (cid + '__alt__' + alias) : cid;
                     if (window.NanoCharState) {
-                        window.NanoCharState.openEditor(window.NanoCharState.scopeKey('online', cid), {
+                        window.NanoCharState.openEditor(window.NanoCharState.scopeKey('online', sid), {
                             charName: sp.get('name') || '角色',
                             userName: '用户'
                         });
@@ -635,8 +637,10 @@
                         const sp = new URLSearchParams(window.location.search);
                         const cid = sp.get('chat');
                         const nm = sp.get('name');
+                        const alias = sp.get('alias');
                         if (cid) qs += 'chat=' + encodeURIComponent(cid);
                         if (nm) qs += (qs ? '&' : '') + 'name=' + encodeURIComponent(nm);
+                        if (alias) qs += (qs ? '&' : '') + 'alias=' + encodeURIComponent(alias);
                     } catch (e) {}
                     window.parent.postMessage({
                         type: 'openFullscreen',

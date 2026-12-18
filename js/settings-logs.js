@@ -9,6 +9,9 @@
   var range = 30;
   var expanded = false;
   var toastTimer = null;
+  var HIDE_BACKEND_KEY = 'nano_logs_hide_backend';
+  var hideBackend = true;
+  try { hideBackend = localStorage.getItem(HIDE_BACKEND_KEY) !== '0'; } catch (e) {}
 
   // 每个页面 → App 名称。日志里的 page 是发起请求的页面文件名。
   var APP_LABEL = {
@@ -111,8 +114,17 @@
     market: '集市',
     link: '链接',
     social: '社交',
+    nano: 'Nano 报错',
     other: '其他'
   };
+  function isBackendLog(log) {
+    if (!log) return false;
+    if (log.backend) return true;
+    try {
+      if (window.NanoApiLogs && NanoApiLogs.isOwnBackend) return NanoApiLogs.isOwnBackend(log.url);
+    } catch (e) {}
+    return /\/market\/|\/account\/|\/auto\/|\/peek\/|nanopush\.nano315\.online/i.test(String(log.url || ''));
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -167,6 +179,7 @@
   }
 
   function statusClass(log) {
+    if (log.kind === 'nano' || log.source === 'nano') return 'nano';
     if (log.ok) return 'ok';
     if (!log.status) return 'net';
     if (log.status === 429) return 'quota';
@@ -175,17 +188,19 @@
   }
 
   function statusText(log) {
+    if (log.kind === 'nano' || log.source === 'nano') return 'Nano';
     if (!log.status) return '网络';
     return String(log.status);
   }
 
   function matches(log) {
     if (!log) return false;
+    if (hideBackend && isBackendLog(log) && (filter === 'all' || filter === 'error' || filter === 'chat' || filter === 'memory' || filter === 'nano')) return false;
     if (appFilter !== 'all' && appKey(log) !== appFilter) return false;
     if (filter === 'error' && log.ok) return false;
     if (filter !== 'all' && filter !== 'error' && log.kind !== filter) return false;
     if (!query) return true;
-    var hay = [log.url, log.error, log.page, appLabel(appKey(log)), log.method, log.kind, log.meta && log.meta.model].join(' ').toLowerCase();
+    var hay = [log.url, log.error, log.detail, log.page, appLabel(appKey(log)), log.method, log.kind, log.meta && log.meta.model].join(' ').toLowerCase();
     return hay.indexOf(query.toLowerCase()) !== -1;
   }
 
@@ -211,10 +226,12 @@
     var limit = expanded ? matched.length : Math.min(matched.length, range);
     var list = matched.slice(0, limit);
     var hidden = Math.max(0, matched.length - list.length);
+    var hiddenBackend = hideBackend ? all.filter(isBackendLog).length : 0;
     var summary = $('logSummary');
     if (summary) {
       summary.textContent = '共 ' + all.length + ' 条 · 错误 ' + errors + ' 条' +
         (appFilter === 'all' ? '' : (' · 当前 App：' + appLabel(appFilter))) +
+        (hiddenBackend ? (' · 已隐藏后端 ' + hiddenBackend + ' 条') : '') +
         ' · 匹配 ' + matched.length + ' 条 · 显示 ' + list.length + ' 条' +
         (hidden ? (' · 已折叠 ' + hidden + ' 条') : '');
     }
@@ -235,13 +252,18 @@
       if (meta.maxTokens != null) metaBits.push('max ' + meta.maxTokens);
       if (meta.inputChars != null) metaBits.push(meta.inputChars + ' 字输入');
       if (meta.stream) metaBits.push('stream');
+      if (meta.finishReason) metaBits.push('finish=' + meta.finishReason);
+      if (meta.completionTokens != null) metaBits.push('输出 ' + meta.completionTokens + ' tokens');
+      if (meta.source) metaBits.push('来源 ' + meta.source);
+      var isNanoErr = log.kind === 'nano' || log.source === 'nano';
       var detailBits = [];
-      detailBits.push('完整地址：' + safeUrl(log.url));
+      if (!isNanoErr) detailBits.push('完整地址：' + safeUrl(log.url));
+      else detailBits.push('Nano 本地报错（请求地址：' + safeUrl(log.url) + '）');
       detailBits.push('App：' + appLabel(appKey(log)) + ' · 页面：' + (log.page || '') + (log.pageTitle ? (' · ' + log.pageTitle) : ''));
       detailBits.push('用户：' + (log.userId || '未识别'));
       if (metaBits.length) detailBits.push('请求：' + metaBits.join(' · '));
       if (log.error) detailBits.push('错误：' + log.error);
-      if (log.detail) detailBits.push('响应摘要：' + log.detail);
+      if (log.detail) detailBits.push((isNanoErr ? '详情：' : '响应摘要：') + log.detail);
       return '<div class="log-row ' + (log.ok ? 'ok' : 'fail') + '" data-id="' + esc(log.id) + '" role="button" tabindex="0">' +
         '<span class="log-dot ' + (log.ok ? 'ok' : 'error') + '"></span>' +
         '<span class="log-main">' +
@@ -369,10 +391,27 @@
       toast('日志已清空');
     });
 
+    var hideBtn = $('logHideBackend');
+    if (hideBtn) {
+      hideBtn.classList.toggle('active', hideBackend);
+      hideBtn.addEventListener('click', function () {
+        hideBackend = !hideBackend;
+        try { localStorage.setItem(HIDE_BACKEND_KEY, hideBackend ? '1' : '0'); } catch (e) {}
+        hideBtn.classList.toggle('active', hideBackend);
+        expanded = false;
+        render();
+        toast(hideBackend ? '已隐藏 Nano 后端日志' : '已显示 Nano 后端日志');
+      });
+    }
+
     var exp = $('logExport');
     if (exp) exp.addEventListener('click', function () {
       var data = '';
-      try { data = window.NanoApiLogs ? NanoApiLogs.exportJson() : JSON.stringify({ logs: readLogs() }, null, 2); }
+      try {
+        var exportLogs = readLogs();
+        if (hideBackend) exportLogs = exportLogs.filter(function (x) { return !isBackendLog(x); });
+        data = JSON.stringify({ exportedAt: Date.now(), hiddenBackend: hideBackend, logs: exportLogs }, null, 2);
+      }
       catch (e) { data = JSON.stringify({ logs: readLogs() }, null, 2); }
       try {
         var blob = new Blob([data], { type: 'application/json' });
