@@ -2115,6 +2115,28 @@
             prompt += '\n' + window.NanoHoliday.buildVagueTimeBlock(new Date(), { nationality: nationality }) + '\n';
         }
 
+        // 线下见面真实时间线：线上/线下连续性以最后一次线下见面为准，
+        // 避免把上一次见面前的旧记忆（例如“2个月没见”）当成现在的间隔。
+        if (timeAware) try {
+            const __lastOff = parseInt(localStorage.getItem('nano_last_offline_seen_' + chatId) || '0', 10) || 0;
+            const __nowMs = Date.now();
+            if (__lastOff > 0 && __lastOff <= __nowMs && (__nowMs - __lastOff) >= 5 * 60 * 1000) {
+                const __gapMs = __nowMs - __lastOff;
+                const __gap = (window.NanoHoliday && NanoHoliday.fmtGap) ? NanoHoliday.fmtGap(__gapMs) : '';
+                if (__gap) {
+                    const __od = new Date(__lastOff);
+                    const __ods = (__od.getMonth() + 1) + '月' + __od.getDate() + '日';
+                    if (__gapMs >= 6 * 3600 * 1000) {
+                        prompt += '\n【线下见面时间线 · 真实】你们上一次线下见面是在 ' + __gap + '前（' + __ods + '）。'
+                            + '长期记忆或旧聊天里如果出现「2个月没见」「几个月没见」「好久没见」之类说法，那是上一次见面之前的旧状态，不是这次线上聊天/这次邀请/这次见面的间隔；'
+                            + '现在距离上次线下见面多久一律以上面这条为准。线上邀请进入线下时，这次间隔就是 ' + __gap + '，不要把它和更早一次见面前隔了多久混在一起。\n';
+                    } else {
+                        prompt += '\n【线下见面时间线 · 刚刚】你们 ' + __gap + '前刚在线下见过面 / 刚结束线下相处（' + __ods + '）。现在是那次见面的直接延续，不要当成很久没见，也不要把更早一次见面前的旧间隔搬过来。\n';
+                    }
+                }
+            }
+        } catch (e) {}
+
         // 日程：让角色知道自己此刻真实在做什么，并允许聊天改变计划时回写日程
         try {
             const __schedBlock = window.NanoScheduleBridge && window.NanoScheduleBridge.promptBlockSync
@@ -3314,8 +3336,17 @@ let __anchorHints = '';
                     return (Number(b && b.ts) || 0) - (Number(a && a.ts) || 0);
                 });
             }
-            __memHints = picked.length ? picked.map(function(it) { return '· ' + (it.content || it.text || ''); }).join('\n') : '';
-            __anchorHints = anchors.length ? anchors.map(function(it) { return '· ' + (it.content || it.text || ''); }).join('\n') : '';
+            const __memDateStr = function (it) {
+                try {
+                    let n = Number(it && (it.ts || it.at)) || 0;
+                    if (!n && it && (it.date || it.time)) n = Date.parse(it.date || it.time);
+                    if (!isFinite(n) || n <= 0) return '';
+                    const d = new Date(n);
+                    return '[' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + '] ';
+                } catch (e) { return ''; }
+            };
+            __memHints = picked.length ? picked.map(function(it) { return '· ' + __memDateStr(it) + (it.content || it.text || ''); }).join('\n') : '';
+            __anchorHints = anchors.length ? anchors.map(function(it) { return '· ' + __memDateStr(it) + (it.content || it.text || ''); }).join('\n') : '';
             // 群聊总结卡片（带 groupId 的记忆）：单聊里也读取，实现群聊↔单聊互通；同样最新在前
             const grp = chatAlias ? [] : list.filter(function(it){ return it && it.groupId; });
             __groupMemHint = grp.length ? grp.slice().sort(function(a, b) { return __memTs(b) - __memTs(a); }).slice(0, 16)
@@ -9189,7 +9220,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 return m && !m.recalled && !m.isCard && !m.isImage && !m.isVoice &&
                     (m.type === 'left' || m.type === 'right') && String(m.text || '').trim();
             }).slice(-(limit || 24)).map(function (m) {
-                return { type: m.type, text: String(m.text || '').slice(0, 1200) };
+                return { type: m.type, text: String(m.text || '').slice(0, 1200), ts: Number(m.ts) || 0 };
             });
             var key = 'nano_online_handoff_' + id;
             if (arr.length) {
@@ -13572,10 +13603,31 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     roundText = (currentUserName || '用户') + '：' + (offlineRoundHint.user || '') + '\n'
                         + (displayName || '角色') + '：' + (offlineRoundHint.char || '');
                 }
-                __sys += '\n\n【刚从线下模式返回线上】你们刚刚在线下见过面（线下长文相处），线下最近几轮如下：\n'
+                __sys += '\n\n【刚从线下模式返回线上】你们刚刚才在线下见过面（不是分别很久，也不是上一次线下的旧记忆），线下最近几轮如下：\n'
                     + roundText
-                    + '\n请自然衔接这段线下的进展，继续线上聊天。';
+                    + '\n这就是刚刚发生的线下进展，请直接顺着它继续线上聊天；不要把它和更早之前的线下见面混在一起，也不要翻出更早记忆里的“几个月没见”当成现在。';
                 offlineRoundHint = null;
+            } else {
+                // 返回线上后 72 小时内保留一份轻量「最近线下几轮」，避免只靠首轮衔接。
+                try {
+                    const __lorRaw = localStorage.getItem('nano_last_offline_rounds_' + chatId);
+                    if (__lorRaw) {
+                        const __lor = JSON.parse(__lorRaw);
+                        if (__lor && __lor.at && (Date.now() - Number(__lor.at)) <= 72 * 3600 * 1000 && Array.isArray(__lor.rounds) && __lor.rounds.length) {
+                            const __lerText = __lor.rounds.map(function (r) {
+                                const u = String((r && r.user) || '').trim();
+                                const c = String((r && r.char) || '').trim();
+                                return ((u ? ((currentUserName || '用户') + '：' + u + '\n') : '') +
+                                        (c ? ((displayName || '角色') + '：' + c) : '')).trim();
+                            }).filter(Boolean).join('\n');
+                            if (__lerText) {
+                                const __ago = (window.NanoHoliday && NanoHoliday.fmtGap) ? NanoHoliday.fmtGap(Date.now() - Number(__lor.at)) : '';
+                                __sys += '\n\n【最近一次线下见面 · ' + (__ago ? (__ago + '前结束') : '刚刚结束') + '】\n' + __lerText
+                                    + '\n这只是最近一次线下发生的事情；更早的线下经历和长期记忆里的旧“多久没见”不要套到这一次。';
+                            }
+                        }
+                    }
+                } catch (e) {}
             }
             // 角色共享：只在用户开启并勾选了相关角色后注入
             try { __sys += await __charSharingBlock(); } catch (e) {}
@@ -13665,18 +13717,42 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 }
             } catch (e) {}
             // 对话预设：主指令 / 规则文风 / 酒馆 Prompt 块 / 末尾强指令压在最终系统提示最后
+            var __nanoCpHasCharState = false;
             try {
                 if (window.NanoChatPresets && NanoChatPresets.ready) { try { await NanoChatPresets.ready(); } catch (e) {} }
                 if (window.NanoChatPresets && NanoChatPresets.getActiveFor) {
                     var __nanoCpPost = NanoChatPresets.getActiveFor('online', chatId);
                     if (__nanoCpPost) {
+                        var __cpCharSetting = (characterData && (characterData.setting || characterData.desc || characterData.persona)) || '';
+                        var __cpUserSetting = (currentUser && (currentUser.setting || currentUser.persona || currentUser.desc)) || '';
+                        var __cpWbText = '';
+                        try {
+                            var __cpWb = getWorldbookText(chatId);
+                            __cpWbText = [__cpWb.front, __cpWb.middle, __cpWb.back].filter(Boolean).join('\n');
+                        } catch (e) {}
+                        var __cpStateText = '';
+                        try {
+                            if (window.NanoCharState && !isNanoChat) {
+                                __cpStateText = NanoCharState.buildPromptBlock(NanoCharState.scopeKey('online', stateScopeId), {
+                                    charName: displayName || chatName || '角色',
+                                    userName: currentUserName || '用户'
+                                });
+                            }
+                        } catch (e) {}
+                        if (Array.isArray(__nanoCpPost.blocks) && __nanoCpPost.blocks.some(function (b) {
+                            return b && b.enabled !== false && b.marker && b.identifier === 'charState';
+                        })) __nanoCpHasCharState = true;
                         var __cpCtx2 = {
                             char: displayName || chatName || (characterData && characterData.name) || '角色',
                             user: currentUserName || '用户',
-                            description: (characterData && (characterData.setting || characterData.desc || characterData.persona)) || '',
+                            description: __cpCharSetting,
+                            charSetting: __cpCharSetting,
                             personality: (characterData && characterData.personality) || '',
                             scenario: (characterData && characterData.scenario) || '',
-                            persona: (currentUser && (currentUser.setting || currentUser.persona || currentUser.desc)) || ''
+                            persona: __cpUserSetting,
+                            userSetting: __cpUserSetting,
+                            worldbook: __cpWbText,
+                            charState: __cpStateText
                         };
                         var __nanoCpBlock = NanoChatPresets.buildBlock ? NanoChatPresets.buildBlock(__nanoCpPost, 'online', __cpCtx2) : '';
                         if (__nanoCpBlock) __sys += '\n\n' + __nanoCpBlock;
@@ -13687,7 +13763,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             } catch (e) {}
             // 动态角色状态账本：每轮都作为最高优先级现状注入，覆盖角色卡初始年龄/学校/城市/关系。
             try {
-        if (window.NanoCharState && !isNanoChat) {
+        if (window.NanoCharState && !isNanoChat && !__nanoCpHasCharState) {
             const __stBlock = NanoCharState.buildPromptBlock(NanoCharState.scopeKey('online', stateScopeId), {
                         charName: displayName || chatName || '角色',
                         userName: currentUserName || '用户'

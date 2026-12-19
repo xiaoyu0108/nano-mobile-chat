@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>共享集市</title>
-<link rel="stylesheet" href="../css/market.css?v=20261218b">
+<link rel="stylesheet" href="../css/market.css?v=20261219a">
 <link rel="stylesheet" href="../css/account.css?v=20261204a">
 </head>
 <body>
@@ -155,6 +155,25 @@
         <div class="profile-stat"><strong id="myLikeCount">0</strong><span>收到点赞</span></div>
         <div class="profile-stat"><strong id="myImportCount">0</strong><span>已导入</span></div>
       </div>
+      <div class="recovery-card">
+        <div class="recovery-row">
+          <div>
+            <div class="recovery-title">资源恢复码</div>
+            <div class="recovery-sub">换设备后输入这个恢复码，即可找回你上传过的资源并继续编辑/删除。</div>
+          </div>
+          <button class="recovery-mini-btn" type="button" id="copyRecoveryCodeBtn">复制</button>
+        </div>
+        <div class="recovery-code" id="recoveryCodeText">—</div>
+        <div class="recovery-input-row">
+          <input id="recoveryCodeInput" placeholder="粘贴恢复码，如 NANO-XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" spellcheck="false">
+          <button type="button" id="recoverResourcesBtn">找回资源</button>
+        </div>
+        <div class="recovery-actions">
+          <button type="button" id="exportMarketBackupBtn">导出备份文件</button>
+          <button type="button" id="importMarketBackupBtn">导入备份文件</button>
+          <input type="file" id="importMarketBackupFile" accept=".json,application/json,text/plain" hidden>
+        </div>
+      </div>
       <div class="section-label"><h2>我上传的资源</h2><span>MY FILES</span></div>
       <div id="myPosts"></div>
     </section>
@@ -238,7 +257,7 @@
     <script defer src="../js/nano-png-json.js?v=20261116a"></script>
 <script defer src="../js/tavern-regex.js?v=20261130k"></script>
 <script defer src="../js/chat-presets.js?v=20261218c"></script>
-<script defer src="../js/market.js?v=20261218b"></script>
+<script defer src="../js/market.js?v=20261219a"></script>
 <script defer src="../js/account.js?v=20261208a"></script>
 </body>
 </html>

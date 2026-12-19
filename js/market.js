@@ -327,6 +327,215 @@
   function isOwner(id) { return !!owned[id]; }
 
   /* ============================================================
+     恢复码（本机生成，服务端只存 SHA-256 hash）
+     ============================================================ */
+  var RECOVERY_KEY = 'market_recovery_code';
+  var RECOVERY_CLAIMED_KEY = 'market_owner_claimed';
+  function normalizeRecoveryCode(s) {
+    var u = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (u.indexOf('NANO') === 0) u = u.slice(4);
+    return u;
+  }
+  function formatRecoveryCode(norm) {
+    var b = normalizeRecoveryCode(norm);
+    var groups = b.match(/.{1,5}/g) || [];
+    return groups.length ? ('NANO-' + groups.join('-')) : '';
+  }
+  function generateRecoveryCode() {
+    var alpha = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    var bytes = new Uint8Array(20);
+    try { crypto.getRandomValues(bytes); }
+    catch (e) { for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
+    var out = '';
+    for (var j = 0; j < bytes.length; j++) out += alpha[bytes[j] % alpha.length];
+    return formatRecoveryCode(out);
+  }
+  function getSavedRecoveryCode() {
+    try { return localStorage.getItem(RECOVERY_KEY) || ''; } catch (e) { return ''; }
+  }
+  function saveRecoveryCode(code) {
+    var f = formatRecoveryCode(code);
+    try { localStorage.setItem(RECOVERY_KEY, f); } catch (e) {}
+    return f;
+  }
+  function ensureRecoveryCode() {
+    var cur = getSavedRecoveryCode();
+    if (normalizeRecoveryCode(cur).length >= 12) return formatRecoveryCode(cur);
+    return saveRecoveryCode(generateRecoveryCode());
+  }
+  function rotr32(x, n) { return (x >>> n) | (x << (32 - n)); }
+  var __shaK = null;
+  function sha256HexFallback(str) {
+    if (!__shaK) {
+      var k = [], pc = 0;
+      for (var cand = 2; pc < 64; cand++) {
+        var prime = true;
+        for (var d = 2; d * d <= cand; d++) { if (cand % d === 0) { prime = false; break; } }
+        if (prime) { k[pc++] = (Math.pow(cand, 1 / 3) * Math.pow(2, 32)) | 0; }
+      }
+      __shaK = k;
+    }
+    var bytes = [];
+    for (var i = 0; i < str.length; i++) bytes.push(str.charCodeAt(i) & 255);
+    var bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    bytes.push(0, 0, 0, 0, (bitLen >>> 24) & 255, (bitLen >>> 16) & 255, (bitLen >>> 8) & 255, bitLen & 255);
+    var h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    for (var off = 0; off < bytes.length; off += 64) {
+      var w = new Array(64);
+      for (var i2 = 0; i2 < 16; i2++) w[i2] = (bytes[off + i2 * 4] << 24) | (bytes[off + i2 * 4 + 1] << 16) | (bytes[off + i2 * 4 + 2] << 8) | bytes[off + i2 * 4 + 3];
+      for (var i3 = 16; i3 < 64; i3++) {
+        var s0 = rotr32(w[i3 - 15], 7) ^ rotr32(w[i3 - 15], 18) ^ (w[i3 - 15] >>> 3);
+        var s1 = rotr32(w[i3 - 2], 17) ^ rotr32(w[i3 - 2], 19) ^ (w[i3 - 2] >>> 10);
+        w[i3] = (w[i3 - 16] + s0 + w[i3 - 7] + s1) | 0;
+      }
+      var a = h[0], b = h[1], c = h[2], d2 = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+      for (var i4 = 0; i4 < 64; i4++) {
+        var S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+        var ch = (e & f) ^ (~e & g);
+        var t1 = (hh + S1 + ch + __shaK[i4] + w[i4]) | 0;
+        var S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+        var maj = (a & b) ^ (a & c) ^ (b & c);
+        var t2 = (S0 + maj) | 0;
+        hh = g; g = f; f = e; e = (d2 + t1) | 0; d2 = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      h[0] = (h[0] + a) | 0; h[1] = (h[1] + b) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d2) | 0;
+      h[4] = (h[4] + e) | 0; h[5] = (h[5] + f) | 0; h[6] = (h[6] + g) | 0; h[7] = (h[7] + hh) | 0;
+    }
+    return h.map(function (x) { return ('00000000' + (x >>> 0).toString(16)).slice(-8); }).join('');
+  }
+  async function marketOwnerHash(code) {
+    var norm = normalizeRecoveryCode(code);
+    if (!norm) return '';
+    var data = 'nano-market-owner-v1:' + norm;
+    try {
+      if (window.crypto && crypto.subtle && typeof TextEncoder !== 'undefined') {
+        var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
+        return Array.from(new Uint8Array(buf)).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      }
+    } catch (e) {}
+    return sha256HexFallback(data);
+  }
+  function loadClaimed() {
+    try { return JSON.parse(localStorage.getItem(RECOVERY_CLAIMED_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function markClaimed(id, persist) {
+    if (!id) return;
+    var m = loadClaimed();
+    m[id] = 1;
+    if (persist !== false) { try { localStorage.setItem(RECOVERY_CLAIMED_KEY, JSON.stringify(m)); } catch (e) {} }
+  }
+  function renderRecoveryUI() {
+    var code = ensureRecoveryCode();
+    var el = $('recoveryCodeText');
+    if (el) el.textContent = code;
+  }
+  async function claimOwnedPosts() {
+    if (mode !== MODE.server) return;
+    var ids = Object.keys(owned).filter(function (id) { return owned[id]; });
+    if (!ids.length) return;
+    var claimed = loadClaimed();
+    var pending = ids.filter(function (id) { return !claimed[id]; });
+    if (!pending.length) return;
+    var hash = await marketOwnerHash(ensureRecoveryCode());
+    if (!hash) return;
+    var m = loadClaimed();
+    for (var i = 0; i < pending.length && i < 50; i++) {
+      try {
+        var r = await api('/market/claim', { method: 'POST', body: JSON.stringify({ id: pending[i], token: owned[pending[i]], ownerHash: hash }) });
+        if (r && r.ok) m[pending[i]] = 1;
+      } catch (e) {
+        var msg = String((e && e.message) || '');
+        if (/http 403|http 409/.test(msg)) m[pending[i]] = 1;
+      }
+    }
+    try { localStorage.setItem(RECOVERY_CLAIMED_KEY, JSON.stringify(m)); } catch (e) {}
+  }
+  async function syncFeedFromServer() {
+    var r = await api('/market/list');
+    if (!r || !r.ok || !Array.isArray(r.items)) throw new Error('bad');
+    mode = MODE.server;
+    feed = r.items.filter(function (s) { return s && !hidden[s.id]; });
+    var localOwn = [];
+    try { localOwn = (await idbAll('posts')).filter(function (it) { return isOwner(it.id) && !hidden[it.id]; }); } catch (e) {}
+    localOwn.forEach(function (it) {
+      fullCache[it.id] = it;
+      if (!feed.some(function (s) { return s.id === it.id; })) feed.unshift(toSummary(it));
+    });
+    writeFeedCache();
+    updateModeBanner();
+  }
+  async function recoverMarketResources(rawCode) {
+    var norm = normalizeRecoveryCode(rawCode);
+    if (norm.length < 12) throw new Error('恢复码格式不正确');
+    var curCode = ensureRecoveryCode();
+    if (normalizeRecoveryCode(curCode) !== norm && Object.keys(owned).length) {
+      if (!confirm('当前设备已有自己的发布记录。切换为输入的恢复码后，找回的资源会合并进来，之后新发布的资源将归到新恢复码。继续吗？')) return 0;
+    }
+    var hash = await marketOwnerHash(norm);
+    var r = await api('/market/recover', { method: 'POST', body: JSON.stringify({ ownerHash: hash }) });
+    if (!r || !r.ok || !Array.isArray(r.items)) throw new Error('服务器暂不支持恢复');
+    if (!r.items.length) {
+      toast('这个恢复码下还没有找回任何资源');
+      return 0;
+    }
+    var added = 0;
+    var claimed = loadClaimed();
+    r.items.forEach(function (it) {
+      if (!it || !it.id || it.token == null) return;
+      owned[it.id] = String(it.token);
+      claimed[it.id] = 1;
+      added++;
+    });
+    saveOwned();
+    try { localStorage.setItem(RECOVERY_CLAIMED_KEY, JSON.stringify(claimed)); } catch (e) {}
+    saveRecoveryCode(formatRecoveryCode(norm));
+    try { await syncFeedFromServer(); } catch (e) {}
+    renderRecoveryUI();
+    renderHome();
+    updateProfile();
+    toast(added ? ('已找回 ' + added + ' 个资源') : '没有可恢复的资源');
+    return added;
+  }
+  function exportMarketBackup() {
+    var data = { type: 'nano-market-backup', version: 1, exportedAt: Date.now(), recoveryCode: ensureRecoveryCode(), owned: owned };
+    var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = 'nano-market-backup.json';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { try { URL.revokeObjectURL(url); a.remove(); } catch (e) {} }, 400);
+  }
+  async function importMarketBackupFile(file) {
+    if (!file) return;
+    var txt = await file.text();
+    var obj = null;
+    try { obj = JSON.parse(txt); } catch (e) {
+      // 也允许直接上传只含恢复码的文本文件
+      var fromText = normalizeRecoveryCode(txt);
+      if (fromText.length >= 12) { await recoverMarketResources(fromText); return; }
+      throw new Error('备份文件格式不正确');
+    }
+    var code = obj && (obj.recoveryCode || obj.code || obj.recovery);
+    if (obj && obj.owned && typeof obj.owned === 'object') {
+      Object.keys(obj.owned).forEach(function (id) { if (id && obj.owned[id]) owned[id] = String(obj.owned[id]); });
+      saveOwned();
+    }
+    if (code && normalizeRecoveryCode(code).length >= 12) {
+      try { await recoverMarketResources(code); } catch (e) { toast('恢复失败：' + ((e && e.message) || '请重试')); }
+      return;
+    }
+    if (obj && obj.owned) {
+      try { await syncFeedFromServer(); } catch (e) {}
+      renderHome(); updateProfile(); renderRecoveryUI();
+      toast('已导入本机备份');
+    } else {
+      throw new Error('没有识别到恢复码或备份数据');
+    }
+  }
+
+  /* ============================================================
      摘要 / 完整对象
      ============================================================ */
   function toSummary(it) {
@@ -1952,9 +2161,11 @@
       var item = await buildItem(isEdit ? editBaseItem : null);
       var summary = toSummary(item);
       var token = isEdit ? (owned[editId] || '') : ('tok_' + Date.now() + rand(8));
+      var ownerHash = '';
+      try { ownerHash = await marketOwnerHash(ensureRecoveryCode()); } catch (e) {}
       if (mode === MODE.server) {
         try {
-          await api('/market/post', { method: 'POST', body: JSON.stringify({ item: item, summary: summary, token: token }) });
+          await api('/market/post', { method: 'POST', body: JSON.stringify({ item: item, summary: summary, token: token, ownerHash: ownerHash }) });
         } catch (e) {
           if (isEdit) throw new Error('保存到服务器失败：' + ((e && e.message) || '请检查网络或发布凭证'));
           console.warn('[market] post failed, saving local', e);
@@ -1967,6 +2178,7 @@
       try { await idbPut('posts', item); } catch (e) {}
       fullCache[item.id] = item;
       owned[item.id] = token; saveOwned();
+      markClaimed(item.id, true);
       if (isEdit) {
         var oldIdx = feed.findIndex(function (x) { return x.id === item.id; });
         var oldSum = oldIdx >= 0 ? feed[oldIdx] : {};
@@ -2134,6 +2346,50 @@
   $('lightboxClose').onclick = function () { $('lightbox').classList.remove('show'); if (!$('detailPage').classList.contains('show')) document.body.style.overflow = ''; };
   $('lightbox').addEventListener('click', function (e) { if (e.target === $('lightbox')) { $('lightbox').classList.remove('show'); if (!$('detailPage').classList.contains('show')) document.body.style.overflow = ''; } });
 
+  // 恢复码 / 备份
+  if ($('copyRecoveryCodeBtn')) $('copyRecoveryCodeBtn').onclick = async function () {
+    var code = ensureRecoveryCode();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(code);
+      else {
+        var ta = document.createElement('textarea');
+        ta.value = code; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        ta.remove();
+      }
+      toast('恢复码已复制，请妥善保存');
+    } catch (e) { toast('复制失败，请手动长按复制'); }
+  };
+  if ($('recoverResourcesBtn')) $('recoverResourcesBtn').onclick = async function () {
+    var btn = $('recoverResourcesBtn');
+    var input = $('recoveryCodeInput');
+    var code = String((input && input.value) || '').trim();
+    if (!code) { toast('请输入恢复码'); return; }
+    btn.disabled = true; var oldText = btn.textContent; btn.textContent = '找回中…';
+    try {
+      await recoverMarketResources(code);
+      if (input) input.value = '';
+    } catch (e) {
+      toast('找回失败：' + ((e && e.message) || '请检查网络或恢复码'));
+    } finally { btn.disabled = false; btn.textContent = oldText; }
+  };
+  if ($('recoveryCodeInput')) $('recoveryCodeInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && $('recoverResourcesBtn')) $('recoverResourcesBtn').click();
+  });
+  if ($('exportMarketBackupBtn')) $('exportMarketBackupBtn').onclick = function () {
+    try { exportMarketBackup(); toast('备份文件已导出'); } catch (e) { toast('导出失败'); }
+  };
+  if ($('importMarketBackupBtn') && $('importMarketBackupFile')) {
+    $('importMarketBackupBtn').onclick = function () { $('importMarketBackupFile').click(); };
+    $('importMarketBackupFile').addEventListener('change', async function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      try { await importMarketBackupFile(f); }
+      catch (err) { toast('导入失败：' + ((err && err.message) || '文件格式不正确')); }
+    });
+  }
+
   // 资料编辑
   $('editProfileBtn').onclick = function () {
     $('nicknameInput').value = user.name;
@@ -2178,6 +2434,7 @@
   async function boot() {
     try { renderFolders(); } catch (e) { console.warn('[market] renderFolders failed', e); }
     loadOwned();
+    try { renderRecoveryUI(); } catch (e) {}
     try { var u = JSON.parse(localStorage.getItem('market_user') || 'null'); if (u) user = Object.assign(user, u); } catch (e) {}
     try {
       db = await openDB();
@@ -2197,19 +2454,7 @@
     }
 
     try {
-      var r = await api('/market/list');
-      if (r && r.ok && Array.isArray(r.items)) {
-        mode = MODE.server;
-        feed = r.items.filter(function (s) { return s && !hidden[s.id]; });
-        // 合并本机自己的资源（保证自己发的即时可见）
-        var localOwn = [];
-        try { localOwn = (await idbAll('posts')).filter(function (it) { return isOwner(it.id) && !hidden[it.id]; }); } catch (e) {}
-        localOwn.forEach(function (it) {
-          fullCache[it.id] = it;
-          if (!feed.some(function (s) { return s.id === it.id; })) feed.unshift(toSummary(it));
-        });
-        writeFeedCache();
-      } else { throw new Error('bad'); }
+      await syncFeedFromServer();
     } catch (e) {
       // 服务器暂时不可用：有缓存就继续用缓存（对外仍是共享集市），没有才退回本机。
       if (!feed.length) {
@@ -2219,6 +2464,8 @@
     }
     updateModeBanner();
     renderHome();
+    try { renderRecoveryUI(); } catch (e) {}
+    try { claimOwnedPosts(); } catch (e) {}
   }
 
   boot();

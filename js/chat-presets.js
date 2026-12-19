@@ -10,7 +10,7 @@
   var lastWriteOk = true;
   var lastWriteError = '';
   var lastWritePromise = Promise.resolve(true);
-  var MARKER_IDS = ['worldInfoBefore', 'worldInfoAfter', 'charDescription', 'charPersonality', 'scenario', 'personaDescription', 'dialogueExamples', 'chatHistory'];
+  var MARKER_IDS = ['worldInfoBefore', 'worldInfoAfter', 'charDescription', 'charPersonality', 'scenario', 'personaDescription', 'dialogueExamples', 'chatHistory', 'charSetting', 'userSetting', 'worldbook', 'charState', 'time'];
   var PLACEMENT_NAMES = ['DISPLAY', 'USER_INPUT', 'AI_OUTPUT', 'SLASH_COMMAND', 'WORLD_INFO', 'WORLD_INFO', 'REASONING'];
 
   // ------------------------------------------------------------
@@ -474,21 +474,36 @@
     return data.presets.filter(function (p) { return p.id === id; })[0] || null;
   }
 
+  function nowText() {
+    try {
+      var d = new Date();
+      return d.toLocaleDateString() + ' ' + d.toLocaleTimeString();
+    } catch (e) { return ''; }
+  }
+
   function renderText(text, ctx) {
     ctx = ctx || {};
     var s = str(text);
     var map = {
       char: ctx.char || ctx.charName || '',
       user: ctx.user || ctx.userName || '',
-      description: ctx.description || '',
+      description: ctx.description || ctx.charSetting || '',
+      charSetting: ctx.charSetting || ctx.description || '',
       personality: ctx.personality || '',
       scenario: ctx.scenario || '',
       persona: ctx.persona || ctx.personaDescription || '',
+      userSetting: ctx.userSetting || ctx.persona || ctx.personaDescription || '',
+      userPersona: ctx.userSetting || ctx.persona || ctx.personaDescription || '',
+      worldbook: ctx.worldbook || ctx.worldInfo || '',
+      worldInfo: ctx.worldbook || ctx.worldInfo || '',
+      memory: ctx.memory || '',
+      charState: ctx.charState || ctx.state || '',
+      state: ctx.charState || ctx.state || '',
       mesExamples: ctx.mesExamples || ctx.examples || '',
       charPrompt: ctx.charPrompt || '',
-      userPersona: ctx.persona || '',
-      time: new Date().toLocaleTimeString(),
-      date: new Date().toLocaleDateString()
+      time: ctx.time || new Date().toLocaleTimeString(),
+      date: ctx.date || new Date().toLocaleDateString(),
+      datetime: ctx.datetime || nowText()
     };
     Object.keys(map).forEach(function (k) {
       var re = new RegExp('\\{\\{\\s*' + k + '\\s*\\}\\}', 'gi');
@@ -497,19 +512,34 @@
     return s;
   }
 
+  // 标准酒馆占位：Nano 的默认系统提示已经自动注入这些内容，占位块只表示位置/导出兼容。
+  var ST_POSITION_MARKERS = ['worldInfoBefore', 'worldInfoAfter', 'charDescription', 'charPersonality', 'scenario', 'personaDescription', 'dialogueExamples', 'chatHistory'];
+  function markerContent(b, ctx) {
+    if (!b) return '';
+    var id = str(b.identifier || '');
+    if (id === 'charSetting') return ctx.charSetting || ctx.description || '';
+    if (id === 'userSetting') return ctx.userSetting || ctx.persona || ctx.personaDescription || '';
+    if (id === 'worldbook') return ctx.worldbook || ctx.worldInfo || '';
+    if (id === 'charState') return ctx.charState || ctx.state || '';
+    if (id === 'time') return ctx.time || nowText();
+    if (ST_POSITION_MARKERS.indexOf(id) >= 0) return '';
+    // 自定义占位块：内容可编辑，按普通块注入
+    return b.content || '';
+  }
+
   function compileBlocks(p, ctx) {
     if (!p) return '';
-    var pool = (p.blocks || []).filter(function (b) {
-      return b && b.enabled !== false && !b.marker && str(b.content).trim();
+    ctx = ctx || {};
+    var ordered = (p.blocks || []).filter(function (b) {
+      if (!b || b.enabled === false) return false;
+      if (b.marker) return str(markerContent(b, ctx)).trim();
+      return str(b.content).trim();
     });
-    if (!pool.length) return '';
-    var ordered = pool.slice();
-    // ST 兼容：尽量保持录入顺序；同 injection_order 的按原顺序稳定排序
-    ordered.forEach(function (b, i) { b.__i = i; });
+    if (!ordered.length) return '';
     var out = ordered.map(function (b) {
-      var content = renderText(b.content, ctx).trim();
+      var raw = b.marker ? markerContent(b, ctx) : b.content;
+      var content = renderText(raw, ctx).trim();
       if (!content) return '';
-      var role = b.role && b.role !== 'system' ? ('[' + b.role + '] ') : '';
       return content;
     }).filter(Boolean);
     return out.join('\n\n');
@@ -760,6 +790,8 @@
     uid: uid,
     normalize: normalize,
     normalizeBlock: normalizeBlock,
+    markerContent: markerContent,
+    ST_POSITION_MARKERS: ST_POSITION_MARKERS,
     read: read,
     write: write,
     list: list,

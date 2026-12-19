@@ -133,7 +133,7 @@ const APP_CATEGORIES = [
     },
     {
         id: 'market', label: '共享集市', color: '#ff9f0a',
-        ls: ['market_owned', 'market_liked', 'market_user', 'market_hidden', 'nano_market_'],
+        ls: ['market_owned', 'market_liked', 'market_user', 'market_hidden', 'market_recovery_', 'market_owner_', 'nano_market_'],
         idb: [{ db: 'NanoMarketDB' }]
     },
     {

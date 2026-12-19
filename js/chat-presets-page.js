@@ -49,6 +49,80 @@
     if (!data.presets.length) $('cpEditList').innerHTML = '<option value="">还没有预设，点「新建」或「导入」创建</option>';
   }
 
+  var PLACEHOLDER_TYPES = [
+    { id: 'worldInfoBefore', name: '世界书（前）', desc: '酒馆占位' },
+    { id: 'charDescription', name: '角色描述', desc: '酒馆占位' },
+    { id: 'charPersonality', name: '角色性格', desc: '酒馆占位' },
+    { id: 'scenario', name: '场景 / 背景', desc: '酒馆占位' },
+    { id: 'personaDescription', name: '用户人设', desc: '酒馆占位' },
+    { id: 'worldInfoAfter', name: '世界书（后）', desc: '酒馆占位' },
+    { id: 'dialogueExamples', name: '对话示例', desc: '酒馆占位' },
+    { id: 'chatHistory', name: '聊天历史', desc: '酒馆占位' },
+    { id: 'charSetting', name: '角色完整设定', desc: 'Nano 自动注入' },
+    { id: 'userSetting', name: '用户完整设定', desc: 'Nano 自动注入' },
+    { id: 'worldbook', name: '世界书', desc: 'Nano 自动注入' },
+    { id: 'charState', name: '动态角色状态', desc: 'Nano 自动注入' },
+    { id: 'time', name: '当前时间', desc: 'Nano 自动注入' },
+    { id: '__custom', name: '自定义占位', desc: '自己填写内容' }
+  ];
+  var dragSuppressClickUntil = 0;
+
+  function isCustomMarker(b) {
+    return !!(b && b.marker && String(b.identifier || '').indexOf('custom_') === 0);
+  }
+
+  function renderMarkerMenu() {
+    var menu = $('cpMarkerMenu');
+    if (!menu) return;
+    menu.innerHTML = '<div class="cp-marker-menu-title">添加占位块（新块会加到列表末尾，可长按拖动排序）</div>'
+      + '<div class="cp-marker-menu-grid">'
+      + PLACEHOLDER_TYPES.map(function (t) {
+        return '<button type="button" class="cp-marker-item" data-marker-type="' + t.id + '"><strong>' + esc(t.name) + '</strong><small>' + esc(t.desc) + '</small></button>';
+      }).join('')
+      + '</div>';
+    menu.querySelectorAll('[data-marker-type]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        addPlaceholderBlock(btn.getAttribute('data-marker-type'));
+        menu.hidden = true;
+      });
+    });
+  }
+
+  function addPlaceholderBlock(typeId) {
+    var type = PLACEHOLDER_TYPES.filter(function (t) { return t.id === typeId; })[0];
+    if (!type) return;
+    if (typeId === '__custom') {
+      editingBlocks.push(CP.normalizeBlock({
+        id: 'blk_' + CP.uid(),
+        identifier: 'custom_' + CP.uid(),
+        name: '自定义占位',
+        role: 'system',
+        content: '',
+        enabled: true,
+        marker: true,
+        collapsed: false
+      }, editingBlocks.length));
+    } else {
+      if (editingBlocks.some(function (b) { return b && b.identifier === typeId; })) {
+        toast('「' + type.name + '」占位已经存在了');
+        return;
+      }
+      editingBlocks.push(CP.normalizeBlock({
+        id: 'blk_' + CP.uid(),
+        identifier: typeId,
+        name: type.name,
+        role: 'system',
+        content: '',
+        enabled: true,
+        marker: true,
+        collapsed: false
+      }, editingBlocks.length));
+    }
+    renderBlocks();
+    schedulePersist();
+    toast('已添加占位：' + type.name);
+  }
+
   function renderBlocks() {
     var wrap = $('cpBlocks');
     if (!wrap) return;
@@ -61,16 +135,24 @@
     var icoChev = '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
     var icoX = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
     wrap.innerHTML = editingBlocks.map(function (b, i) {
-      var badge = b.marker ? '<span class="cp-block-badge">占位</span>' : '';
-      var contentHtml = b.marker
-        ? '<textarea class="cp-block-content marker" disabled placeholder="自动注入">' + esc(b.content || '') + '</textarea>'
-        : '<textarea class="cp-block-content" data-blk-content="' + i + '" placeholder="{{char}} {{user}}">' + esc(b.content || '') + '</textarea>';
+      var customMarker = isCustomMarker(b);
+      var badge = b.marker ? '<span class="cp-block-badge">' + (customMarker ? '自定义占位' : '占位') + '</span>' : '';
+      var contentHtml;
+      if (b.marker && !customMarker) {
+        var autoHint = (b.identifier === 'time') ? '自动注入当前时间' : ((CP.ST_POSITION_MARKERS || []).indexOf(String(b.identifier || '')) >= 0 ? '酒馆占位（Nano 自动注入）' : '自动注入');
+        contentHtml = '<textarea class="cp-block-content marker" disabled placeholder="' + autoHint + '">' + esc(b.content || '') + '</textarea>';
+      } else if (customMarker) {
+        contentHtml = '<textarea class="cp-block-content" data-blk-content="' + i + '" placeholder="写这个自定义占位要注入的内容，可用 {{char}} {{user}} {{time}} 等">' + esc(b.content || '') + '</textarea>';
+      } else {
+        contentHtml = '<textarea class="cp-block-content" data-blk-content="' + i + '" placeholder="可用 {{char}} {{user}} {{charSetting}} {{userSetting}} {{worldbook}} {{charState}} {{time}} 等">' + esc(b.content || '') + '</textarea>';
+      }
       return '<div class="cp-block' + (b.marker ? ' marker' : '') + (b.collapsed !== false ? ' collapsed' : '') + '" data-blk="' + i + '">'
-        + '<div class="cp-block-head" data-blk-head="' + i + '">'
+        + '<div class="cp-block-head" data-blk-head="' + i + '" title="长按拖动调整顺序">'
         + '<button class="cp-collapse-btn" type="button" data-blk-collapse="' + i + '" title="收起/展开" aria-label="收起/展开">' + icoChev + '</button>'
         + '<input type="checkbox" data-blk-toggle="' + i + '"' + (b.enabled !== false ? ' checked' : '') + '>'
         + '<input class="cp-block-name" data-blk-name="' + i + '" value="' + esc(b.name || b.identifier || ('Prompt ' + (i + 1))) + '">'
         + badge
+        + '<span class="cp-drag-grip" title="长按拖动排序" aria-hidden="true">⋮⋮</span>'
         + '<span class="cp-block-ops">'
         + '<button class="cp-icon-btn sm" type="button" data-blk-up="' + i + '" title="上移" aria-label="上移">' + icoUp + '</button>'
         + '<button class="cp-icon-btn sm" type="button" data-blk-down="' + i + '" title="下移" aria-label="下移">' + icoDown + '</button>'
@@ -111,9 +193,12 @@
     });
     wrap.querySelectorAll('[data-blk-head]').forEach(function (head) {
       head.addEventListener('click', function (e) {
+        if (Date.now() < dragSuppressClickUntil) return;
+        if (e.target && e.target.closest && e.target.closest('input,button,.cp-drag-grip')) return;
         if (e.target && /^(INPUT|BUTTON|SVG|PATH)$/i.test(e.target.tagName || '')) return;
         toggleBlockCollapse(parseInt(head.getAttribute('data-blk-head'), 10));
       });
+      head.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     });
     wrap.querySelectorAll('[data-blk-up]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -131,6 +216,104 @@
       btn.addEventListener('click', function () {
         var i = parseInt(btn.getAttribute('data-blk-del'), 10);
         if (editingBlocks[i]) { editingBlocks.splice(i, 1); renderBlocks(); schedulePersist(); }
+      });
+    });
+    bindBlockDrag(wrap);
+  }
+
+  function bindBlockDrag(wrap) {
+    var press = null;
+    var active = null;
+    function clearPress() {
+      if (!press) return;
+      clearTimeout(press.timer);
+      window.removeEventListener('pointermove', press.onMove);
+      window.removeEventListener('pointerup', press.onUp);
+      window.removeEventListener('pointercancel', press.onUp);
+      press = null;
+    }
+    function beginDrag(card, idx, startEvent) {
+      clearPress();
+      if (active) return;
+      if (navigator.vibrate) { try { navigator.vibrate(18); } catch (e) {} }
+      var rect = card.getBoundingClientRect();
+      var ghost = card.cloneNode(true);
+      ghost.classList.add('cp-drag-ghost');
+      ghost.classList.remove('dragging', 'drag-over', 'drag-over-after');
+      ghost.style.width = rect.width + 'px';
+      ghost.style.left = rect.left + 'px';
+      ghost.style.top = rect.top + 'px';
+      ghost.style.height = Math.min(rect.height, 220) + 'px';
+      document.body.appendChild(ghost);
+      card.classList.add('dragging');
+      dragSuppressClickUntil = Date.now() + 700;
+      var offsetY = Math.max(12, Math.min(rect.height - 12, startEvent.clientY - rect.top));
+      var targetIdx = idx;
+      var placeAfter = false;
+      active = { card: card, ghost: ghost };
+
+      function move(ev) {
+        if (ev.cancelable) ev.preventDefault();
+        ghost.style.top = (ev.clientY - offsetY) + 'px';
+        var under = document.elementFromPoint(ev.clientX, ev.clientY);
+        var tcard = under && under.closest ? under.closest('.cp-block') : null;
+        wrap.querySelectorAll('.cp-block.drag-over').forEach(function (c) { c.classList.remove('drag-over', 'drag-over-after'); });
+        if (tcard && tcard !== card && wrap.contains(tcard)) {
+          var cards = Array.prototype.slice.call(wrap.querySelectorAll('.cp-block'));
+          targetIdx = cards.indexOf(tcard);
+          var tr = tcard.getBoundingClientRect();
+          placeAfter = ev.clientY > tr.top + tr.height / 2;
+          tcard.classList.add('drag-over');
+          if (placeAfter) tcard.classList.add('drag-over-after');
+        } else {
+          targetIdx = idx;
+          placeAfter = false;
+        }
+        var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+        if (ev.clientY < 72) window.scrollBy(0, -14);
+        else if (vh && ev.clientY > vh - 72) window.scrollBy(0, 14);
+      }
+      function finish() {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', finish);
+        window.removeEventListener('pointercancel', finish);
+        if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+        card.classList.remove('dragging');
+        wrap.querySelectorAll('.cp-block.drag-over').forEach(function (c) { c.classList.remove('drag-over', 'drag-over-after'); });
+        active = null;
+        if (targetIdx !== idx && targetIdx >= 0) {
+          var item = editingBlocks.splice(idx, 1)[0];
+          var pos = placeAfter ? targetIdx + 1 : targetIdx;
+          if (idx < pos) pos--;
+          pos = Math.max(0, Math.min(editingBlocks.length, pos));
+          editingBlocks.splice(pos, 0, item);
+          renderBlocks();
+          schedulePersist();
+        }
+      }
+      window.addEventListener('pointermove', move, { passive: false });
+      window.addEventListener('pointerup', finish);
+      window.addEventListener('pointercancel', finish);
+    }
+
+    wrap.querySelectorAll('.cp-block').forEach(function (card, idx) {
+      var head = card.querySelector('[data-blk-head]');
+      if (!head) return;
+      head.addEventListener('pointerdown', function (e) {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (e.target && e.target.closest && e.target.closest('input,button')) return;
+        if (active) return;
+        clearPress();
+        var sx = e.clientX, sy = e.clientY;
+        var timer = setTimeout(function () { beginDrag(card, idx, e); }, 360);
+        var onMove = function (ev) {
+          if (Math.abs(ev.clientX - sx) > 9 || Math.abs(ev.clientY - sy) > 9) clearPress();
+        };
+        var onUp = function () { clearPress(); };
+        press = { timer: timer, onMove: onMove, onUp: onUp };
+        window.addEventListener('pointermove', onMove, { passive: true });
+        window.addEventListener('pointerup', onUp, { passive: true });
+        window.addEventListener('pointercancel', onUp, { passive: true });
       });
     });
   }
@@ -567,6 +750,12 @@
     $('cpSave').addEventListener('click', function () { savePreset(false, false); });
     $('cpSaveActive').addEventListener('click', function () { savePreset(true, false); });
     $('cpAddBlock').addEventListener('click', addBlock);
+    renderMarkerMenu();
+    if ($('cpAddPlaceholder') && $('cpMarkerMenu')) {
+      $('cpAddPlaceholder').addEventListener('click', function () {
+        $('cpMarkerMenu').hidden = !$('cpMarkerMenu').hidden;
+      });
+    }
     if ($('cpTavernTpl')) $('cpTavernTpl').addEventListener('click', applyTavernTemplate);
     if ($('cpRegexEnabled')) $('cpRegexEnabled').addEventListener('change', schedulePersist);
     $('cpViewDebug').addEventListener('click', showDebug);

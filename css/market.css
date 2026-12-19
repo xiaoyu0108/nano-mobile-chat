@@ -1009,3 +1009,20 @@ main{padding:16px 18px 100px!important}
 .post-stat svg{width:14px!important;height:14px!important}
 .empty{padding:42px 18px!important;border:1px dashed #e6e6e6!important;border-radius:16px!important;background:#fcfcfc!important;text-align:center;color:#999!important;font-size:12px!important;line-height:1.7!important}
 .empty strong{display:block;color:#444!important;font-size:13px!important;margin-bottom:4px!important}
+
+/* 资源恢复码卡片 */
+.recovery-card{margin:16px 0 4px;padding:15px 14px;border:1px solid #ececec;border-radius:16px;background:#fff}
+.recovery-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.recovery-title{font-size:12.5px;font-weight:700;color:#111;margin-bottom:4px}
+.recovery-sub{font-size:10.5px;line-height:1.55;color:#909090}
+.recovery-mini-btn{flex:none;border:1px solid #e6e6e6;background:#fff;color:#333;font-size:11px;font-weight:600;border-radius:999px;padding:5px 12px;cursor:pointer}
+.recovery-mini-btn:active{background:#f4f4f4}
+.recovery-code{margin:10px 0;padding:11px 12px;border-radius:12px;background:#f7f7f7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:700;letter-spacing:1.2px;color:#111;word-break:break-all;user-select:all}
+.recovery-input-row{display:flex;gap:8px;margin-top:4px}
+.recovery-input-row input{flex:1;min-width:0;height:38px;border:1px solid #e8e8e8;border-radius:11px;padding:0 11px;font-size:11px;background:#fafafa;color:#111;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.recovery-input-row input:focus{background:#fff;border-color:#111}
+.recovery-input-row button{flex:none;height:38px;padding:0 15px;border:0;border-radius:11px;background:#111;color:#fff;font-size:11.5px;font-weight:650;cursor:pointer}
+.recovery-input-row button:disabled{opacity:.55}
+.recovery-actions{display:flex;gap:8px;margin-top:9px}
+.recovery-actions button{flex:1;height:34px;border:1px solid #ececec;border-radius:10px;background:#fafafa;color:#555;font-size:10.5px;font-weight:600;cursor:pointer}
+.recovery-actions button:active{background:#f0f0f0}

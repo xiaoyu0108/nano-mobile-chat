@@ -10,6 +10,7 @@ create table if not exists public.market_items (
   summary jsonb not null default '{}'::jsonb,
   item jsonb not null default '{}'::jsonb,
   token text not null default '',
+  owner_hash text not null default '',
   likes integer not null default 0,
   downloads integer not null default 0,
   imports integer not null default 0,
@@ -17,7 +18,10 @@ create table if not exists public.market_items (
   updated_at timestamptz not null default now()
 );
 
+-- 旧库升级：已有表补上 owner_hash 列与索引
+alter table public.market_items add column if not exists owner_hash text not null default '';
 create index if not exists idx_market_items_created on public.market_items (created_at desc);
+create index if not exists idx_market_items_owner_hash on public.market_items (owner_hash);
 
 alter table public.market_items enable row level security;
 
