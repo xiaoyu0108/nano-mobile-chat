@@ -4504,7 +4504,7 @@ export default {
       let existing = null;
       if (supabaseConf(env)) {
         try {
-          const rows = await supabase(env, '/rest/v1/market_items?id=eq.' + encodeURIComponent(item.id) + '&select=token,likes,downloads,imports,owner_hash&limit=1');
+          const rows = await supabase(env, '/rest/v1/market_items?id=eq.' + encodeURIComponent(item.id) + '&select=token,likes,downloads,imports&limit=1');
           if (Array.isArray(rows) && rows[0]) existing = rows[0];
         } catch (e) {}
       }
@@ -4520,14 +4520,15 @@ export default {
         item.likes = exLikes || 0; item.downloads = exDownloads || 0; item.imports = exImports || 0;
         if (summary) { summary.likes = item.likes; summary.downloads = item.downloads; summary.imports = item.imports; }
       }
-      const exOwnerHash = existing ? (marketOwnerHashOk(existing.owner_hash) ? String(existing.owner_hash).toLowerCase() : (marketOwnerHashOk(existing.ownerHash) ? String(existing.ownerHash).toLowerCase() : '')) : '';
-      const ownerHash = exOwnerHash || ownerHashIn;
+      // 用 ownerHash 作为同一恢复码下资源的归属凭证（复用现有 token 列，无需新列/迁移）。
+      const ownerHash = ownerHashIn;
+      const finalToken = ownerHashIn || ((existing && existing.token) ? String(existing.token) : token);
       // 绑了 R2 就搬到 R2；没 R2 但配了 Supabase 就搬到 Supabase Storage。
       // 两者都没有时保持旧行为（dataURL 存在 Supabase/D1 里）。
       if (env.MEDIA || supabaseConf(env)) {
         try { await offloadMarketItem(env, request, item, summary); } catch (e) { console.warn('[market] storage offload failed:', e && e.message); }
       }
-      const payload = JSON.stringify({ item: item, tok: token, ownerHash: ownerHash });
+      const payload = JSON.stringify({ item: item, tok: finalToken, ownerHash: ownerHash });
       if (payload.length > 24 * 1024 * 1024) return json({ ok: false, error: 'too large' }, 413);
       if (supabaseConf(env)) {
         try {
@@ -4538,21 +4539,20 @@ export default {
               id: String(item.id),
               summary: summary || {},
               item: item,
-              token: (existing && existing.token) ? String(existing.token) : token,
-              owner_hash: ownerHash,
+              token: finalToken,
               likes: Number(item.likes) || 0,
               downloads: Number(item.downloads) || 0,
               imports: Number(item.imports) || 0,
               updated_at: new Date().toISOString()
             }
           });
-          return json({ ok: true, id: item.id });
+          return json({ ok: true, id: item.id, token: finalToken });
         } catch (e) {
           console.warn('[market] supabase post failed, fallback KV:', e && e.message);
         }
       }
       await marketKv(env).put('market:post:' + item.id, payload);
-      await marketOwnerIndexAdd(env, ownerHash, item.id, token);
+      await marketOwnerIndexAdd(env, ownerHash, item.id, finalToken);
       let items = [];
       try { const raw = await marketKv(env).get('market:index'); items = raw ? JSON.parse(raw) : []; } catch (e) { items = []; }
       items = items.filter((x) => x && x.id !== item.id);
@@ -4572,9 +4572,9 @@ export default {
       const seen = {};
       if (supabaseConf(env)) {
         try {
-          const rows = await supabase(env, '/rest/v1/market_items?owner_hash=eq.' + encodeURIComponent(ownerHash) + '&select=id,token&order=created_at.desc&limit=200');
+          const rows = await supabase(env, '/rest/v1/market_items?token=eq.' + encodeURIComponent(ownerHash) + '&select=id,token&order=created_at.desc&limit=200');
           (Array.isArray(rows) ? rows : []).forEach(function (r) {
-            if (r && r.id && !seen[r.id]) { seen[r.id] = 1; out.push({ id: r.id, token: String(r.token || '') }); }
+            if (r && r.id && !seen[r.id]) { seen[r.id] = 1; out.push({ id: r.id, token: String(r.token || ownerHash) }); }
           });
         } catch (e) { console.warn('[market] supabase recover failed:', e && e.message); }
       }
@@ -4597,18 +4597,17 @@ export default {
       if (!id || !token || !ownerHash) return json({ ok: false, error: 'bad' }, 400);
       if (supabaseConf(env)) {
         try {
-          const rows = await supabase(env, '/rest/v1/market_items?id=eq.' + encodeURIComponent(id) + '&select=token,owner_hash&limit=1');
+          const rows = await supabase(env, '/rest/v1/market_items?id=eq.' + encodeURIComponent(id) + '&select=token&limit=1');
           if (Array.isArray(rows) && rows[0]) {
-            if (rows[0].token && rows[0].token !== token) return json({ ok: false, error: 'forbidden' }, 403);
-            const cur = marketOwnerHashOk(rows[0].owner_hash) ? String(rows[0].owner_hash).toLowerCase() : '';
-            if (cur && cur !== ownerHash) return json({ ok: false, error: 'already bound' }, 409);
-            if (!cur) {
+            const curTok = String(rows[0].token || '');
+            if (curTok && curTok !== token && curTok !== ownerHash) return json({ ok: false, error: 'forbidden' }, 403);
+            if (curTok !== ownerHash) {
               await supabase(env, '/rest/v1/market_items?id=eq.' + encodeURIComponent(id), {
                 method: 'PATCH',
-                body: { owner_hash: ownerHash }
+                body: { token: ownerHash }
               });
             }
-            return json({ ok: true, id: id });
+            return json({ ok: true, id: id, token: ownerHash });
           }
         } catch (e) { console.warn('[market] supabase claim failed, fallback KV:', e && e.message); }
       }
@@ -4616,13 +4615,12 @@ export default {
       const raw = await marketKv(env).get(key);
       if (!raw) return json({ ok: false, error: 'not found' }, 404);
       let rec; try { rec = JSON.parse(raw); } catch (e) { return json({ ok: false }, 500); }
-      if (rec.tok && rec.tok !== token) return json({ ok: false, error: 'forbidden' }, 403);
-      const cur = marketOwnerHashOk(rec.ownerHash) ? String(rec.ownerHash).toLowerCase() : '';
-      if (cur && cur !== ownerHash) return json({ ok: false, error: 'already bound' }, 409);
+      if (rec.tok && rec.tok !== token && rec.tok !== ownerHash) return json({ ok: false, error: 'forbidden' }, 403);
+      rec.tok = ownerHash;
       rec.ownerHash = ownerHash;
       await marketKv(env).put(key, JSON.stringify(rec));
-      await marketOwnerIndexAdd(env, ownerHash, id, token);
-      return json({ ok: true, id: id });
+      await marketOwnerIndexAdd(env, ownerHash, id, ownerHash);
+      return json({ ok: true, id: id, token: ownerHash });
     }
 
     // POST /market/count         计数：{ id, field, delta }

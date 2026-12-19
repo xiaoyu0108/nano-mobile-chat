@@ -5094,7 +5094,7 @@ var index_default = {
       let existing = null;
       if (supabaseConf(env)) {
         try {
-          const rows = await supabase(env, "/rest/v1/market_items?id=eq." + encodeURIComponent(item.id) + "&select=token,likes,downloads,imports,owner_hash&limit=1");
+          const rows = await supabase(env, "/rest/v1/market_items?id=eq." + encodeURIComponent(item.id) + "&select=token,likes,downloads,imports&limit=1");
           if (Array.isArray(rows) && rows[0]) existing = rows[0];
         } catch (e) {
         }
@@ -5121,8 +5121,8 @@ var index_default = {
           summary.imports = item.imports;
         }
       }
-      const exOwnerHash = existing ? (marketOwnerHashOk(existing.owner_hash) ? String(existing.owner_hash).toLowerCase() : (marketOwnerHashOk(existing.ownerHash) ? String(existing.ownerHash).toLowerCase() : "")) : "";
-      const ownerHash = exOwnerHash || ownerHashIn;
+      const ownerHash = ownerHashIn;
+      const finalToken = ownerHashIn || (existing && existing.token ? String(existing.token) : token);
       if (env.MEDIA || supabaseConf(env)) {
         try {
           await offloadMarketItem(env, request, item, summary);
@@ -5130,7 +5130,7 @@ var index_default = {
           console.warn("[market] storage offload failed:", e && e.message);
         }
       }
-      const payload = JSON.stringify({ item, tok: token, ownerHash });
+      const payload = JSON.stringify({ item, tok: finalToken, ownerHash });
       if (payload.length > 24 * 1024 * 1024) return json({ ok: false, error: "too large" }, 413);
       if (supabaseConf(env)) {
         try {
@@ -5141,21 +5141,20 @@ var index_default = {
               id: String(item.id),
               summary: summary || {},
               item,
-              token: existing && existing.token ? String(existing.token) : token,
-              owner_hash: ownerHash,
+              token: finalToken,
               likes: Number(item.likes) || 0,
               downloads: Number(item.downloads) || 0,
               imports: Number(item.imports) || 0,
               updated_at: (/* @__PURE__ */ new Date()).toISOString()
             }
           });
-          return json({ ok: true, id: item.id });
+          return json({ ok: true, id: item.id, token: finalToken });
         } catch (e) {
           console.warn("[market] supabase post failed, fallback KV:", e && e.message);
         }
       }
       await marketKv(env).put("market:post:" + item.id, payload);
-      await marketOwnerIndexAdd(env, ownerHash, item.id, token);
+      await marketOwnerIndexAdd(env, ownerHash, item.id, finalToken);
       let items = [];
       try {
         const raw = await marketKv(env).get("market:index");
@@ -5181,11 +5180,11 @@ var index_default = {
       const seen = {};
       if (supabaseConf(env)) {
         try {
-          const rows = await supabase(env, "/rest/v1/market_items?owner_hash=eq." + encodeURIComponent(ownerHash) + "&select=id,token&order=created_at.desc&limit=200");
+          const rows = await supabase(env, "/rest/v1/market_items?token=eq." + encodeURIComponent(ownerHash) + "&select=id,token&order=created_at.desc&limit=200");
           (Array.isArray(rows) ? rows : []).forEach(function(r) {
             if (r && r.id && !seen[r.id]) {
               seen[r.id] = 1;
-              out.push({ id: r.id, token: String(r.token || "") });
+              out.push({ id: r.id, token: String(r.token || ownerHash) });
             }
           });
         } catch (e) {
@@ -5216,18 +5215,17 @@ var index_default = {
       if (!id || !token || !ownerHash) return json({ ok: false, error: "bad" }, 400);
       if (supabaseConf(env)) {
         try {
-          const rows = await supabase(env, "/rest/v1/market_items?id=eq." + encodeURIComponent(id) + "&select=token,owner_hash&limit=1");
+          const rows = await supabase(env, "/rest/v1/market_items?id=eq." + encodeURIComponent(id) + "&select=token&limit=1");
           if (Array.isArray(rows) && rows[0]) {
-            if (rows[0].token && rows[0].token !== token) return json({ ok: false, error: "forbidden" }, 403);
-            const cur = marketOwnerHashOk(rows[0].owner_hash) ? String(rows[0].owner_hash).toLowerCase() : "";
-            if (cur && cur !== ownerHash) return json({ ok: false, error: "already bound" }, 409);
-            if (!cur) {
+            const curTok = String(rows[0].token || "");
+            if (curTok && curTok !== token && curTok !== ownerHash) return json({ ok: false, error: "forbidden" }, 403);
+            if (curTok !== ownerHash) {
               await supabase(env, "/rest/v1/market_items?id=eq." + encodeURIComponent(id), {
                 method: "PATCH",
-                body: { owner_hash: ownerHash }
+                body: { token: ownerHash }
               });
             }
-            return json({ ok: true, id });
+            return json({ ok: true, id, token: ownerHash });
           }
         } catch (e) {
           console.warn("[market] supabase claim failed, fallback KV:", e && e.message);
@@ -5242,13 +5240,12 @@ var index_default = {
       } catch (e) {
         return json({ ok: false }, 500);
       }
-      if (rec.tok && rec.tok !== token) return json({ ok: false, error: "forbidden" }, 403);
-      const cur = marketOwnerHashOk(rec.ownerHash) ? String(rec.ownerHash).toLowerCase() : "";
-      if (cur && cur !== ownerHash) return json({ ok: false, error: "already bound" }, 409);
+      if (rec.tok && rec.tok !== token && rec.tok !== ownerHash) return json({ ok: false, error: "forbidden" }, 403);
+      rec.tok = ownerHash;
       rec.ownerHash = ownerHash;
       await marketKv(env).put(key, JSON.stringify(rec));
-      await marketOwnerIndexAdd(env, ownerHash, id, token);
-      return json({ ok: true, id });
+      await marketOwnerIndexAdd(env, ownerHash, id, ownerHash);
+      return json({ ok: true, id, token: ownerHash });
     }
     if (pathname === "/market/count" && request.method === "POST") {
       let body = {};

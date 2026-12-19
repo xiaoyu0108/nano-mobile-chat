@@ -444,7 +444,10 @@
     for (var i = 0; i < pending.length && i < 50; i++) {
       try {
         var r = await api('/market/claim', { method: 'POST', body: JSON.stringify({ id: pending[i], token: owned[pending[i]], ownerHash: hash }) });
-        if (r && r.ok) m[pending[i]] = 1;
+        if (r && r.ok) {
+          m[pending[i]] = 1;
+          if (r.token) { owned[pending[i]] = String(r.token); saveOwned(); }
+        }
       } catch (e) {
         var msg = String((e && e.message) || '');
         if (/http 403|http 409/.test(msg)) m[pending[i]] = 1;
@@ -2160,12 +2163,13 @@
     try {
       var item = await buildItem(isEdit ? editBaseItem : null);
       var summary = toSummary(item);
-      var token = isEdit ? (owned[editId] || '') : ('tok_' + Date.now() + rand(8));
       var ownerHash = '';
       try { ownerHash = await marketOwnerHash(ensureRecoveryCode()); } catch (e) {}
+      var token = isEdit ? (owned[editId] || '') : (ownerHash || ('tok_' + Date.now() + rand(8)));
       if (mode === MODE.server) {
         try {
-          await api('/market/post', { method: 'POST', body: JSON.stringify({ item: item, summary: summary, token: token, ownerHash: ownerHash }) });
+          var postRes = await api('/market/post', { method: 'POST', body: JSON.stringify({ item: item, summary: summary, token: token, ownerHash: ownerHash }) });
+          if (postRes && postRes.token) token = String(postRes.token);
         } catch (e) {
           if (isEdit) throw new Error('保存到服务器失败：' + ((e && e.message) || '请检查网络或发布凭证'));
           console.warn('[market] post failed, saving local', e);
