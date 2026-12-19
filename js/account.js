@@ -1078,12 +1078,16 @@
       var repoUrl = 'https://github.com/xiaoyu0108/nano-bridge';
       try { copyText(repoUrl); } catch (e) {}
       noticeOverlay('酒馆扩展 Git 链接',
-        '酒馆扩展仓库：\n' + repoUrl + '\n\n' +
+        '酒馆扩展仓库：\n' + repoUrl + '\n（安装时也可以填带 .git 的链接：' + repoUrl + '.git）\n\n' +
         '安装方法：\n' +
         '1. 打开 SillyTavern → 扩展 → 安装扩展\n' +
         '2. 填入上面的 Git 链接\n' +
         '3. 刷新酒馆后，左下角出现「Nano × 酒馆」面板\n' +
-        '4. 点「生成激活票 PNG」，把下载的 PNG 导入到本页「酒馆互通激活票（无后端）」\n' +
+        '4. 点「生成激活票 PNG」，把下载的 PNG 导入到本页「酒馆互通激活票（无后端）」\n\n' +
+        '如果提示无法安装扩展：\n' +
+        '· 多为酒馆所在设备访问 GitHub 失败/超时，或 Docker 里没有 git / 网络出不去；先看酒馆黑窗里的 git clone 报错。\n' +
+        '· 可换网络/代理后重试，或手动下载仓库 zip，解压到 SillyTavern/public/scripts/extensions/third-party/nano-bridge/，确认该目录里直接有 manifest.json。\n' +
+        '· 仍装不上可改用仓库里的 nano-bridge.user.js（油猴脚本）作为临时替代。\n' +
         '注意：要导入的是激活票 PNG / NANO1 激活码，不是角色卡 PNG。链接已复制到剪贴板。');
     });
     var ticketImportBtn = root.querySelector('#naccTicketImportBtn');

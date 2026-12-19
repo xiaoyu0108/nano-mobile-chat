@@ -30,7 +30,7 @@
     <div class="hero">
       <span class="eyebrow">MODEL CONTEXT PROTOCOL</span>
       <h1>连接 <em>MCP</em> 工具</h1>
-      <p>已内置几个公开免费的 MCP 和本地「陪伴型」工具，点开即可用；也可以自己添加服务器。开启开关后，聊天里的角色就能主动调用它们。</p>
+      <p>保留本地「陪伴型」工具（天气 / 时间 / 地点 / 打开 App 等），支持自己接入任意 Streamable HTTP MCP（例如瑞幸、麦当劳、外卖、地图等点单服务）。开启开关后，聊天里的角色就能主动调用它们。</p>
     </div>
 
     <button class="help-btn" data-help="helpBox">⚙️ 如何接入自己的 MCP？（含令牌说明）</button>
@@ -49,7 +49,7 @@
       <h4 style="margin-top:10px">MCP 里还有什么</h4>
       <ol>
         <li><b>Nano 原生工具</b>：天气、时间、定位、地图、打开网页、打开 App，本地直接执行，不需要服务器。</li>
-        <li><b>远程 MCP</b>：DeepWiki / GitMCP / Microsoft Learn / Cloudflare Docs，也可以添加自己的服务器。</li>
+        <li><b>自己接入点单类 MCP</b>：比如瑞幸、麦当劳，只要对方提供 MCP 地址 + Token，就按上面步骤添加。角色调用下单工具后通常返回支付链接/二维码，角色会把链接转达给你，由你自己去付款；Nano 只负责调用工具，不代付也不保存支付信息。</li>
         <li><b>那个 JSON</b>：点开任意工具后，文本框里是调用这个工具要传的参数（JSON 对象）。没有参数就保留 <code>{}</code>，改好点「运行」即可测试。</li>
       </ol>
       <h4 style="margin-top:10px">限制</h4>
@@ -59,10 +59,7 @@
       </ol>
     </div>
 
-    <div class="section-label"><h2>内置推荐</h2><span>PRESETS</span></div>
-    <div id="presetList"></div>
-
-    <div class="section-label" style="margin-top:24px"><h2>我的服务器</h2><span>SERVERS</span></div>
+    <div class="section-label"><h2>我的服务器</h2><span>SERVERS</span></div>
     <div id="serverList"></div>
   </main>
 </div>
@@ -76,7 +73,7 @@
     </div>
     <div class="field">
       <label>名称</label>
-      <input class="input" id="srvName" placeholder="例如：本地工具 / 高德地图">
+      <input class="input" id="srvName" placeholder="例如：瑞幸点单 / 麦当劳 / 高德地图">
     </div>
     <div class="field">
       <label>服务器地址（https://…/mcp）</label>
@@ -120,6 +117,6 @@
 <div class="toast" id="toast"></div>
   <script defer src="../js/appearance.js?v=20261217d"></script>
 <script defer src="../js/nano-mcp-runtime.js?v=20261124c"></script>
-<script defer src="../js/mcp.js?v=20261124b"></script>
+<script defer src="../js/mcp.js?v=20261219a"></script>
 </body>
 </html>

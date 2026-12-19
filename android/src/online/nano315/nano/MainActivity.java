@@ -187,6 +187,7 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setGeolocationEnabled(true);
+        s.setTextZoom(100);
         s.setUserAgentString(s.getUserAgentString() + " NanoApp/2.0");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             s.setSafeBrowsingEnabled(true);
@@ -952,8 +953,21 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void injectAppForeground(boolean foreground) {
+        if (webView == null) return;
+        try {
+            String js = "(function(){try{window.__nanoAppBackground=" + (foreground ? "false" : "true")
+                    + ";window.dispatchEvent(new Event('"
+                    + (foreground ? "nano-app-foreground" : "nano-app-background")
+                    + "'));}catch(e){}})()";
+            webView.evaluateJavascript(js, null);
+        } catch (Throwable ignored) {
+        }
+    }
+
     @Override
     protected void onPause() {
+        injectAppForeground(false);
         // 屏幕共享期间不暂停 WebView 定时器，否则切到其他 App 后
         // 每 30 秒取帧/点评的循环会被暂停，看起来就像“看不到”。
         if (webView != null && !ScreenCaptureService.isRunning()) webView.onPause();
@@ -964,6 +978,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (webView != null) webView.onResume();
+        injectAppForeground(true);
         String pending = pendingFloatPayload;
         if (pending != null && !pending.isEmpty()) {
             try {

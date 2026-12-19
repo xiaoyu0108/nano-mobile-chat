@@ -2047,7 +2047,7 @@ function updateSummary() {
   const cotValEl = document.getElementById('cotValue');
   if (cotValEl) cotValEl.textContent = settings.cot ? settings.cot.slice(0, 20) : '未设置';
   document.getElementById('cssValue').textContent = settings.customCSS ? '已自定义' : '默认';
-  document.getElementById('wordCount').value = settings.wordCount || '';
+  { const wc = document.getElementById('wordCount'); if (wc) wc.value = settings.wordCount || ''; }
   document.getElementById('person').value = settings.person || 'third';
   { const pu = document.getElementById('predictUser'); if (pu) pu.value = settings.predictUser || 'medium'; }
   { const mt = document.getElementById('maxTokens'); if (mt) mt.value = settings.maxTokens || ''; }
@@ -2070,7 +2070,7 @@ function fillSettings() {
   const cotTextEl = document.getElementById('cotText');
   if (cotTextEl) cotTextEl.value = settings.cot || '';
   document.getElementById('cssText').value = settings.customCSS || '';
-  document.getElementById('wordCount').value = settings.wordCount || '';
+  { const wc = document.getElementById('wordCount'); if (wc) wc.value = settings.wordCount || ''; }
   document.getElementById('person').value = settings.person || 'third';
   const mt = document.getElementById('memThresholdInput');
   if (mt) mt.value = settings.memThreshold || localStorage.getItem('offline_mem_threshold') || '5';
@@ -2398,7 +2398,8 @@ function offImgDedLoad() {
   }
 }
 function offImgDedSave(d) {
-  try { localStorage.setItem(OFF_IMG_DED_KEY, JSON.stringify(d)); } catch (e) {}
+  try { localStorage.setItem(OFF_IMG_DED_KEY, JSON.stringify(d)); return true; }
+  catch (e) { try { showToast('保存失败：本地存储空间不足'); } catch (_) {} return false; }
 }
 function offImgDedActive(d) {
   return d.configs.filter(function (c) { return c.id === d.activeId; })[0] || d.configs[0];
@@ -2556,11 +2557,17 @@ function offImgDedInit() {
   if (offImgDedBound) return;
   offImgDedBound = true;
   var sw = document.getElementById('offImgDedSwitch');
-  if (sw) sw.onclick = function () {
+  if (sw) sw.onclick = function (e) {
+    if (e) { try { e.preventDefault(); e.stopPropagation(); } catch (_) {} }
+    var next = !sw.classList.contains('on');
     var d = offImgDedLoad();
-    d.enabled = !d.enabled;
+    d.enabled = next;
     offImgDedSave(d);
-    offImgDedFillFields();
+    sw.classList.toggle('on', next);
+    var fields = document.getElementById('offImgDedFields');
+    if (fields) fields.style.display = next ? '' : 'none';
+    var hint = document.getElementById('offImgDedHint');
+    if (hint) hint.textContent = next ? '开启后线下生图只使用下面选中的专属主 API 配置。' : '已关闭专属主 API：线下生图跟随 API 页 / 悬浮球当前生图配置。';
   };
   var sel = document.getElementById('offImgDedSelect');
   if (sel) sel.onchange = function () {
@@ -2672,8 +2679,12 @@ function offImgInit() {
   if (offImgBound) return;
   offImgBound = true;
   var sw = document.getElementById('offImgTagSwitch');
-  if (sw) sw.onclick = function () {
-    offImgRoster.tagApi.enabled = !offImgRoster.tagApi.enabled;
+  if (sw) sw.onclick = function (e) {
+    if (e) { try { e.preventDefault(); e.stopPropagation(); } catch (_) {} }
+    var next = !sw.classList.contains('on');
+    if (!offImgRoster) offImgRoster = offImgLoadRoster();
+    if (!offImgRoster.tagApi) offImgRoster.tagApi = { enabled: false, url: '', key: '', model: '' };
+    offImgRoster.tagApi.enabled = next;
     offImgApplyTagUI();
     offImgSaveNow();
   };
@@ -3285,7 +3296,7 @@ document.getElementById('saveBtn').onclick = function() {
   settings.style = '';
   settings.cot = document.getElementById('cotText').value.trim();
   settings.customCSS = document.getElementById('cssText').value;
-  settings.wordCount = document.getElementById('wordCount').value;
+  { const wc = document.getElementById('wordCount'); if (wc) settings.wordCount = wc.value; }
   settings.person = document.getElementById('person').value;
   { const pu = document.getElementById('predictUser'); if (pu) settings.predictUser = pu.value; }
   { const mt = document.getElementById('memThresholdInput'); if (mt) settings.memThreshold = parseInt(mt.value, 10) || 5; }

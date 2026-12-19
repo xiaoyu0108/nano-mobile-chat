@@ -4,11 +4,76 @@
 (function () {
     'use strict';
 
-    var CURRENT_VERSION = '2.4.6';
+    var CURRENT_VERSION = '2.7.0';
     var SEEN_KEY = 'nano_update_seen_version';
 
     // 最新版本放最上面；future 更新往上加即可。只写用户能感知到的变化。
     var CHANGELOG = [
+        {
+            version: '2.7.0',
+            date: '2026-12-19',
+            items: [
+                '线下长文不再自设字数限制和自动续写；只有中转站/模型截断时才弹窗询问，确认后从截断处接着写，不重头写。',
+                '线下生图可选「AI 选择」或「选择目标段落」：支持勾选一段或多段生图；NAI 由副 API 按所选段落提取标签，GPT 仍不调用副 API。',
+                '线下菜单改成底部四列分组网格；美化更自由：剧情/小剧场 Tab 可任意 DIY，自定义元素加 data-scene-switch 或调用 NanoOfflineScene 即可绑定切换逻辑。',
+                '线下设置页改为白底黑灰配色，并移除字数限制设置；线下提示词顺序调整为「对话预设最高优先级 → 人设与长期记忆 → 世界书最后」，线上同步调整并支持 {{memory}} 占位。',
+                '语音消息重 roll 支持先修改文本再按新文本重新合成朗读，气泡文字、存档和下载同步更新；同时改善部分设备的语音播放拦截。',
+                '修复聊天设置里 Token 占用打不开、圆环看不到的问题；修复 APK 后台保活生成消息不弹系统通知；修复部分 APK 机型桌面 App 名称被字体缩放截断。',
+                '修复线下文生图专属主 API / 副 API 开关点不动、关不掉的问题。',
+                'AppStore 新增每应用权限管理（15 项 Nano 能力可逐项开关），应用 UI/CSS/JS 可任意整页重写；应用模板 UI 全新改版。',
+                'MCP 移除没用的内置文档类服务器，支持自行接入瑞幸/麦当劳等点单类 MCP，支付由用户自己完成；角色会原样转达支付链接。',
+                '番茄钟到点提醒增强：APK 使用系统闹钟铃声 + 长震动 + 通知栏提醒，前台会循环响铃约 12 秒。',
+                '线下退出时未勾选「退出前额外整理记忆」不会再额外调用 API 总结（聊天中达到自动总结阈值仍会按设置触发）。',
+                '大幅优化页面加载：带缓存页面最多等 0.25 秒即先显示，不再因弱网或挂起请求卡到两分钟。'
+            ]
+        },
+        {
+            version: '2.6.9',
+            date: '2026-12-18',
+            items: [
+                '对话预设升级：线上/线下可分别绑定不同预设并一键切换；支持 Prompt 块、占位块与「最终提示词」调试，可导入酒馆预设 JSON、酒馆正则和状态栏。',
+                '角色相册升级：公用相册与角色专属相册，支持照片 / GIF / 实况 / 视频，可设公开（朋友圈、INS、私聊）或私密；聊天、朋友圈、INS 会按描述自动选图，并避免重复发送同一张。',
+                '聊天发图面板新增「角色相册」页签，点一张直接发送；实况照片会自动静音循环播放。',
+                '线下生图增强：NAI 角色表（char/user/NPC caption）、可选副 API 专门提取 Danbooru 标签（GPT 生图不调用副 API）、镜头随机与多角色防串特征；生图尺寸/比例可配置，聊天 / 线下 / 朋友圈 / 朋友圈配图都会跟随。',
+                '线下文生图支持专属主 API / 副 API 开关；副 API 仅用于线下 NAI 标签提取，避免误调用和重复扣费。',
+                '酒馆互通新增「离线激活票」：用 nano-bridge 酒馆扩展生成激活票 PNG / NANO1 激活码，导入 Nano 即可验证，无后端也能用。',
+                '修复线下/线上记忆时间线：以最近一次线下见面时间为准，不再把「几个月没见」这类旧记忆当成刚发生的事；返回线上后会保留轻量最近线下轮次承接剧情。',
+                '朋友圈 / INS 生图与配图优化：按生图频率生成真实图片，配图可来自角色相册，生图失败会提示原因；评论区可按名单生成角色/NPC/网友，避免不该出现的角色乱入。',
+                '新增好友名片小窗（角色 × 角色的悄悄话），支持多轮生成、旁白引导，关闭时归档并总结双方记忆；小号/马甲功能完善，可用小号搜索角色、绑定认识的 char。',
+                '角色动态状态账本与关系状态：亲密度/熟悉度/怨气、关系阶段、人物成长、约定与未完成事件会随聊天和记忆总结更新，覆盖初始角色卡设定。',
+                '世界书、角色卡正则与状态栏支持在角色设置里开关与导入；酒馆正则与状态栏仅线下生效。',
+                '集市备份支持导出 / 导入备份文件；后台日志新增请求与本地错误记录，并可过滤 Nano 自己的后端请求。',
+                '新增「成年人向 · 按剧情自然展开」规则：日常生活与正剧占主要内容，亲密场景只在剧情和氛围自然到位时发生，不再每轮硬往性上带。',
+                '修复流式输出中的思维链 / 心声 / 剧情标签解析，减少空回复与中转站吞正文；修复时间前缀、旧话引用、角色卡导入等问题。'
+            ]
+        },
+        {
+            version: '2.6.0',
+            date: '2026-12-15',
+            items: [
+                '新增「对话预设」编辑页：可导入酒馆预设 JSON、编辑主指令 / 规则与文风 / 末尾强指令，添加 Prompt 块与占位块；线上预设与线下预设分开绑定，切换角色/预设时自动应用。',
+                '新增 Prompt 占位变量：{{char}}、{{user}}、{{charSetting}}、{{userSetting}}、{{worldbook}}、{{memory}}、{{charState}}、{{time}} 等会在生成时自动替换；支持查看「最终提示词」调试本次实际发送内容。',
+                '角色相册管理页上线：支持添加、编辑、分组、删除、批量导入，可设置照片描述、是否可做头像/情头、公开或私密；聊天中对方要照片时角色会优先从相册挑选并按描述匹配。',
+                '线下设置新增酒馆正则 / 状态栏导入与开关、生图设置；线下生图支持 NAI 角色表与提示词预设管理。',
+                '支持实况照片与视频发送、GIF 动图保留动画；朋友圈和 Ins 发布支持配图、评论与点赞，角色会按自身设定生成动态。',
+                '新增小号 / 马甲与朋友圈视角：可设置这个号认识的 char，小号帖子可让 NPC / 陌生网友评论私信，角色不知道是你的大号。',
+                '新增酒馆扩展 nano-bridge（Nano × 酒馆激活票）：在 SillyTavern 生成激活票 PNG，导入 Nano 账号页即可离线验证互通。',
+                '新增 API 后台日志页：记录请求、报错与本地异常，方便排查空回复、中转站失败等问题；API 悬浮球图片迁移到 IndexedDB，修复保存失败。'
+            ]
+        },
+        {
+            version: '2.5.0',
+            date: '2026-12-12',
+            items: [
+                '聊天新增流式实时预览：生成时在「正在输入」气泡里实时显示思考与正文，减少等待焦虑。',
+                '修复模型空回复 / 中转站吞正文：流式与非流式都兼容 delta、message、completion、顶层 content/text/response 等返回格式，推理内容不再被当成正文。',
+                '优化在线/线下输出顺序与完整性：正文优先，思维链、心声、剧情推荐、心愫等标签尽量输出但不为了凑格式导致空回。',
+                '旧话引用与回忆卡片只会匹配当前聊天记录里仍然存在的消息，不再从已删除记忆里翻出旧话。',
+                '新增记忆与角色状态同步：总结记忆时同时更新关系阶段、好感、熟悉度、当前时段、约定等动态状态账本。',
+                '优化世界书、长期记忆、角色卡设定与输出格式的读取顺序，减少人设冲突和格式错乱。',
+                '新增云备份 / 备份导入导出与存储占用查看，支持集市资源备份。'
+            ]
+        },
         {
             version: '2.4.6',
             date: '2026-12-09',
@@ -36,6 +101,18 @@
             if (CHANGELOG[i] && CHANGELOG[i].version === CURRENT_VERSION) return CHANGELOG[i];
         }
         return CHANGELOG[0] || { version: CURRENT_VERSION, items: [] };
+    }
+
+    // 展示当前版本及上次已读版本之后的所有更新，避免中间版本的更新内容“消失”。
+    function entriesToShow() {
+        var seen = safeGet(SEEN_KEY);
+        if (!seen || seen === CURRENT_VERSION) return [currentEntry()];
+        var idx = -1;
+        for (var i = 0; i < CHANGELOG.length; i++) {
+            if (CHANGELOG[i] && CHANGELOG[i].version === seen) { idx = i; break; }
+        }
+        if (idx <= 0) return [currentEntry()];
+        return CHANGELOG.slice(0, idx);
     }
 
     function prettyDate(iso) {
@@ -77,6 +154,8 @@
             '.nu-body::-webkit-scrollbar-thumb{background:#e8d3db;border-radius:4px;}',
             '.nu-item{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-bottom:1px dashed rgba(0,0,0,.09);}',
             '.nu-item:last-child{border-bottom:none;}',
+            '.nu-ver{font-size:12px;font-weight:800;color:#111;padding:12px 0 4px;margin-top:4px;border-top:1px solid rgba(0,0,0,.08);letter-spacing:.2px;}',
+            '.nu-ver:first-child{border-top:0;margin-top:0;padding-top:2px;}',
             '.nu-ico{flex:none;width:22px;height:22px;margin-top:1px;color:#111;}',
             '.nu-ico svg{display:block;width:22px;height:22px;}',
             '.nu-text{font-size:14px;line-height:1.62;color:#1b1b1b;}',
@@ -108,16 +187,23 @@
     function renderContent() {
         var body = document.getElementById('nanoUpdateBody');
         if (!body) return;
-        var items = (currentEntry().items) || [];
+        var entries = entriesToShow();
         var check = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"></circle><path d="M7.6 12.4l3 3 5.8-6.3"></path></svg>';
         var html = '';
-        if (items.length) {
-            items.forEach(function (it) {
-                html += '<div class="nu-item"><span class="nu-ico">' + check + '</span><span class="nu-text">' + esc(it) + '</span></div>';
-            });
-        } else {
-            html = '<div class="nu-item"><span class="nu-text">本次没有单独的更新说明。</span></div>';
-        }
+        entries.forEach(function (entry, ei) {
+            var items = (entry && entry.items) || [];
+            if (entries.length > 1) {
+                html += '<div class="nu-ver">v' + esc(entry.version || '') + (entry.date ? ' · ' + esc(prettyDate(entry.date)) : '') + '</div>';
+            }
+            if (items.length) {
+                items.forEach(function (it) {
+                    html += '<div class="nu-item"><span class="nu-ico">' + check + '</span><span class="nu-text">' + esc(it) + '</span></div>';
+                });
+            } else if (entries.length === 1) {
+                html = '<div class="nu-item"><span class="nu-text">本次没有单独的更新说明。</span></div>';
+            }
+        });
+        if (!html) html = '<div class="nu-item"><span class="nu-text">本次没有单独的更新说明。</span></div>';
         body.innerHTML = html;
     }
 

@@ -9,22 +9,17 @@
   var toastTimer = null;
   function toast(m) { var t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2400); }
 
-  // 内置远程 MCP（公开、免鉴权）
-  var PRESETS = [
-    { key: 'deepwiki', name: 'DeepWiki', tag: '仓库百科', desc: '查任意 GitHub 仓库的结构/内容，并可直接提问', url: 'https://mcp.deepwiki.com/mcp' },
-    { key: 'gitmcp', name: 'GitMCP', tag: '文档搜索', desc: '把某个仓库的文档变成可搜索工具（可在「编辑」里改 owner/repo）', url: 'https://gitmcp.io/modelcontextprotocol/servers' },
-    { key: 'mslearn', name: 'Microsoft Learn', tag: '官方文档', desc: '微软官方文档检索', url: 'https://learn.microsoft.com/api/mcp' },
-    { key: 'cfdocs', name: 'Cloudflare Docs', tag: '官方文档', desc: 'Cloudflare 官方文档检索', url: 'https://docs.mcp.cloudflare.com/mcp' }
-  ];
-
-  function seedPresets() {
-    var flag = '';
-    try { flag = localStorage.getItem('nano_mcp_seeded') || ''; } catch (e) {}
-    if (flag === '1') return;
-    var list = M.getServers();
-    PRESETS.forEach(function (p) { if (!list.some(function (s) { return s.url === p.url; })) list.push({ id: M.uid(), name: p.name, url: p.url, token: '', preset: p.key }); });
-    M.setServers(list);
-    try { localStorage.setItem('nano_mcp_seeded', '1'); } catch (e) {}
+  // 旧版内置的 4 个文档类 MCP 已移除；保留清理逻辑，避免老用户列表里残留没用的条目。
+  var OLD_PRESET_KEYS = ['deepwiki', 'gitmcp', 'mslearn', 'cfdocs'];
+  function cleanupOldPresets() {
+    try {
+      var list = M.getServers();
+      var keep = list.filter(function (s) {
+        return !(s && s.preset && OLD_PRESET_KEYS.indexOf(s.preset) >= 0 && !s.token);
+      });
+      if (keep.length !== list.length) M.setServers(keep);
+      if (localStorage.getItem('nano_mcp_seeded')) localStorage.removeItem('nano_mcp_seeded');
+    } catch (e) {}
   }
 
   var openId = '';
@@ -32,16 +27,6 @@
   var failed = {};
 
   /* ---------------- 渲染 ---------------- */
-  function renderPresets() {
-    var list = M.getServers();
-    $('presetList').innerHTML = PRESETS.map(function (p) {
-      var added = list.some(function (s) { return s.url === p.url || s.preset === p.key; });
-      return '<div class="preset' + (added ? ' added' : '') + '">'
-        + '<div class="preset-info"><strong>' + esc(p.name) + ' <span class="tag-inline">' + esc(p.tag) + '</span></strong><small>' + esc(p.desc) + '</small></div>'
-        + (added ? '<button class="mini-btn" disabled style="opacity:.5">已添加</button>' : '<button class="mini-btn" data-preset="' + p.key + '">添加</button>')
-        + '</div>';
-    }).join('');
-  }
 
   function switchHtml(id, on) {
     return '<button class="switch' + (on ? ' on' : '') + '" data-toggle="' + id + '" aria-label="开关"><i></i></button>';
@@ -115,7 +100,7 @@
       list.push({ id: M.uid(), name: name || url.replace(/^https?:\/\//, '').split('/')[0], url: url, token: token });
     }
     M.setServers(list);
-    closeServerModal(); renderServers(); renderPresets();
+    closeServerModal(); renderServers();
     toast('已保存');
   }
 
@@ -224,18 +209,6 @@
       toast(!on ? '已开启（char 可在聊天里调用）' : '已关闭');
       return;
     }
-    var pr = e.target.closest('[data-preset]');
-    if (pr) {
-      e.stopPropagation();
-      var p = PRESETS.filter(function (x) { return x.key === pr.getAttribute('data-preset'); })[0];
-      if (!p) return;
-      var list = M.getServers();
-      if (list.some(function (s) { return s.url === p.url; })) { toast('已经添加过了'); return; }
-      list.push({ id: M.uid(), name: p.name, url: p.url, token: '', preset: p.key });
-      M.setServers(list);
-      renderPresets(); renderServers(); toast('已添加 ' + p.name);
-      return;
-    }
     var ed = e.target.closest('[data-edit]');
     if (ed) { e.stopPropagation(); openServerModal(ed.getAttribute('data-edit')); return; }
     var dl = e.target.closest('[data-del]');
@@ -246,7 +219,7 @@
       M.setServers(M.getServers().filter(function (x) { return x.id !== did; }));
       delete toolsCache[did];
       if (openId === did) openId = '';
-      renderServers(); renderPresets(); toast('已删除');
+      renderServers(); toast('已删除');
       return;
     }
     var tl = e.target.closest('[data-tool]');
@@ -270,7 +243,6 @@
   $('toolModal').addEventListener('click', function (e) { if (e.target === $('toolModal')) closeToolModal(); });
   $('runToolBtn').onclick = runTool;
 
-  seedPresets();
-  renderPresets();
+  cleanupOldPresets();
   renderServers();
 })();

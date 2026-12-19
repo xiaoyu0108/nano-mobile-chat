@@ -16,6 +16,41 @@
 
   var appId = '';
   try { appId = new URLSearchParams(location.search).get('id') || ''; } catch (e) { appId = ''; }
+  var appRecord = null;
+  function appPermissions() {
+    return (window.NanoAppPermissions || null);
+  }
+  function methodPermission(method) {
+    switch (method) {
+      case 'store.get': case 'store.set': case 'store.remove': return 'storage';
+      case 'characters': return 'characters';
+      case 'currentUser': case 'user': case 'avatar': case 'persona': return 'persona';
+      case 'worldbook': return 'worldbook';
+      case 'memory': return 'memory';
+      case 'apiConfig': return 'api';
+      case 'chat': return 'chat';
+      case 'image.generate': return 'image';
+      case 'tts.speak': return 'tts';
+      case 'files.add': case 'files.list': case 'files.remove': return 'files';
+      case 'gallery.add': case 'gallery.list': case 'gallery.remove': case 'gallery.clear': return 'gallery';
+      case 'clipboard.write': case 'clipboard.read': return 'clipboard';
+      case 'apps': case 'openApp': return 'apps';
+      case 'openUrl': return 'openUrl';
+      case 'notify': return 'notify';
+      default: return '';
+    }
+  }
+  function hasPermission(perm) {
+    if (!perm) return true;
+    var mod = appPermissions();
+    if (!mod) return true;
+    return mod.isGranted(appRecord, perm);
+  }
+  function permLabel(key) {
+    var mod = appPermissions();
+    var item = mod && mod.LIST ? mod.LIST.filter(function (x) { return x.key === key; })[0] : null;
+    return item ? item.label : key;
+  }
 
   function fail(text) {
     if (hostMsg) hostMsg.style.display = 'flex';
@@ -592,6 +627,11 @@
     var method = data.method;
     var args = data.args || [];
     var charsById = {};
+    var needPerm = methodPermission(method);
+    if (needPerm && !hasPermission(needPerm)) {
+      respond(win, id, false, null, '未授权权限：' + permLabel(needPerm) + '（可在 AppStore → 设置 → 应用权限管理 中开启）');
+      return;
+    }
 
     function preload() {
       return Promise.all([listCharacters(), loadCurrentUser()]).then(function (res) {
@@ -637,8 +677,17 @@
         break;
       case 'permissions':
         task = idbGet(APP_STORE, appId).then(function (rec) {
-          var list = (rec && Array.isArray(rec.permissions)) ? rec.permissions : [];
-          return { all: true, list: list, note: 'Nano AppStore 默认授予全部能力' };
+          var mod = appPermissions();
+          var granted = mod ? mod.grantedFor(rec || appRecord) : [];
+          var requested = mod ? mod.requested(rec || appRecord) : [];
+          return {
+            all: mod ? granted.length === mod.KEYS.length : false,
+            list: granted,
+            granted: granted,
+            requested: requested,
+            available: mod ? mod.KEYS : [],
+            note: '可在 AppStore → 设置 → 应用权限管理 中单独开启/关闭'
+          };
         });
         break;
       case 'image.generate':
@@ -827,6 +876,7 @@
     if (!appId) { fail('缺少应用 id'); return; }
     idbGet(APP_STORE, appId).then(function (rec) {
       if (!rec || !rec.html) { fail('没有找到该应用'); return; }
+      appRecord = rec;
       var doc = injectBridge(String(rec.html), appId);
       appFrame.addEventListener('load', function () {
         syncSafeArea();

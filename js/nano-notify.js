@@ -294,6 +294,11 @@
     } catch (e) {}
     function isForeground() {
         try {
+            // APK 切后台时 WebView 可能不触发 blur/visibilitychange，由原生生命周期显式标记。
+            if (window.__nanoAppBackground === true) return false;
+            if (window.top && window.top !== window) {
+                try { if (window.top.__nanoAppBackground === true) return false; } catch (e) {}
+            }
             // 子页面（聊天/朋友圈等 iframe）不能只看自己的焦点：它们经常被
             // display:none 藏在后台，自己从没拿过焦点，但用户其实正在用 Nano。
             // 这种 iframe 的 _pageFocused 永远是 false，之前就会把前台通知全部

@@ -349,7 +349,7 @@ textarea.field{height:84px;padding:11px 15px;resize:none;line-height:1.6}
       <div class="presets" id="presets"></div>
       <div id="steppers"></div>
       <div class="row"><div class="l">自动开始下一段<small>专注与休息之间不用再手动点开始</small></div><button class="sw" id="autoSw" aria-label="自动开始"></button></div>
-      <div class="row"><div class="l">结束闹钟<small>时间到了响铃并弹通知，后台也会尝试系统推送</small></div><button class="sw" id="alarmSw" aria-label="结束闹钟"></button></div>
+      <div class="row"><div class="l">结束闹钟<small>时间到了响铃/震动并弹通知；APK 会预约系统闹钟，网页版后台提醒需开启推送服务</small></div><button class="sw" id="alarmSw" aria-label="结束闹钟"></button></div>
       <button class="link" id="testBtn"></button>
     </div>
   </section>
@@ -457,6 +457,7 @@ textarea.field{height:84px;padding:11px 15px;resize:none;line-height:1.6}
 </div>
 
 <script defer src="../js/localforage.min.js?v=20261106a"></script>
+<script src="../js/nano-push.js?v=20261117a"></script>
 <script src="../js/mem-link.js?v=20261207b"></script>
 <script src="../js/qa-bridge.js?v=20261125a"></script>
 <script>
@@ -686,17 +687,43 @@ function writeSessionMemory(info){
 }
 
 let audioCtx;
-function beep(){
+let alarmLoopTimer=null,alarmStopTimer=null;
+function ensureAudio(){
   try{
     audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
-    [0,.22,.44].forEach((t,i)=>{
-      const o=audioCtx.createOscillator(),g=audioCtx.createGain(),n=audioCtx.currentTime+t;
-      o.type='sine';o.frequency.value=[660,784,988][i];
-      g.gain.setValueAtTime(0,n);g.gain.linearRampToValueAtTime(.16,n+.03);g.gain.exponentialRampToValueAtTime(.001,n+.4);
-      o.connect(g);g.connect(audioCtx.destination);o.start(n);o.stop(n+.45);
-    });
+    if(audioCtx.state==='suspended'&&audioCtx.resume)audioCtx.resume();
   }catch(e){}
-  try{navigator.vibrate&&navigator.vibrate([120,80,120])}catch(e){}
+  return audioCtx;
+}
+function beep(strength){
+  const ctx=ensureAudio();
+  try{
+    if(ctx){
+      const vol=strength?0.32:0.18;
+      [0,.22,.44].forEach((t,i)=>{
+        const o=ctx.createOscillator(),g=ctx.createGain(),n=ctx.currentTime+t;
+        o.type='square';o.frequency.value=[784,988,1175][i];
+        g.gain.setValueAtTime(0,n);g.gain.linearRampToValueAtTime(vol,n+.02);g.gain.exponentialRampToValueAtTime(.001,n+.45);
+        o.connect(g);g.connect(ctx.destination);o.start(n);o.stop(n+.5);
+      });
+    }
+  }catch(e){}
+  try{
+    if(navigator.vibrate)navigator.vibrate(strength?[450,220,450,220,450,220,450]:[120,80,120]);
+  }catch(e){}
+}
+function stopAlarm(){
+  if(alarmLoopTimer){clearInterval(alarmLoopTimer);alarmLoopTimer=null;}
+  if(alarmStopTimer){clearTimeout(alarmStopTimer);alarmStopTimer=null;}
+  try{navigator.vibrate&&navigator.vibrate(0);}catch(e){}
+}
+function startAlarm(){
+  stopAlarm();
+  let times=0;
+  const burst=()=>{beep(true);times++;if(times>=6)stopAlarm();};
+  burst();
+  alarmLoopTimer=setInterval(burst,1400);
+  alarmStopTimer=setTimeout(stopAlarm,12000);
 }
 const leftText=()=>{const s=Math.max(0,Math.ceil(T.remaining/1000));return `${Math.floor(s/60)} 分 ${s%60} 秒`};
 
@@ -785,11 +812,18 @@ function start(){
   if(!curChar()){openSelect(false);return}
   try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume&&audioCtx.resume()}catch(e){}
   try{
-    if('Notification' in window){
+    let na=null;
+    try{na=window.NanoApp||(window.parent&&window.parent.NanoApp)||(window.top&&window.top.NanoApp)||null}catch(e){}
+    if(na&&na.notificationState){
+      const st=String(na.notificationState()||'');
+      if(st==='default'&&na.requestNotificationPermission)na.requestNotificationPermission();
+      else if(st==='denied')toast('通知权限被关闭了：请到系统设置允许 Nano 的通知，否则后台到点无法响铃/震动');
+    }else if('Notification' in window){
       if(Notification.permission==='default')Notification.requestPermission();
       else if(Notification.permission==='denied')toast('通知权限被关闭了，后台完成时可能收不到提醒');
     }
   }catch(e){}
+  stopAlarm();
   if(T.phase==='focus'&&T.acc===0){
     T.theme=S.set.theme||'自由学习';T.accChar=S.charId;
     const c=curChar();
@@ -834,7 +868,7 @@ function complete(){
   const nx=wasFocus?(T.cycle%S.set.rounds===0?'long':'short'):'focus';
   if(wasLong)T.cycle=0;
   setPhase(nx);
-  if(S.set.alarm!==false)beep();
+  if(S.set.alarm!==false)startAlarm();
   // 不管前台还是后台都发通知：前台走内置通知栏，后台由预约推送 / 系统通知负责。
   pomoNotifyDone(wasFocus);
   if(!document.hidden)showDoneAlarm(wasFocus);
@@ -877,7 +911,7 @@ $('#themeChips').onclick=e=>{const b=e.target.closest('.chip');if(!b)return;S.se
 $('#presets').onclick=e=>{const b=e.target.closest('button');if(!b)return;const p=PRESETS[b.dataset.i];S.set.focus=p.f;S.set.short=p.s;S.set.long=p.l;applySet()};
 $('#steppers').onclick=e=>{const b=e.target.closest('button');if(!b)return;const s=STEPS.find(x=>x.k===b.dataset.k);S.set[s.k]=Math.min(s.max,Math.max(s.min,S.set[s.k]+s.st*b.dataset.d));applySet()};
 $('#autoSw').onclick=()=>{S.set.auto=!S.set.auto;save();renderSet()};
-if($('#alarmSw'))$('#alarmSw').onclick=()=>{S.set.alarm=S.set.alarm===false?true:false;save();renderSet();if(S.set.alarm)beep()};
+if($('#alarmSw'))$('#alarmSw').onclick=()=>{S.set.alarm=S.set.alarm===false?true:false;save();renderSet();if(S.set.alarm){ensureAudio();beep(true);setTimeout(stopAlarm,900);}};
 $('#testBtn').onclick=()=>{if(T.running)return;T.test=!T.test;T.remaining=dur(T.phase);renderSet();render();toast(T.test?'体验模式已开启':'已恢复正常时长')};
 
 /* ---------- AI ---------- */
@@ -896,7 +930,7 @@ function showApiError(e){
 }
 $('#errOk').onclick=()=>$('#errModal').classList.remove('show');
 $('#errModal').onclick=e=>{if(e.target&&e.target.id==='errModal')$('#errModal').classList.remove('show')};
-$('#doneOk').onclick=()=>$('#doneModal').classList.remove('show');
+$('#doneOk').onclick=()=>{stopAlarm();$('#doneModal').classList.remove('show');};
 $('#doneModal').onclick=e=>{if(e.target&&e.target.id==='doneModal')$('#doneModal').classList.remove('show')};
 function stateText(){
   const tt=todayTotals();

@@ -7,11 +7,14 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
 import android.os.Build;
 
 final class NanoNotifications {
     static final String CHANNEL_DEFAULT = "nano_default";
     static final String CHANNEL_KEEPALIVE = "nano_keepalive";
+    static final String CHANNEL_POMODORO = "nano_pomodoro_alarm";
 
     private NanoNotifications() {
     }
@@ -33,8 +36,9 @@ final class NanoNotifications {
 
     static String safeChannel(String raw) {
         String id = raw == null ? "" : raw.trim().toLowerCase();
-        if (id.isEmpty()) return CHANNEL_DEFAULT;
-        if ("keepalive".equals(id) || "keep-alive".equals(id)) return CHANNEL_KEEPALIVE;
+        if (id.isEmpty() || CHANNEL_DEFAULT.equals(id)) return CHANNEL_DEFAULT;
+        if ("keepalive".equals(id) || "keep-alive".equals(id) || CHANNEL_KEEPALIVE.equals(id)) return CHANNEL_KEEPALIVE;
+        if ("pomodoro".equals(id) || "pomodoro_alarm".equals(id) || "alarm".equals(id) || CHANNEL_POMODORO.equals(id)) return CHANNEL_POMODORO;
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < id.length() && out.length() < 40; i++) {
             char c = id.charAt(i);
@@ -62,6 +66,27 @@ final class NanoNotifications {
             ch.setSound(null, null);
             nm.createNotificationChannel(ch);
         }
+        ensurePomodoroChannel(nm);
+    }
+
+    static void ensurePomodoroChannel(NotificationManager nm) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || nm == null) return;
+        if (nm.getNotificationChannel(CHANNEL_POMODORO) != null) return;
+        NotificationChannel ch = new NotificationChannel(
+                CHANNEL_POMODORO, "番茄钟闹钟", NotificationManager.IMPORTANCE_HIGH);
+        ch.enableVibration(true);
+        ch.setVibrationPattern(new long[]{0, 600, 250, 600, 250, 600, 250, 600});
+        ch.enableLights(true);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        try {
+            ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                    new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build());
+        } catch (Exception ignored) {
+        }
+        nm.createNotificationChannel(ch);
     }
 
     static void ensureChannel(Context ctx, String channelId) {
@@ -72,6 +97,10 @@ final class NanoNotifications {
         }
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
+        if (CHANNEL_POMODORO.equals(channelId)) {
+            ensurePomodoroChannel(nm);
+            return;
+        }
         if (nm.getNotificationChannel(channelId) == null) {
             NotificationChannel ch = new NotificationChannel(
                     channelId, "Nano 通知", NotificationManager.IMPORTANCE_HIGH);

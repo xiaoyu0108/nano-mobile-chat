@@ -54,7 +54,15 @@
     }
     // 是否「真的在前台」。优先复用 NanoNotify 的判定：焦点进入 iframe 时部分
     // WebView 会误触发顶层 blur，只看 __nanoPageFocused 会把正在看的消息误判成后台。
+    function isNativeBackground() {
+        try {
+            if (window.__nanoAppBackground === true) return true;
+            if (window.top && window.top !== window && window.top.__nanoAppBackground === true) return true;
+        } catch (e) {}
+        return false;
+    }
     function isPageVisible() {
+        if (isNativeBackground()) return false;
         // 被缓存到后台（display:none）的聊天/群聊帧不能算“正在看”，
         // 否则它的主动消息会被静默标成已读，聊天列表也不会出现红点。
         try {

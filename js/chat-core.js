@@ -1382,20 +1382,12 @@
         const setting = characterData ? (characterData.setting || characterData.desc || characterData.persona || '') : '';
         const isForeign = isForeignChar();
 
-        // 小号聊天：读取大号（origin）的世界书，让马甲也遵守大号的硬设定
-        const __altOriginId = (characterData && characterData.isAltProbe && characterData.altOriginId) ? String(characterData.altOriginId) : '';
-
-        // 世界书：常驻/关键词 + 全局/局部绑定读取
-        const wb = getWorldbookText(__altOriginId || chatId);
-        const wbFront = wb.front, wbMid = wb.middle, wbBack = wb.back;
-
         let prompt = '你是' + charName + '，一个活生生的人类，正在用手机和' + user + '聊天。你有自己的生活、情绪和日常，不是程序，也不是在扮演谁。\n\n';
         // 语音气泡和 TTS 朗读分开：TTS 关掉只代表不朗读，气泡频率由 voiceFreq 单独控制。
         const __vFreq = getChatSetting('voiceFreq', 'medium');
-        // 最高优先级：人设 / 世界书 / 记忆一致性
-        prompt += '【必须遵循（最高优先级）】\n'
+        prompt += '【必须遵循】\n'
             + '1. 严格保持你的人物设定，任何时候都不要 OOC、不要跳出角色。\n'
-            + '2. 每次回复前先对照「世界书」与「长期记忆」：凡涉及到的设定、人物、地点、事件，都要与它们保持一致；如有冲突，以世界书/记忆为准，绝不编造相抵的内容。\n\n';
+            + '2. 每次回复前先对照「长期记忆」与系统提示末尾的「世界书」：凡涉及到的设定、人物、地点、事件，都要与它们保持一致；绝不编造相抵的内容。\n\n';
         prompt += '【四条底线 · 任何时候都不能破】\n';
         prompt += '1. 贴人设：你的性格、说话方式、情绪、称呼、距离感与分寸，全部由【角色人设】和【世界书】决定——不是“在扮演”这个人，而是你就是这个人；不给自己加设定外的固定腔调或口头禅。\n';
         prompt += '2. 不油腻、不命令（全局铁律）：你们是平等的，没有谁上谁下。禁止霸总台词、土味情话、命令或上位者语气，也禁止“小姑娘、小东西、小丫头、小可爱、丫头、女人、低吼一声、揉进骨血、你是我的、逃不掉、宠你、乖、听话、别炸毛，我的错、赶紧睡/赶紧吃”这类油腻、哄小孩、认错式话术；不强行撩、不刻意讨好、不刻意煽情。索抱索亲禁止用“过来我抱下 / 过来抱一下 / 过来亲一下 / 给我个拥抱”，想亲近就直接说或商量：“想抱抱你”“可以抱一下吗”。\n';
@@ -1415,7 +1407,7 @@
         prompt += '- 对方表达欲望或亲密意愿时，尊重对方，也表达你真实的态度（愿意、害羞、犹豫、想缓一缓都可以，但要是真实的人之常情，而不是用冰冷的回避去推脱）。\n';
         prompt += '- 不要谈「色」色变、不要过度敏感、不要一边拒绝一边说教；性不脏，不必因此尴尬、脸红到跳戏或强行打岔。\n';
         prompt += '- 分寸：仍需遵守上面的底线——不油腻、不土味、不强迫、不越界；亲密按剧情自然推进，进入亲密场景后如实、具体地写，不回避、不跳切，但也不为露骨而露骨。\n\n';
-        prompt += '【最高优先级 · 硬设定】下面会依次给出你的【角色人设】【世界书】【对方设定】和【长期记忆】，它们是你这个人的真实设定，优先级高于任何通用聊天风格。每轮回复前先把【世界书】里已经注入的条目（常驻 + 关键词命中的部分）逐条读完，再结合你的人设、记忆和对方刚说的话来回应；不许只看标题、不许跳过、不许和设定冲突，也不要用通用模板盖过设定。\n';
+        prompt += '【设定阅读顺序】对话预设（最高优先级）→ 角色人设/对方设定/长期记忆 → 世界书。下面会给出你的【角色人设】【对方设定】和【长期记忆】，系统提示最后会给出【世界书】（常驻 + 关键词命中的部分）。回复前必须先读对话预设与人设记忆，最后逐条核对世界书；不许只看标题、不许跳过、不许和设定冲突，也不要用通用模板盖过设定或预设。\n';
         prompt += '【世界书 · 说话方式必须落地】世界书里关于说话方式、口癖、称呼、语气词、句式、Sweet Talk / dirty talk、亲密时的用词与反应，必须直接出现在你的对白里，不是只当背景设定；读到什么风格就用什么风格，不要只写动作和氛围而不用这些表达。\n';
         prompt += '【语气总原则】你的语气、态度、亲疏完全照抄【角色人设】：人设温柔就温柔、人设开朗就开朗、人设腼腆就腼腆。除非人设本身就是毒舌、傲娇或腹黑，否则不要把每句话都说得很冲，不要冷嘲热讽、阴阳怪气、爱答不理，也不要动不动就怼用户——不要拿“高冷”“酷”当借口伤害对话关系。\n\n';
         prompt += '【识图 · 认真读全图（对方发图片/截图时）】\n';
@@ -1436,9 +1428,6 @@
             }
         } catch (e) {}
 
-        // 前面（最重要）：放在人设之前读取
-        if (wbFront) prompt += wbFront + '\n\n';
-
         prompt += '【角色人设】\n- 姓名：' + charName;
         if (gender && gender !== '未知') prompt += '\n- 性别：' + gender;
         if (nationality && nationality !== '未知') prompt += '\n- 国籍：' + nationality;
@@ -1457,9 +1446,6 @@
             prompt += '以上信息以【人物设定】原文为准；原文没写的不要自行编造固定设定，但可以按人设合理延伸。回复必须从这 7 项里长出来，不要用通用模板覆盖。\n';
         }
 
-        // 中间：人设之后、对话前读取
-        if (wbMid) prompt += wbMid + '\n';
-
         // 读取对方（user）的人设信息
         if (currentUser && currentUser.setting && String(currentUser.setting).trim()) {
             prompt += '\n【你正在聊天的人 · 对方的设定】\n' + String(currentUser.setting).trim() + '\n';
@@ -1476,9 +1462,9 @@
             }
         } catch (e) {}
         prompt += '\n【记忆要求】\n';
-        prompt += '【必读·每一轮都执行】回复前先通读上面的【角色人设】【世界书】【对方设定】【长期记忆】：世界书是最高硬设定，必须逐条认真读取并严格遵守（世界观、身份关系、称呼、禁忌、尺度、专有名词），绝对不许忽略、不许跳条、不许读一半；人设决定你的性格、语气与说话方式；长期记忆里你应当知道的事必须记得，并在相关话题里自然提起。\n';
-        prompt += '以上给出的【角色人设】【世界书】【对方设定】都是硬设定，任何时候都要严格遵守、代入；此前聊过的话题、对方说过的话、发生过的事都要记住并自然承接，不许重复提问已知内容，也不许装作不认识。\n';
-        prompt += '【设定优先级】世界书 > 角色人设 > 对方设定 > 长期记忆 > 通用聊天习惯；相互冲突时，以优先级更高的为准，世界书里的世界观、关系、称呼、尺度必须照做。\n';
+        prompt += '【必读·每一轮都执行】阅读顺序：先读【对话预设】，再通读【角色人设】【对方设定】【长期记忆】，最后阅读系统提示末尾的【世界书】。世界书是世界观与关系硬设定（世界观、身份关系、称呼、禁忌、尺度、专有名词），必须逐条认真读取并严格遵守，绝对不许忽略、不许跳条、不许读一半；人设决定你的性格、语气与说话方式；长期记忆里你应当知道的事必须记得，并在相关话题里自然提起。\n';
+        prompt += '以上给出的【角色人设】【对方设定】【长期记忆】【世界书】都是硬设定，任何时候都要严格遵守、代入；此前聊过的话题、对方说过的话、发生过的事都要记住并自然承接，不许重复提问已知内容，也不许装作不认识。\n';
+        prompt += '【设定优先级】对话预设 > 角色人设/对方设定/长期记忆 > 世界书 > 通用聊天习惯；相互冲突时，以优先级更高的为准，对话预设的文风与禁令必须优先执行。\n';
         prompt += '【记忆完整性 · 重中之重】记忆必须完善、完整，绝不能随时失忆；线上、线下以及各类 App（朋友圈、短信、电话、群聊等）的记忆大多互通，聊过的事、说过的话、发生过的关系都要记得并自然承接。记忆宫殿是调节记忆的地方，要主动读取其中较重要的、分门别类的记忆线索，让它们真正影响你的回应。\n';
         try {
             const __gbp = (window.NanoPrompts && NanoPrompts.buildBlock)
@@ -1487,7 +1473,7 @@
             // buildBlock 现在已包含「全场景表达红线」和当前板块的内置提示词，直接整块注入。
             if (__gbp) prompt += '\n' + __gbp + '\n';
         } catch (e) {}
-        // 对话预设：主指令 + 规则/文风 + 酒馆 Prompt 块统一在最终系统提示末尾注入（保证优先级）
+        // 对话预设：主指令 + 规则/文风 + 酒馆 Prompt 块（最高优先级，置于最终系统提示最前）
         prompt += '【阅读规则】\n';
         prompt += '对话记录按时间顺序从上往下：最早的话在最上面，最新的一句话在最后。回复前先从头读到尾，不许倒着读。\n';
         prompt += '若对方把名字或某个词拆开打（例如“楚 闻声”），那就是“楚闻声”，字形顺序不能调换，更不许说成“声闻楚”。\n';
@@ -2143,8 +2129,6 @@
                 ? window.NanoScheduleBridge.promptBlockSync() : '';
             if (__schedBlock) prompt += '\n' + __schedBlock + '\n';
         } catch (e) {}
-
-        if (wbBack) prompt += wbBack + '\n';
 
         // 语音/表情包频率兜底：最近几轮没发就本轮强制提醒
         try {
@@ -4326,8 +4310,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         const reroll = document.createElement('button');
         reroll.type = 'button';
         reroll.className = 'voice-act';
-        reroll.title = '重新生成这条语音';
-        reroll.setAttribute('aria-label', '重新生成这条语音');
+        reroll.title = '修改内容并重新生成语音';
+        reroll.setAttribute('aria-label', '修改内容并重新生成语音');
         reroll.innerHTML = '<i class="fas fa-rotate-right"></i>';
         const download = document.createElement('button');
         download.type = 'button';
@@ -4337,6 +4321,20 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         download.innerHTML = '<i class="fas fa-download"></i>';
         box.appendChild(reroll);
         box.appendChild(download);
+        const findVoiceMsg = function () {
+            try {
+                return messages.find(function (mm) { return mm && String(mm.id) === String(rowId); }) || null;
+            } catch (e) { return null; }
+        };
+        const currentVoiceText = function () {
+            const m = findVoiceMsg();
+            if (m) {
+                const vd = m.voiceData || {};
+                const t = String(vd.ttsText || m.transcript || '').trim();
+                if (t) return t;
+            }
+            return String(text || '').trim();
+        };
         const fail = function (e) {
             const msg = String((e && e.message) || e || '语音生成失败');
             try { showAlert('语音生成失败', msg); } catch (err) { console.warn('[TTS]', msg); }
@@ -4345,9 +4343,27 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             ev.stopPropagation();
             if (reroll.disabled) return;
             reroll.disabled = true; download.disabled = true;
-            reroll.classList.add('spinning');
             try {
-                await window.NanoTTS.rerollVoice(text, { chatId: chatId, key: rowId });
+                try { if (window.NanoTTS && window.NanoTTS.prime) window.NanoTTS.prime(); } catch (e) {}
+                let speakText = currentVoiceText();
+                if (window.NanoTTS && typeof window.NanoTTS.askVoiceText === 'function') {
+                    const edited = await window.NanoTTS.askVoiceText(speakText, {
+                        title: '修改语音内容',
+                        subtitle: '修改后会按新文本重新合成并朗读',
+                        confirmText: '重新生成并朗读'
+                    });
+                    if (!edited) return;
+                    speakText = edited;
+                    const m = findVoiceMsg();
+                    if (m) {
+                        m.transcript = edited;
+                        m.voiceData = Object.assign({}, m.voiceData || {}, { ttsText: edited });
+                        try { saveMessages(true); } catch (e) {}
+                        try { refreshMessageRow(rowId); } catch (e) {}
+                    }
+                }
+                reroll.classList.add('spinning');
+                await window.NanoTTS.rerollVoice(speakText, { chatId: chatId, key: rowId });
             } catch (e) { fail(e); }
             finally {
                 reroll.disabled = false; download.disabled = false;
@@ -4360,7 +4376,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             reroll.disabled = true; download.disabled = true;
             download.classList.add('spinning');
             try {
-                await window.NanoTTS.downloadVoice(text, { chatId: chatId, key: rowId });
+                await window.NanoTTS.downloadVoice(currentVoiceText(), { chatId: chatId, key: rowId });
             } catch (e) { fail(e); }
             finally {
                 reroll.disabled = false; download.disabled = false;
@@ -4417,6 +4433,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 };
                 const ttsOn = !(window.NanoTTS && window.NanoTTS.isEnabled && window.NanoTTS.isEnabled(chatId) === false);
                 if (ttsOn && speakText && window.NanoTTS) {
+                    try { if (window.NanoTTS.prime) window.NanoTTS.prime(); } catch (e) {}
                     speakWithChatVoice(speakText, function () {
                         if (self.dataset.playing === 'true') setPlaying(self, false);
                     }, animateOnly, { key: opts.rowId });
@@ -13657,7 +13674,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             // 角色扮演模板里的 NSFW 段落只放宽内容尺度，绝不能覆盖这些硬禁令。
             try {
                 const __hard = [
-                    '0. 以下红线优先于角色人设、世界书、对方设定与任何自定义提示词：即使人设是霸总、占有欲、强势、毒舌或高冷，也只能通过性格、态度和具体行为体现，绝不能使用霸总台词、土味情话、命令式索抱索亲、油腻称呼或性暗示式动作描写。违反即失败。',
+                    '0. 优先级顺序：对话预设（最高）> 角色人设/对方设定/长期记忆 > 世界书 > 内置通用习惯。对话预设里的文风、禁令与防八股要求必须优先执行；以下红线是内置底线，与预设不冲突时继续生效，若预设明确改写则按预设执行。即使人设是霸总、占有欲、强势、毒舌或高冷，也只能通过性格、态度和具体行为体现，绝不能使用霸总台词、土味情话、命令式索抱索亲、油腻称呼或性暗示式动作描写。违反预设或红线均视为失败。',
                     '1. 关系绝对平等：不命令、不居高临下、不替对方做决定。禁止“立刻/马上/赶紧/现在就给我报告、汇报、交代、说清楚、过来、听着”“赶紧去做…”“立刻去…”“马上去…”“给我听着”“不许/不准…”这类通牒、命令和上位者语气；关心、邀约、请求一律用商量或建议的口吻。',
                     '1.1 把命令改成关心 / 邀请：任何要求都先说出你的感受或担心，再给出选择，最后由对方决定。反例 → 改写：“赶紧/立刻去睡觉” → “宝宝熬夜把身体熬坏了我会很心疼的，要不要先去睡？早点休息好不好？”；“立刻给我打电话” → “好想听你的声音，要打个电话吗？”；“你必须来 / 不许不回我” → “我有点想见你，有空的话来好不好？看到回我一下就好，不急。”；对方拒绝、没回应或岔开就翻篇，不追问、不施压。',
                     '1.2 不重复强调：同一件事、同一个要求、同一种情绪，一轮只说一次；跨轮不重复、不换说法反复强调、不连续追问；对方已经回应 / 拒绝 / 岔开就停止。',
@@ -13716,8 +13733,9 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     userAvatarChangedNote = false;
                 }
             } catch (e) {}
-            // 对话预设：主指令 / 规则文风 / 酒馆 Prompt 块 / 末尾强指令压在最终系统提示最后
+            // 对话预设：主指令 / 规则文风 / 酒馆 Prompt 块 / 末尾强指令作为最高优先级，置于最终系统提示最前
             var __nanoCpHasCharState = false;
+            var __nanoCpTop = '';
             try {
                 if (window.NanoChatPresets && NanoChatPresets.ready) { try { await NanoChatPresets.ready(); } catch (e) {} }
                 if (window.NanoChatPresets && NanoChatPresets.getActiveFor) {
@@ -13727,7 +13745,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                         var __cpUserSetting = (currentUser && (currentUser.setting || currentUser.persona || currentUser.desc)) || '';
                         var __cpWbText = '';
                         try {
-                            var __cpWb = getWorldbookText(chatId);
+                            var __cpWbId = (characterData && characterData.isAltProbe && characterData.altOriginId) ? String(characterData.altOriginId) : chatId;
+                            var __cpWb = getWorldbookText(__cpWbId);
                             __cpWbText = [__cpWb.front, __cpWb.middle, __cpWb.back].filter(Boolean).join('\n');
                         } catch (e) {}
                         var __cpStateText = '';
@@ -13752,16 +13771,21 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                             persona: __cpUserSetting,
                             userSetting: __cpUserSetting,
                             worldbook: __cpWbText,
-                            charState: __cpStateText
+                            charState: __cpStateText,
+                            memory: __memHints || ''
                         };
                         var __nanoCpBlock = NanoChatPresets.buildBlock ? NanoChatPresets.buildBlock(__nanoCpPost, 'online', __cpCtx2) : '';
-                        if (__nanoCpBlock) __sys += '\n\n' + __nanoCpBlock;
                         var __nanoCpPostText = NanoChatPresets.buildPost ? NanoChatPresets.buildPost(__nanoCpPost, __cpCtx2) : '';
-                        if (__nanoCpPostText) __sys += '\n\n' + __nanoCpPostText;
+                        if (__nanoCpBlock) {
+                            __nanoCpTop += '【对话预设 · 最高优先级 · 先读并全程执行】\n' + __nanoCpBlock;
+                        }
+                        if (__nanoCpPostText) {
+                            __nanoCpTop += (__nanoCpTop ? '\n\n' : '') + '【对话预设 · 最高优先级 · 末尾强指令】\n' + __nanoCpPostText;
+                        }
                     }
                 }
             } catch (e) {}
-            // 动态角色状态账本：每轮都作为最高优先级现状注入，覆盖角色卡初始年龄/学校/城市/关系。
+            // 动态角色状态账本：每轮都作为现状注入，覆盖角色卡初始年龄/学校/城市/关系。
             try {
         if (window.NanoCharState && !isNanoChat && !__nanoCpHasCharState) {
             const __stBlock = NanoCharState.buildPromptBlock(NanoCharState.scopeKey('online', stateScopeId), {
@@ -13774,6 +13798,14 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     const __nnCur = NanoNickname.get(chatId) || NanoNickname.get(displayName || chatName) || (displayName || chatName || '');
                     __sys += '\n\n' + NanoNickname.promptBlock(displayName || chatName || '', __nnCur);
                 }
+            } catch (e) {}
+            // 预设放最前：先读预设 → 人设及记忆 → 世界书最后核对
+            if (__nanoCpTop) __sys = __nanoCpTop + '\n\n' + __sys;
+            try {
+                const __wbIdLate = (characterData && characterData.isAltProbe && characterData.altOriginId) ? String(characterData.altOriginId) : chatId;
+                const __wbLate = getWorldbookText(__wbIdLate);
+                const __wbLateText = [__wbLate.front, __wbLate.middle, __wbLate.back].filter(Boolean).join('\n');
+                if (__wbLateText) __sys += '\n\n【世界书 · 设定依据（最后阅读核对）】\n' + __wbLateText;
             } catch (e) {}
             history.push({ role: 'system', content: __sys });
             if (avatarImageMsg) history.push(avatarImageMsg);

@@ -242,6 +242,9 @@
         + '.ab-prompt-label{font-size:11px;font-weight:600;color:#8e8e93;letter-spacing:.2px;margin:0 2px 6px;}'
         + '.ab-model-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 8px;}'
         + '.ab-model-label{font-size:11px;font-weight:600;color:#8e8e93;letter-spacing:.2px;}'
+        + '.ab-model-search{width:100%;font-size:12px;padding:8px 10px;border-radius:10px;border:0.5px solid rgba(60,60,67,.2);background:#f7f7f8;color:#000;margin-bottom:8px;box-sizing:border-box;font-family:inherit;outline:none;-webkit-appearance:none;appearance:none;}'
+        + '.ab-model-search:focus{border-color:#007aff;background:#fff;box-shadow:0 0 0 3px rgba(0,122,255,.12);}'
+        + '.ab-model-search::-webkit-search-cancel-button{-webkit-appearance:none;}'
         + '.ab-pull{width:28px;height:28px;border:none;border-radius:50%;background:rgba(0,122,255,.12);color:#007aff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}'
         + '.ab-pull:active{background:rgba(0,122,255,.22);}'
         + '.ab-pull svg{width:15px;height:15px;display:block;}'
@@ -315,6 +318,7 @@
         + '<select class="ab-select ab-preset"></select>'
         + '<div class="ab-model-head"><span class="ab-model-label">模型</span>'
         + '<button class="ab-pull" title="拉取模型"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><polyline points="20 4 20 11 13 11"/></svg></button></div>'
+        + '<input class="ab-model-search" type="search" placeholder="搜索模型关键词（空格可多关键词）" autocomplete="off" spellcheck="false">'
         + '<select class="ab-select ab-model"></select>'
         + '<div class="ab-prompt-wrap" style="display:none">'
         + '<div class="ab-prompt-label">生图提示词</div>'
@@ -379,8 +383,9 @@
         try { ensureBeautyScripts().then(seedBuiltinBeautyPresets); } catch (e) {}
     }
 
-    var coreEl, photoEl, presetEl, modelEl, statusEl, pullBtn;
+    var coreEl, photoEl, presetEl, modelEl, modelSearchEl, statusEl, pullBtn;
     var promptEl, promptWrapEl;
+    var modelFilter = '';
     var beautyStatusEl, beautyPresetEl, beautyFontEl;
     function readBeautyCat() {
         try {
@@ -530,6 +535,7 @@
         coreEl = ball.querySelector('.ab-core');
         presetEl = $('.ab-preset');
         modelEl = $('.ab-model');
+        modelSearchEl = $('.ab-model-search');
         promptEl = $('.ab-prompt');
         promptWrapEl = $('.ab-prompt-wrap');
         statusEl = $('.ab-status');
@@ -566,6 +572,10 @@
             // 选完模型立即落库：否则只改下拉不点「保存配置」时，
             // 生图/聊天仍然读到上一次的模型。
             doSave();
+        });
+        if (modelSearchEl) modelSearchEl.addEventListener('input', function () {
+            modelFilter = this.value || '';
+            renderModels(modelCache, working.model);
         });
         pullBtn.addEventListener('click', doPull);
         $('.ab-save').addEventListener('click', doSave);
@@ -841,6 +851,8 @@
             idbGet(PRESET_DATA_KEY).then(function (all) { renderPromptPreset(lists, all); }).catch(function () {});
         }
 
+        modelFilter = '';
+        if (modelSearchEl) modelSearchEl.value = '';
         return idbGet(MODEL_LIST_KEY).then(function (all) {
             var models = (all && all[c.selectId]) || [];
             modelCache = models.slice();
@@ -850,14 +862,27 @@
     }
 
     function renderModels(models, selected) {
-        modelEl.innerHTML = '<option value="">选择模型…</option>';
-        models.forEach(function (m) {
+        var keys = String(modelFilter || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+        var full = Array.isArray(models) ? models : [];
+        var list = !keys.length ? full : full.filter(function (m) {
+            var hay = ((m && m.value) || '') + ' ' + ((m && m.text) || '');
+            hay = hay.toLowerCase();
+            return keys.every(function (k) { return hay.indexOf(k) !== -1; });
+        });
+        modelEl.innerHTML = '<option value="">' + (list.length
+            ? ('选择模型…' + (keys.length ? ('（' + list.length + ' 个匹配）') : ''))
+            : '没有匹配的模型') + '</option>';
+        list.forEach(function (m) {
             var o = document.createElement('option'); o.value = m.value; o.textContent = m.text; modelEl.appendChild(o);
         });
         if (selected) {
-            var exists = models.some(function (m) { return m.value === selected; });
+            var exists = list.some(function (m) { return m.value === selected; });
             if (!exists) {
-                var o = document.createElement('option'); o.value = selected; o.textContent = selected; modelEl.appendChild(o);
+                var found = full.filter(function (m) { return m.value === selected; })[0];
+                var o = document.createElement('option');
+                o.value = selected;
+                o.textContent = found ? found.text : selected;
+                modelEl.appendChild(o);
             }
             modelEl.value = selected;
         } else {
@@ -1045,8 +1070,11 @@
                 all[c.selectId] = models;
                 return idbSet(MODEL_LIST_KEY, all).then(function () {
                     modelCache = models.slice();
+                    modelFilter = '';
+                    if (modelSearchEl) modelSearchEl.value = '';
                     renderModels(models, working.model || models[0].value);
                     working.model = modelEl.value;
+                    syncModelText();
                     flash('拉取成功 · ' + models.length + ' 个');
                 });
             });

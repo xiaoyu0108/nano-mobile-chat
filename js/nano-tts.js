@@ -535,7 +535,6 @@
         try {
             if (!sharedAudio) sharedAudio = new Audio();
             var audio = sharedAudio;
-            if (audio.__nanoPrimed) return;
             audio.__nanoPrimed = true;
             var wasMuted = audio.muted;
             audio.muted = true;
@@ -742,6 +741,99 @@
         } catch (e) { return false; }
     }
 
+    function askVoiceText(initialText, opts) {
+        opts = opts || {};
+        return new Promise(function (resolve) {
+            try {
+                var oldMask = document.getElementById('nanoVoiceEditMask');
+                if (oldMask) oldMask.remove();
+            } catch (e) {}
+            var styleId = 'nanoVoiceEditStyle';
+            if (!document.getElementById(styleId)) {
+                var st = document.createElement('style');
+                st.id = styleId;
+                st.textContent =
+                    '.nve-mask{position:fixed;inset:0;z-index:99999;display:flex;align-items:flex-end;justify-content:center;background:rgba(24,20,22,.4);padding:0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;box-sizing:border-box}' +
+                    '.nve-box{width:min(460px,100%);background:#fffdfe;border-radius:22px 22px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(0,0,0,.18);color:#3d3536;box-sizing:border-box}' +
+                    '.nve-title{font-size:15px;font-weight:650;text-align:center;margin-bottom:4px}' +
+                    '.nve-sub{font-size:11.5px;color:#a39699;text-align:center;margin-bottom:12px}' +
+                    '.nve-ta{width:100%;min-height:104px;max-height:36vh;resize:vertical;border:1px solid #ead9dc;border-radius:14px;background:#fbf6f7;padding:11px 12px;font-size:14px;line-height:1.55;color:#3d3536;outline:none;box-sizing:border-box;font-family:inherit;display:block}' +
+                    '.nve-ta:focus{border-color:#e0b8c0;box-shadow:0 0 0 3px rgba(224,184,192,.22)}' +
+                    '.nve-btns{display:flex;gap:10px;margin-top:12px}' +
+                    '.nve-btn{flex:1;height:44px;border:0;border-radius:14px;font-size:14px;font-weight:600;cursor:pointer;-webkit-tap-highlight-color:transparent}' +
+                    '.nve-btn.cancel{background:#f1e6e8;color:#776a6d}' +
+                    '.nve-btn.ok{background:#e5b3bb;color:#fff;box-shadow:0 8px 18px rgba(201,143,155,.28)}' +
+                    '.nve-btn.ok:disabled{opacity:.45;box-shadow:none}' +
+                    '.nve-btn:active{opacity:.7}';
+                (document.head || document.documentElement).appendChild(st);
+            }
+            var mask = document.createElement('div');
+            mask.id = 'nanoVoiceEditMask';
+            mask.className = 'nve-mask';
+            var box = document.createElement('div');
+            box.className = 'nve-box';
+            var title = document.createElement('div');
+            title.className = 'nve-title';
+            title.textContent = opts.title || '修改语音内容';
+            var sub = document.createElement('div');
+            sub.className = 'nve-sub';
+            sub.textContent = opts.subtitle || '修改后会按新文本重新合成并朗读';
+            var ta = document.createElement('textarea');
+            ta.className = 'nve-ta';
+            ta.value = String(initialText || '');
+            ta.placeholder = '输入要朗读的语音内容…';
+            ta.setAttribute('maxlength', '5000');
+            ta.spellcheck = false;
+            var btns = document.createElement('div');
+            btns.className = 'nve-btns';
+            var cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.className = 'nve-btn cancel';
+            cancel.textContent = '取消';
+            var ok = document.createElement('button');
+            ok.type = 'button';
+            ok.className = 'nve-btn ok';
+            ok.textContent = opts.confirmText || '重新生成并朗读';
+            var finished = false;
+            function syncBtn() { ok.disabled = !String(ta.value || '').trim(); }
+            function onKey(e) {
+                if (e.key === 'Escape') { e.preventDefault(); close(null); }
+                else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    if (String(ta.value || '').trim()) ok.click();
+                }
+            }
+            function close(val) {
+                if (finished) return;
+                finished = true;
+                document.removeEventListener('keydown', onKey, true);
+                try { mask.remove(); } catch (e) {}
+                resolve(val);
+            }
+            ta.addEventListener('input', syncBtn);
+            cancel.addEventListener('click', function () { close(null); });
+            ok.addEventListener('click', function () {
+                var v = String(ta.value || '').trim();
+                if (!v) return;
+                try { prime(); } catch (e) {}
+                close(v);
+            });
+            mask.addEventListener('click', function (e) { if (e.target === mask) close(null); });
+            btns.appendChild(cancel);
+            btns.appendChild(ok);
+            box.appendChild(title);
+            box.appendChild(sub);
+            box.appendChild(ta);
+            box.appendChild(btns);
+            mask.appendChild(box);
+            document.body.appendChild(mask);
+            document.addEventListener('keydown', onKey, true);
+            syncBtn();
+            setTimeout(function () {
+                try { ta.focus(); var len = ta.value.length; ta.setSelectionRange(len, len); } catch (e) {}
+            }, 60);
+        });
+    }
+
     window.NanoTTS = {
         speak: function (text, opts) { return speak(text, opts).catch(function (e) { console.warn('[TTS] 失败:', e && e.message ? e.message : e); return false; }); },
         speakForChat: function (text, opts) { return speakForChat(text, opts); },
@@ -751,6 +843,7 @@
         playVoiceBlob: function (blob, key) { return playBlob(blob, key); },
         rerollVoice: function (text, opts) { return rerollVoice(text, opts); },
         downloadVoice: function (text, opts) { return downloadVoice(text, opts); },
+        askVoiceText: function (text, opts) { return askVoiceText(text, opts); },
         hasVoiceForChat: function (chatId, preset) { return hasVoiceForChat(chatId, preset); },
         isEnabled: isChatTtsEnabled,
         setEnabled: setChatTtsEnabled,

@@ -107,16 +107,8 @@ self.addEventListener('fetch', function (event) {
                             });
                         });
                     }
-                    if (!isEntry) {
-                        // 子页面先用缓存显示，网络结果只用来更新缓存，不阻塞进入。
-                        event.waitUntil(network.catch(function () {}));
-                        return cached;
-                    }
-                    // 关键入口页（线下/设置/对话预设等）强制网络优先，避免旧 HTML 永远引用旧脚本版本。
-                    if (isEntry) {
-                        return network.then(function (res) { return res || cached; }).catch(function () { return cached; });
-                    }
-                    // 超时先返回缓存后，仍让网络请求在后台把新 HTML 写进缓存。
+                    // 所有带缓存 HTML 都先用缓存秒开，网络新版本在后台更新；
+                    // 最多等 HTML_NET_TIMEOUT_MS，避免弱网/挂起请求把页面卡到几十秒甚至两分钟。
                     event.waitUntil(network.catch(function () {}));
                     return Promise.race([
                         network.then(function (res) { return res || cached; }),

@@ -607,10 +607,53 @@
     okEl.disabled = selectedSet.size === 0;
   }
 
+  var $permAppSelect = document.getElementById('permAppSelect');
+  var $permList = document.getElementById('permList');
+  function renderPermManager() {
+    var mod = window.NanoAppPermissions;
+    if (!mod || !$permAppSelect || !$permList) return;
+    if (!allApps.length) {
+      $permAppSelect.innerHTML = '<option value="">暂无已安装应用</option>';
+      $permAppSelect.disabled = true;
+      $permList.innerHTML = '<div class="perm-empty">安装应用后可以在这里单独控制每个应用的权限。</div>';
+      return;
+    }
+    $permAppSelect.disabled = false;
+    var cur = $permAppSelect.value;
+    if (!allApps.some(function (a) { return String(a.id) === String(cur); })) cur = allApps[0].id;
+    $permAppSelect.innerHTML = allApps.map(function (a) {
+      return '<option value="' + String(a.id).replace(/"/g, '&quot;') + '">' + String(a.name || a.id).replace(/</g, '&lt;') + '</option>';
+    }).join('');
+    $permAppSelect.value = cur;
+    var app = allApps.filter(function (a) { return String(a.id) === String(cur); })[0];
+    if (!app) { $permList.innerHTML = ''; return; }
+    var granted = mod.grantedFor(app);
+    $permList.innerHTML = mod.LIST.map(function (p) {
+      var on = granted.indexOf(p.key) >= 0;
+      return '<label class="perm-row">'
+        + '<span class="perm-info"><b>' + p.label + '</b><small>' + p.desc + '</small></span>'
+        + '<input class="perm-check" type="checkbox" data-perm="' + p.key + '"' + (on ? ' checked' : '') + '>'
+        + '</label>';
+    }).join('');
+    $permList.querySelectorAll('input[data-perm]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var keys = [];
+        $permList.querySelectorAll('input[data-perm]:checked').forEach(function (x) { keys.push(x.getAttribute('data-perm')); });
+        mod.setGranted(app, keys);
+        app.grantedPermissions = keys.slice();
+        dbPut(app).then(function () {
+          toast('已更新「' + (app.name || app.id) + '」权限');
+        }).catch(function () { toast('权限保存失败'); });
+      });
+    });
+  }
+  if ($permAppSelect) $permAppSelect.addEventListener('change', function () { renderPermManager(); });
+
   function refresh() {
     return dbGetAll().then(function (apps) {
       allApps = apps || [];
       renderList();
+      renderPermManager();
       updateUsage();
       if ($storagePanel.classList.contains('on')) renderUsageList();
     });
@@ -630,6 +673,8 @@
       desc: manifest.desc || '',
       version: manifest.version || '1.0.0',
       permissions: manifest.permissions || [],
+      requestedPermissions: manifest.permissions || [],
+      grantedPermissions: window.NanoAppPermissions ? window.NanoAppPermissions.defaultsFromManifest(manifest) : [],
       highPermission: !!manifest.highPermission,
       html: html,
       installedAt: Date.now()
@@ -1127,7 +1172,7 @@
     getTemplateText().then(function (template) {
       var prompt = '你是一个 Nano App 开发者。请基于下面的完整模板，生成一个可直接运行的单文件 HTML 应用。\n\n' +
         '硬性要求：\n' +
-        '1. 保留 <script id="nano-manifest"> 和 id，permissions 使用 ["*"]，highPermission 为 true。\n' +
+        '1. 保留 <script id="nano-manifest"> 和 id；UI/CSS/JS 可任意重写，permissions 可按需填写（["*"] 或具体权限名，安装后用户可在设置→应用权限管理里逐项开关）。\n' +
         '2. 沿用模板里的 App.define / App.go / App.switchTab / App.back 页面栈。\n' +
         '3. 返回逻辑必须逐级：首页 → AppStore；清单/设置 → 首页；二级页 → 打开它的上一页，绝对不要从二级页直接退出。\n' +
         '4. 功能要完整可操作，状态用 Nano.store 存档；页面写法参考模板里的 App.define / App.go。\n' +

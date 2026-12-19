@@ -792,7 +792,7 @@
         </div>
     </div>
 
-    <script defer src="../js/nano-tts.js?v=20261204a"></script>
+    <script defer src="../js/nano-tts.js?v=20261219c"></script>
     <script defer src="../js/nano-call-ringtone.js?v=20261024a"></script>
     <script defer src="../js/nano-call-bg.js?v=20261025b"></script>
     <script defer src="../js/chat-clear.js?v=20261204a"></script>
@@ -801,7 +801,7 @@
 <script defer src="../js/offline-themes.js?v=20261204a"></script>
 <script defer src="../js/inner-setting.js?v=20261217d"></script>
 
-<script defer src="../js/api-float.js?v=20261210a"></script>
+<script defer src="../js/api-float.js?v=20261219a"></script>
 
 <script>
 (function(){
@@ -845,6 +845,7 @@
     var idsBy={basic:['remarkItem',nickRow,'relationsItem',wbRow,bOn,bOff,heart],chat:['cotToggleItem','streamOutputItem','cotItem','bgItem','timeAwareItem','ttsEnableItem','voiceItem','voiceFreqItem','callSettingItem','transItem','forceTranslateItem','forceTranslateLangItem'],interact:['autoMsgItem','autoMsgIntervalItem','autoMomentItem','autoMomentIntervalItem','autoSocialItem','allowTakeoverItem','allowImageItem','allowTravelInviteItem','allowMomentImageItem','momentImageFreqItem','actionNarrationItem','altProbeItem'],look:['promptItem','userPromptItem','faceItem','coupleFaceItem','coupleUserFaceItem','coupleCharFaceItem'],data:['floorStat','tokenItem','searchItem','clearItem','blockItem','unblockItem','charBlockItem']};
     var nodes={};
     container.querySelectorAll('.list-item[id]').forEach(function(el){ nodes[el.id]=el; });
+    var tokenDetailsEl=document.getElementById('tokenDetails');
     // floorStat default item has no id: capture first item of third list group if present
     var oldGroups=Array.prototype.slice.call(container.querySelectorAll('.list-group'));
     var defaultStat=null;
@@ -871,6 +872,13 @@
       });
       paneWrap.appendChild(pane);
     });
+    // 折叠详情节点在清空 container 时会被移除，需要挂回 Token 行下面
+    try {
+      var tokenRow=document.getElementById('tokenItem');
+      if(tokenDetailsEl && tokenRow && tokenRow.parentNode){
+        tokenRow.parentNode.insertBefore(tokenDetailsEl, tokenRow.nextSibling);
+      }
+    } catch(e) {}
     // hints for extra rows
     function setHint(el,tip){ var txt=el&&el.querySelector('.item-text'); if(txt&&!txt.querySelector('.item-sub')) txt.innerHTML='<span>'+txt.innerHTML+'</span><span class="item-sub">'+tip+'</span>'; }
     setHint(nickRow,'社交平台统一网名，可自主修改'); setHint(wbRow,'开启 / 关闭 / 绑定世界书'); setHint(bOn,'不选则跟随通用'); setHint(bOff,'不选则跟随通用'); setHint(heart,'不选则跟随通用');

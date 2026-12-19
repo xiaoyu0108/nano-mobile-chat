@@ -1901,7 +1901,7 @@ function offlineStyleLibrary() {
 }
 
 function settingsComplianceInstruction() {
-  return '【设置必读 · 强制生效】动笔前，必须先读【线下设置】里的【字数要求】【人称要求】【额外规则】【思维链预设】【用户行动预测】，再读【世界书】。世界书是最高硬设定（世界观、身份关系、称呼、禁忌、尺度、专有名词），必须逐条读完且不许跳过；字数、人称、额外规则也是硬性要求，优先级高于任何通用写作习惯与默认风格，不得忽略、不得打折、不得只当参考，也不得以“自行发挥”为由跳过。输出前先自查一遍：字数和人称是否完全满足？每条额外规则是否执行？世界书相关条目是否全部读到？';
+  return '【设置必读 · 强制生效】阅读顺序：先读【对话预设】（最高优先级），再读【线下设置】与【人设及记忆】，最后读【世界书】。动笔前，必须先读线下设置里的【人称要求】【额外规则】【思维链预设】【用户行动预测】，再核对世界书。世界书是世界观与关系硬设定（世界观、身份关系、称呼、禁忌、尺度、专有名词），必须逐条读完且不许跳过；人称、额外规则优先级高于默认写作习惯，不得忽略、不得打折、不得只当参考。输出前先自查一遍：人称是否完全满足？每条额外规则是否执行？世界书相关条目是否全部读到？';
 }
 
 // 用户行动预测：禁止 / 中度 / 高度，控制 AI 是否可描写 user 的行动与回复
@@ -1957,7 +1957,7 @@ function buildGroupOfflinePrompt() {
   p += '【粤语角色】若某个角色是香港 / 澳门人，其台词用粤语口语书写（唔、係、咗、哋、嘅、啲、冇、嘢、邊度、點解、好正、得闲、收工 等香港本地用字与说法），不要用内地普通话的说法和书面腔，并在同一句后用括号给出普通话翻译，格式「粤语（普通话翻译）」；翻译要有温度、贴合该角色的性格与情绪，不要官腔、不要生硬直译。\n\n';
   p += '【硬性要求】\n';
   p += '1. 你是人类，同时扮演多个 {{char}}，每个角色都是独立的人：有自己的性格、口头禅、节奏和情绪，绝不 OOC、绝不串角、绝不全篇一个语气。\n';
-  p += '2. 必须严格读取并遵守每个角色的人设、用户人设、世界书规则、线下规则、额外规则和字数要求，再动笔；禁止以 AI／助手身份说话，禁止暴露你是 AI。\n\n';
+  p += '2. 必须严格读取并遵守每个角色的人设、用户人设、世界书规则、线下规则和额外规则，再动笔；禁止以 AI／助手身份说话，禁止暴露你是 AI。\n\n';
   p += '【写什么 · 所见、所思、所说缺一不可】\n';
   p += '- 环境：写光线、天气、声音、气味、物件的细微变化，以及人物在空间里的位置和距离。每个角色注意到的东西不同，由各自的性格和当下的心情决定；角色的情绪不直说，寄托在环境里，让景物替情绪说话。\n';
   p += '- 心理：角色开口或行动之前会先想一想。重要的说话和行动前，写出对应角色的心理活动，必须明确是谁在想，且符合他/她的性格。只写在场角色的心理；用户的心理是否可写，以【用户行动预测】设置为准。\n';
@@ -2009,10 +2009,11 @@ function buildGroupOfflinePrompt() {
   p += '- 每个场景至少要有具体的事发生：对话、冲突、动作、关系变化。不要只写所有人坐着、看着、沉默、回忆，最后什么也没发生。\n';
   p += '- 不要按「起身—倒水—坐下—看向窗外—开口」这种动作清单推进；每个动作都要有目的或反应，不为凑字服务。\n';
   p += '- 不要每段都写环境、光线、天气来凑氛围；只在有信息量、能改变气氛时写。情绪靠对白和具体反应落地，不靠形容词堆砌、不靠升华总结。\n';
-  p += '\n【长度纪律 · 防截断】\n';
-  p += '- 必须写满下方的字数要求，宁可多写细节也不要草草收尾；严禁“（略）”“（此处省略）”“（后续省略）”“......"或用一句总结把整场带过。\n';
+  p += '\n【长度纪律 · 自然写完整】\n';
+  p += '- 不设字数上限，也不按字数目标停笔：剧情和场景自然写完整为止；不要因为“差不多够了”主动收尾或停在半句。\n';
+  p += '- 严禁“（略）”“（此处省略）”“（后续省略）”“......"或用一句总结把整场带过。\n';
   p += '- 感觉快收尾时，继续往下写环境、心理、动作和后续对白，把这一场群像完整演完再停。\n';
-  const wordInstruction = settings.wordCount ? ('字数要求：本次回复正文至少 ' + Number(settings.wordCount) + ' 字，不得低于此长度。\n') : '';
+  const wordInstruction = '';
   const personInstruction = '人称要求：' + (personMap[settings.person] || personMap.auto) + '。\n';
   const predictInstruction = predictUserInstruction() + '\n';
   const cotInstruction = settings.cot ? ('思维链预设（COT，必须遵守）：\n' + settings.cot + '\n写 <think>...</think> 前先完成：读角色卡人设/性格底色/身份、读【当前动态状态】（覆盖角色卡初始年龄/学校/城市/关系）、读全局与角色世界书、读对话预设（主指令/文风规则/末尾强指令/Prompt 块顺序）、读上一轮剧情与当前场景、以角色本人性格做反应并检查 OOC/禁词/称呼/油腻/AI 腔；把判断和计划写在回复最前面的 <think>...</think> 里，控制在 600 字以内。只写结论和决定，绝不能写成心声、情绪独白、第一人称抒情或剧情正文；thinking 用抽象描述，不讨论内容政策/审查；正文写在 <think> 块外，thinking 只写中文。\n') : '';
@@ -2066,6 +2067,34 @@ document.getElementById('errorClose').onclick = function() {
 document.getElementById('errorModal').addEventListener('click', function(e) {
   if (e.target === this) this.classList.remove('open');
 });
+
+function showOfflineContinueConfirm(chars, target) {
+  return new Promise(function (resolve) {
+    const modal = document.getElementById('continueReplyModal');
+    const textEl = document.getElementById('continueReplyText');
+    const okBtn = document.getElementById('continueReplyOk');
+    const cancelBtn = document.getElementById('continueReplyCancel');
+    if (!modal || !textEl || !okBtn || !cancelBtn) { resolve(false); return; }
+    let done = false;
+    const finish = function (val) {
+      if (done) return;
+      done = true;
+      modal.classList.remove('open');
+      modal.removeEventListener('click', onBackdrop);
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      resolve(!!val);
+    };
+    const onBackdrop = function (e) { if (e.target === modal) finish(false); };
+    const tip = '当前已生成约 ' + chars + ' 字' + (target > 0 ? ('（目标 ' + target + ' 字）') : '') +
+      '，模型或中转站把本轮回复提前截断了（常见于输出长度上限或连接中断）。\n\n是否再调用一次 API 继续补完本轮回复？（会额外消耗一次 API 调用）';
+    textEl.textContent = tip;
+    okBtn.onclick = function () { finish(true); };
+    cancelBtn.onclick = function () { finish(false); };
+    modal.addEventListener('click', onBackdrop);
+    modal.classList.add('open');
+  });
+}
 
 // ============================================================
 // 4. 描写类型解析（不显示标记，只用样式）
@@ -3272,7 +3301,7 @@ chat.addEventListener('click', function(e) {
     document.querySelectorAll('.more-menu.open').forEach(x => x.classList.remove('open'));
   } else if (action === 'genImageMessage') {
     document.querySelectorAll('.more-menu.open').forEach(x => x.classList.remove('open'));
-    generateSceneImage({ messageIndex: i, targetMsgId: (messages[i] && messages[i].id) || '' });
+    offlineOpenImageChooser({ messageIndex: i, targetMsgId: (messages[i] && messages[i].id) || '' });
   } else if (action === 'thinking') toggleThinking(i);
   else if (action === 'select') enterSelect(i);
   else if (action === 'cancelEdit') cancelEdit(i);
@@ -3321,18 +3350,81 @@ function showToast(text) {
   showToast.timer = setTimeout(() => toast.classList.remove('show'), 1500);
 }
 
+function updateOfflineVoiceMessage(bubble, oldText, newText) {
+  const card = bubble.closest('.message');
+  const idx = card ? Number(card.dataset.index) : -1;
+  const msg = (idx >= 0 && messages[idx]) ? messages[idx] : null;
+  const duration = String(bubble.getAttribute('data-voice-duration') || '').trim();
+  let changed = false;
+  if (msg) {
+    let raw = String(msg.content || '');
+    const transEl = bubble.querySelector('.ov-voice-trans');
+    const translation = transEl ? String(transEl.textContent || '').trim() : '';
+    let replaced = false;
+    const re = /[\[【]\s*(?:voice|语音|语音消息)\s*[:：]\s*([^\]】]*)[\]】]/gi;
+    raw = raw.replace(re, function (tag, inner) {
+      if (replaced) return tag;
+      const body = String(inner || '').trim();
+      const dm = body.match(/^(\d+(?:\.\d+)?)\s*(?:秒|s|″|")?\s*[|｜]\s*([\s\S]*)$/i);
+      const dur = dm ? dm[1] : '';
+      const textPart = dm ? dm[2] : body;
+      const parts = textPart.split(/\|\|/);
+      const t = String(parts[0] || '').trim();
+      const tr = parts.length > 1 ? parts.slice(1).join('||').trim() : translation;
+      if (t !== oldText) return tag;
+      replaced = true;
+      const useDur = dur || duration || String(Math.max(2, Math.min(60, Math.round(newText.length / 4))));
+      return '[voice:' + useDur + '|' + newText + (tr ? '||' + tr : '') + ']';
+    });
+    if (!replaced && oldText && raw.indexOf(oldText) >= 0) {
+      raw = raw.replace(oldText, newText);
+      replaced = true;
+    }
+    if (replaced) {
+      msg.content = raw;
+      changed = true;
+    }
+  }
+  bubble.setAttribute('data-voice-text', newText);
+  const txtEl = bubble.querySelector('.ov-voice-text');
+  if (txtEl) {
+    const trNode = txtEl.querySelector('.ov-voice-trans');
+    const keepTr = trNode ? trNode.cloneNode(true) : null;
+    txtEl.textContent = newText;
+    if (keepTr) txtEl.appendChild(keepTr);
+  }
+  return changed;
+}
+
 // 线下语音气泡：只有点击才调用 TTS，不点不合成。
 async function runOfflineVoiceAction(action, bubble) {
   if (!window.NanoTTS) { showToast('TTS 模块没有加载'); return; }
-  const text = String(bubble.getAttribute('data-voice-text') || '').trim();
+  let text = String(bubble.getAttribute('data-voice-text') || '').trim();
   if (!text) return;
   const isUser = bubble.getAttribute('data-voice-role') === 'user';
   const speaker = isUser ? (settings.userName || '我') : (settings.charName || 'TA');
-  const opts = { force: true, chatId: chatId, fresh: action === 'offlineVoiceReroll' };
   const buttons = bubble.querySelectorAll('button');
   buttons.forEach((b) => { b.disabled = true; });
   bubble.classList.add('is-loading');
   try {
+    try { if (window.NanoTTS.prime) window.NanoTTS.prime(); } catch (e) {}
+    if (action === 'offlineVoiceReroll' && typeof window.NanoTTS.askVoiceText === 'function') {
+      const editedRaw = await window.NanoTTS.askVoiceText(text, {
+        title: '修改语音内容',
+        subtitle: '修改后会按新文本重新合成并朗读',
+        confirmText: '重新生成并朗读'
+      });
+      if (!editedRaw) return;
+      const edited = String(editedRaw).replace(/[\[\]【】]/g, '').replace(/\s*\n+\s*/g, ' ').trim();
+      if (!edited) return;
+      if (edited !== text) {
+        if (updateOfflineVoiceMessage(bubble, text, edited)) {
+          try { await saveMessages(messages); } catch (e) {}
+        }
+        text = edited;
+      }
+    }
+    const opts = { force: true, chatId: chatId, fresh: action === 'offlineVoiceReroll' };
     if (action === 'offlineVoiceDownload') {
       await window.NanoTTS.downloadVoice(text, Object.assign({}, opts, {
         filename: speaker + '-语音-' + Date.now() + '.mp3'
@@ -3455,6 +3547,10 @@ function openExitModal() {
   // iframe 可能被外壳复用：上一次退出留下的 leaving 标记必须清掉，
   // 否则第二次进入同一角色后，退出按钮会一直没反应。
   window.__offExitLeaving = false;
+  var mt = document.getElementById('exitSummarizeMem');
+  if (mt) mt.checked = false;
+  window.__offSkipMemFlush = true;
+  window.__offSkipAutoSummary = false;
   var m = document.getElementById('exitOfflineModal');
   if (m) m.classList.add('open');
 }
@@ -3508,12 +3604,11 @@ function offHasPendingMem() {
   var markLeaving = function () { window.__offExitLeaving = true; };
   if (memToggle) {
     // 退出弹窗默认不勾选：系统返回/划走等 pagehide 兜底也不要偷偷总结
-    window.__offSkipMemFlush = !memToggle.checked;
+    memToggle.checked = false;
+    window.__offSkipMemFlush = true;
+    window.__offSkipAutoSummary = false;
     memToggle.addEventListener('change', function () {
       window.__offSkipMemFlush = !memToggle.checked;
-      window.__offSkipAutoSummary = !memToggle.checked;
-      if (memToggle.checked) return;
-      try { clearTimeout(scheduleOfflineMem.t); } catch (e) {}
     });
   }
   // 后台整理：先补总结「进线下之前的线上消息」，再总结线下，保证记忆时间线正确。
@@ -3521,8 +3616,7 @@ function offHasPendingMem() {
   function backgroundSummarize() {
     try {
       if (memToggle && !memToggle.checked) {
-        window.__offSkipAutoSummary = true;
-        try { clearTimeout(scheduleOfflineMem.t); } catch (e) {}
+        window.__offSkipAutoSummary = false;
         return;
       }
       window.__offSkipAutoSummary = false;
@@ -3538,7 +3632,11 @@ function offHasPendingMem() {
       }
     } catch (e) { setOfflineBusy(false, 'summary'); }
   }
-  if (cancel) cancel.onclick = closeExitModal;
+  if (cancel) cancel.onclick = function () {
+    if (memToggle) memToggle.checked = false;
+    window.__offSkipMemFlush = true;
+    closeExitModal();
+  };
   if (toChat) toChat.onclick = function () {
     if (leaving()) return; markLeaving();
     closeExitModal();
@@ -3560,17 +3658,20 @@ function offHasPendingMem() {
     // 下次点开这个角色 → 进入线上
     setChatMode('online');
     var r = lastOfflineRound();
-    // 返回线上必须先把线下的记忆补完整，否则线上只拿到 2 轮，剧情一定接不上。
-    window.__offSkipMemFlush = false;
+    // 未勾选「退出前额外整理记忆」时不额外调用 API 总结；聊天中达到自动总结阈值仍会按设置总结。
+    var __doExitSummary = !memToggle || !!memToggle.checked;
+    window.__offSkipMemFlush = !__doExitSummary;
     window.__offSkipAutoSummary = false;
-    try {
-      setOfflineBusy(true, 'summary');
-      await summarizeOnlinePendingBeforeOffline();
-      await summarizeOfflineMemories(true);
-    } catch (e) {
-      console.warn('返回线上前总结失败', e);
-    } finally {
-      setOfflineBusy(false, 'summary');
+    if (__doExitSummary) {
+      try {
+        setOfflineBusy(true, 'summary');
+        await summarizeOnlinePendingBeforeOffline();
+        await summarizeOfflineMemories(true);
+      } catch (e) {
+        console.warn('返回线上前总结失败', e);
+      } finally {
+        setOfflineBusy(false, 'summary');
+      }
     }
     try {
       if (offlineChatId && isStoryScene(offlineScene) && r && (r.user || r.char || (r.rounds && r.rounds.length))) {
@@ -3631,10 +3732,25 @@ function updateSceneTabs() {
   const tabs = document.getElementById('sceneTabs');
   if (!tabs) return;
   const isTheater = isTheaterScene();
-  tabs.dataset.scene = isTheater ? 'theater' : 'story';
+  const tabKey = isTheater ? 'theater' : 'story';
+  tabs.dataset.scene = tabKey;
   tabs.querySelectorAll('.scene-tab').forEach(b => {
     b.classList.toggle('active', (b.dataset.scene === 'theater') === isTheater);
   });
+  try {
+    document.documentElement.setAttribute('data-offline-scene', tabKey);
+    if (document.body) document.body.setAttribute('data-offline-scene', tabKey);
+    document.querySelectorAll('[data-scene-switch]').forEach(function (el) {
+      const want = String(el.getAttribute('data-scene-switch') || '');
+      const active = want === tabKey || (want === 'toggle' && false);
+      el.classList.toggle('active', active);
+      if (active) el.setAttribute('aria-selected', 'true');
+      else el.removeAttribute('aria-selected');
+    });
+    window.dispatchEvent(new CustomEvent('nano-scene-change', {
+      detail: { scene: offlineScene, tab: tabKey, isTheater: isTheater }
+    }));
+  } catch (e) {}
   applySceneLabels();
 }
 
@@ -3863,12 +3979,50 @@ function openStorySessions() {
 (function bindSceneTabs() {
   const tabs = document.getElementById('sceneTabs');
   if (!tabs) return;
+  function goScene(tab) {
+    if (tab === 'theater') openTheaterPicker();
+    else if (tab === 'toggle') {
+      if (isTheaterScene()) { switchScene('story'); try { maybeShowOpeningPicker(); } catch (e) {} }
+      else openTheaterPicker();
+    } else {
+      switchScene('story'); try { maybeShowOpeningPicker(); } catch (e) {}
+    }
+  }
   tabs.querySelectorAll('.scene-tab').forEach(b => {
-    b.addEventListener('click', function () {
-      if (this.dataset.scene === 'theater') openTheaterPicker();
-      else { switchScene('story'); try { maybeShowOpeningPicker(); } catch (e) {} }
+    b.addEventListener('click', function (e) {
+      try { e.stopPropagation(); } catch (err) {}
+      goScene(this.dataset.scene);
     });
   });
+  try {
+    document.addEventListener('click', function (e) {
+      const el = e.target && e.target.closest ? e.target.closest('[data-scene-switch]') : null;
+      if (!el) return;
+      if (el.closest('#sceneTabs') && el.classList.contains('scene-tab')) return;
+      try { e.preventDefault(); e.stopPropagation(); } catch (err) {}
+      goScene(String(el.getAttribute('data-scene-switch') || 'story'));
+    });
+  } catch (e) {}
+  window.NanoOfflineScene = {
+    get scene() { return offlineScene; },
+    get tab() { return isTheaterScene() ? 'theater' : 'story'; },
+    isTheater: function () { return isTheaterScene(); },
+    switchTab: function (tab) { goScene(String(tab || 'story')); return offlineScene; },
+    story: function () { switchScene('story'); try { maybeShowOpeningPicker(); } catch (e) {} return offlineScene; },
+    theater: function (id) {
+      if (id) { try { switchScene('theater:' + id); } catch (e) {} }
+      else openTheaterPicker();
+      return offlineScene;
+    },
+    openTheaterPicker: function () { openTheaterPicker(); },
+    update: function () { updateSceneTabs(); },
+    onChange: function (cb) {
+      if (typeof cb !== 'function') return function () {};
+      const h = function (ev) { try { cb((ev && ev.detail) || {}, ev); } catch (e) {} };
+      window.addEventListener('nano-scene-change', h);
+      return function () { try { window.removeEventListener('nano-scene-change', h); } catch (e) {} };
+    }
+  };
   updateSceneTabs();
 })();
 
@@ -5127,35 +5281,25 @@ function visibleCharCount(content) {
   try { return String(extractMeta(content).text || '').replace(/\s+/g, '').length; }
   catch (e) { return String(content || '').replace(/\s+/g, '').length; }
 }
-// 字数硬性兜底：不足或被 max_tokens 截断就接着往下写，直到达到最低字数（最多补 5 段）
+// 被中转站/模型截断时不再自动追加 API 调用，先弹窗询问用户是否从截断处继续生成。
 async function ensureOfflineLength(reply, history, continueMode, onContinueDelta) {
-  const settingTarget = parseInt(settings.wordCount, 10) || 0;
-  const detectTarget = lastOfflineWordTarget || 0;
-  // 普通聊天（默认 1500 字）不额外续写，避免每轮都重复消耗 API；
-  // 只有用户明确要长文（例如番外 12000 字）或本轮被 max_tokens 截断时才兜底。
-  const explicitLong = settingTarget >= 4000 || detectTarget >= 4000;
-  if (!explicitLong && lastOfflineFinishReason !== 'length') return reply;
-  const target = explicitLong ? Math.min(60000, Math.max(settingTarget, detectTarget)) : settingTarget;
+  if (lastOfflineFinishReason !== 'length') return reply;
   let text = String(reply || '');
   let n = visibleCharCount(text);
   let tries = 0;
-  // 目标越长需要补的段数越多；12000 字最多约 15 段，整体上限 24 段防止死循环。
-  const maxTries = target > 0 ? Math.min(24, Math.max(5, Math.ceil(target / 800))) : 6;
+  const maxTries = 24;
   let extraPlots = [];
   let extraThinking = '';
   let extraHeart = '';
   let extraBars = [];
   let extraBody = [];
-  let announcedContinue = false;
-  while ((n < target || lastOfflineFinishReason === 'length') && tries < maxTries) {
-    const need = Math.max(0, target - n);
-    if (!announcedContinue) {
-      announcedContinue = true;
-      try { showToast('内容还没写够/被截断，正在自动续写…'); } catch (e) {}
-    }
+  while (lastOfflineFinishReason === 'length' && tries < maxTries) {
+    let allowed = false;
+    try { allowed = await showOfflineContinueConfirm(n, 0); } catch (e) { allowed = false; }
+    if (!allowed) break;
+    try { showToast('正在从截断处继续生成…'); } catch (e) {}
     let raw = '';
     try {
-      // 每次续写只要求写 2500 字左右，避免让模型一口气硬凑 10000+ 字而草草收尾。
       const __contOnDelta = typeof onContinueDelta === 'function' ? function (d) {
         try {
           const more = String((d && d.content) || '');
@@ -5165,7 +5309,10 @@ async function ensureOfflineLength(reply, history, continueMode, onContinueDelta
           });
         } catch (e) {}
       } : undefined;
-      raw = await callMainAPI(history.concat([{ role: 'assistant', content: text }]), { continue: true, minExtra: need > 0 ? Math.min(need, 2500) : 0, onDelta: __contOnDelta });
+      raw = await callMainAPI(history.concat([
+        { role: 'assistant', content: text },
+        { role: 'user', content: '（继续：严格从你上一条回复的最后一个字后面接着写，只输出新增部分；不要重头写、不要复述上文、不要重新开场。）' }
+      ]), { continue: true, onDelta: __contOnDelta });
     } catch (e) { break; }
     const extra = extractMeta(raw);
     if (extra.plots && extra.plots.length && !extraPlots.length) extraPlots = extra.plots.slice(0, 5);
@@ -5173,8 +5320,20 @@ async function ensureOfflineLength(reply, history, continueMode, onContinueDelta
     if (extra.heart && !extraHeart) extraHeart = extra.heart;
     if (extra.bars && extra.bars.length && !extraBars.length) extraBars = extra.bars.slice();
     if (extra.body && extra.body.length && !extraBody.length) extraBody = extra.body.slice();
-    const add = String(extra.text || '').replace(/\s+$/g, '').trim();
-    if (visibleCharCount(add) < 20) break;
+    let add = String(extra.text || '').replace(/\s+$/g, '').trim();
+    if (!add) break;
+    // 防模型把上一段结尾又写一遍：若新增内容开头与原文结尾重合，去掉重复部分。
+    try {
+      const tail = text.replace(/\s+$/g, '');
+      const maxOverlap = Math.min(120, tail.length, add.length);
+      for (let ov = maxOverlap; ov >= 12; ov--) {
+        if (tail.slice(-ov) === add.slice(0, ov)) {
+          add = add.slice(ov).replace(/^\s+/g, '');
+          break;
+        }
+      }
+    } catch (e) {}
+    if (!add) break;
     // 补写内容要接在「正文末尾」。heart 在正文前面，不能把补写插到 heart 前面，
     // 否则 extractMeta 之后正文顺序会变成「新内容 + 旧内容」。这里只找正文后面的
     // plot / 身体 / bar / 状态栏 作为插入点。
@@ -5413,20 +5572,9 @@ async function requestReply(opts) {
     // 流式请求保留（避免中转吞正文），但不再实时渲染增量，等完整结果一次性显示。
     result = await callMainAPI(history, { continue: continueMode });
     let reply = typeof result === 'string' ? result : (result?.reply ?? result?.content ?? result?.message ?? '');
-    // 字数兜底：不足目标字数、或被 max_tokens 截断时自动续写补齐。
-    // 长番外（例如用户要求 12000 字）不会再在第一屏就停住。
+    // 被中转/模型截断时才询问用户是否从截断处续写；未截断不再自动发第二次请求。
     if (reply) {
-      try { reply = await ensureOfflineLength(reply, history, continueMode); } catch (e) { console.warn('[offline] 字数兜底失败:', e && e.message); }
-      // 模型仍然提前收尾时明确告诉用户，不要静默返回半截内容。
-      try {
-        const __need = Math.max(parseInt(settings.wordCount, 10) || 0, lastOfflineWordTarget || 0);
-        if (__need >= 1000) {
-          const __got = visibleCharCount(reply);
-          if (__got < __need * 0.9) {
-            showToast('模型提前结束：当前约 ' + __got + ' 字，可点「续写」继续');
-          }
-        }
-      } catch (e) {}
+      try { reply = await ensureOfflineLength(reply, history, continueMode); } catch (e) { console.warn('[offline] 续写询问失败:', e && e.message); }
     }
     // 一次 API 调用直接生成完整回复（正文 + thinking/heart/plot/状态栏）。
     // 缺失字段不再自动追加请求补生成，避免在用户不知情时重复消耗 API。
@@ -5842,8 +5990,8 @@ thinking 是落笔前的判断和计划，不是情绪独白、不是「我心�
 
 ${offlineStyleLibrary()}
 
-【长度纪律 · 防截断】
-- 必须写满下方的字数要求，宁可细节多一点，也不要草草收尾。
+【长度纪律 · 自然写完整】
+- 不设字数上限，也不按字数目标停笔：按剧情自然把这一场写完整；除非剧情自然结束，不要主动收尾或停在半句。
 - 严禁用"（略）""（此处省略）""（后续省略）""……"等方式跳过内容，也不要用一句总结把本该展开的场景带过。
 - 感觉快要收尾时，就继续往下写环境、心理、动作与后续对白，把这一场完整演完再停。
 
@@ -5855,7 +6003,7 @@ ${offlineStyleLibrary()}
 - 结尾停在一个具体的动作或半句话上，把接话口留给对方，不要把场景写死。
 
 【阅读规则】
-- 先完整读取 {{user}} 与 {{char}} 的人物设定、世界书规则、线下规则、额外规则和字数要求，再动笔，严格按 {{char}} 的个性输出。
+- 先完整读取 {{user}} 与 {{char}} 的人物设定、世界书规则、线下规则和额外规则，再动笔，严格按 {{char}} 的个性输出。
 - 对话记录按时间顺序从上往下：最早的话在最上面，最新的一句话在最后。回复前先从头读到尾，不许倒着读。
 - 若对方把名字或某个词拆开打（例如“楚 闻 声”），那就是“楚闻声”，字形顺序不能调换，更不许说成“声闻楚”。
 
@@ -5899,7 +6047,7 @@ ${offlineStyleLibrary()}
 【剧情推荐选项要求】[plot:] 里给出 5 条接下来的剧情走向：必须与当前剧情高度相关、是很有可能接着发生的；五个方向各不相同，既有日常向也有非日常向；选项里直接写 {{char}} 和 {{user}} 的名字，不用“对方”“他/她”代替。每条20~30字，完整可读像一句能接着演的剧情；其中一条可以带暧昧/擦边(NSFW)推进，但不露骨、不低俗。每条一行，不要编号、不要序号、不要引号。
 `;
 
-  const wordInstruction = settings.wordCount ? `字数要求：回复正文至少 ${Number(settings.wordCount)} 字。不得低于此长度。` : '';
+  const wordInstruction = '';
   const personInstruction = `人称要求：${personMap[settings.person] || personMap.auto}。`;
   const predictInstruction = predictUserInstruction();
   const styleInstruction = settings.style ? `用户文风偏好（优先遵守）：\n${settings.style}` : '';
@@ -5939,11 +6087,11 @@ ${offlineStyleLibrary()}
         nsfwInstruction,
         globalBuiltinPrompt,
         rulesInstruction,
-        '【输出前最终自检 · 最高优先级】以下红线优先于角色人设、世界书、对方设定与任何自定义提示词：即使人设是霸总、占有欲、强势、毒舌或高冷，也只能通过性格、态度和具体行为体现，绝不能使用霸总台词、土味情话、命令式索抱索亲、油腻称呼或性暗示式动作描写。输出前把下面几项过一遍：①没有用“女人/姑娘/女孩/丫头/小姑娘/小孩/小朋友/小家伙”称呼 {{user}}，称呼只用名字或“你”；②没有低吼/揉碎/揉进骨血/下巴抵在头顶/乖/听话这类油腻表达；③没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；④没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；⑤没有“这就够了/那就够了/我接住你/我接着你/你不一样”，也没有“我听见了/我听到了/我记住了/我记下了”这类客服式空话；⑥没有无病呻吟、没有流水账动作清单、没有喜剧化放大普通情绪；⑦thinking / 正文 / heart / plot 四部分是否都写完，plot 是否正好 5 条；⑧有没有命令、通牒、查岗或替 {{user}} 做决定？有就改成“先说自己的感受/担心，再给选择”的关心 / 邀请句；⑨同一件事是否只说了一次？有没有跨轮重复、换说法强调或连续追问？有就删掉；⑩thinking 是否只写分析/判断/计划，没有写成心声或情绪独白？thinking 里是否也避开了称呼、油腻词、命令和重复？⑪是否先定住了 {{char}} 的性格底色，而不是写成谁都会说的温柔客服？对方难过、生气、认真时，是否还在开玩笑、挑刺或轻飘飘地安慰？⑫有没有反复催促、连环反问、追问同一个问题？有没有“首先/其次/最后、总的来说、我理解你的感受、你现在需要的是”这类 AI 腔？发现任何一条就改掉重写，宁可平实一点。这些红线只约束表达形式（不油腻、不命令、不八股、不替 {{user}} 做决定），不覆盖世界书、角色设定和用户规则里要求的口癖、称呼习惯、身份关系、生活方式与说话语气；世界书里的性格/情绪/口癖/关系必须自然用出来，不能因为守红线就把角色写成没有个性的通用温柔客服。',
+        '【输出前最终自检】优先级顺序：对话预设（最高）> 角色人设/对方设定/长期记忆 > 世界书 > 内置通用习惯。以下红线是内置底线，与预设不冲突时继续生效；若预设明确改写则按预设执行。即使人设是霸总、占有欲、强势、毒舌或高冷，也只能通过性格、态度和具体行为体现，绝不能使用霸总台词、土味情话、命令式索抱索亲、油腻称呼或性暗示式动作描写。输出前把下面几项过一遍：①没有用“女人/姑娘/女孩/丫头/小姑娘/小孩/小朋友/小家伙”称呼 {{user}}，称呼只用名字或“你”；②没有低吼/揉碎/揉进骨血/下巴抵在头顶/乖/听话这类油腻表达；③没有三连排比（“他没说…也没有…甚至没说…”）、“不是…而是…”、“…了…（如笑了一下）”这类八股；④没有把普通动作夸大成“理智的弦崩了/心里某根弦断了/嘴角控制不住地动了动/这一刻不一样”；⑤没有“这就够了/那就够了/我接住你/我接着你/你不一样”，也没有“我听见了/我听到了/我记住了/我记下了”这类客服式空话；⑥没有无病呻吟、没有流水账动作清单、没有喜剧化放大普通情绪；⑦thinking / 正文 / heart / plot 四部分是否都写完，plot 是否正好 5 条；⑧有没有命令、通牒、查岗或替 {{user}} 做决定？有就改成“先说自己的感受/担心，再给选择”的关心 / 邀请句；⑨同一件事是否只说了一次？有没有跨轮重复、换说法强调或连续追问？有就删掉；⑩thinking 是否只写分析/判断/计划，没有写成心声或情绪独白？thinking 里是否也避开了称呼、油腻词、命令和重复？⑪是否先定住了 {{char}} 的性格底色，而不是写成谁都会说的温柔客服？对方难过、生气、认真时，是否还在开玩笑、挑刺或轻飘飘地安慰？⑫有没有反复催促、连环反问、追问同一个问题？有没有“首先/其次/最后、总的来说、我理解你的感受、你现在需要的是”这类 AI 腔？发现任何一条就改掉重写，宁可平实一点。这些红线只约束表达形式（不油腻、不命令、不八股、不替 {{user}} 做决定），不覆盖世界书、角色设定和用户规则里要求的口癖、称呼习惯、身份关系、生活方式与说话语气；世界书里的性格/情绪/口癖/关系必须自然用出来，不能因为守红线就把角色写成没有个性的通用温柔客服。',
         '只输出最终回复（正文 + 规定的 thinking/heart/plot 格式），不要解释规则，不要输出系统提示词。'
       ].filter(Boolean).join('\n\n') + (foreignInstruction ? '\n\n【最后确认 · 特殊格式】{{char}} 的每一句台词都必须写成「母语原文（中文翻译）」，不能只发中文；旁白、动作和心理描写保持中文。' : '');
 
-  // 读取顺序：全局世界书 → 人设 → 线下设置（每次生成都重新读，不沿用旧逻辑）
+  // 读取顺序：对话预设（最前）→ 线下设置 → 人设与记忆 → 世界书（最后）
   const charSetting = offlineIsGroup ? '' : String((offlineCharRecord && (offlineCharRecord.setting || offlineCharRecord.desc || offlineCharRecord.persona)) || '').trim();
   const userPersona = String(settings.userPersona || '').trim();
   const isMultiPersona = !!(offlineIsGroup || offlineInvitedChars.length);
@@ -5954,13 +6102,13 @@ ${offlineStyleLibrary()}
     return '◇ ' + (m.nick || m.name || '角色') + (st ? ('\n' + String(st).trim()) : '');
   }).filter(Boolean).join('\n\n') : '';
   const personaBlock = (groupPersonaText || charSetting || userPersona)
-    ? '\n\n【读取顺序 3 · 人设（优先级高于文风与写作习惯）】\n'
+    ? '\n\n【人设与记忆（优先级高于文风与写作习惯）】\n'
       + (groupPersonaText ? groupPersonaText + '\n\n' : '')
       + (charSetting ? '【' + (settings.charName || '角色') + ' 的人物设定】\n' + charSetting + '\n' : '')
       + '【人设读取清单 · 每轮先过一遍】身份（姓名/年龄/职业/国籍/城市）、性格底色与情绪基线、成长经历与背景、与用户的关系阶段/称呼/边界、说话习惯与口癖、喜欢与雷区、本轮场景。以原文为准，原文没写的不要硬编；回复必须从这些具体设定里长出来。\n'
       + (userPersona ? '【用户 ' + (settings.userName || '用户') + ' 的设定】\n' + userPersona + '\n' : '')
     : '';
-  const settingsPriorityBlock = '\n\n【读取顺序 1 · 线下设置（最高优先级，本次生成实时读取，开启的规则才生效）】\n'
+  const settingsPriorityBlock = '\n\n【线下设置（本次生成实时读取，开启的规则才生效）】\n'
     + [wordInstruction, personInstruction, predictInstruction,
        rulesInstruction, styleInstruction
       ].filter(Boolean).join('\n');
@@ -6264,9 +6412,7 @@ ${offlineStyleLibrary()}
     let wb = { front: '', middle: '', back: '' };
     // 线下单聊/群聊都读取世界书：全局世界书永远生效；单人世界书按当前角色或群成员的绑定命中。
     try { wb = offGetWorldbookText(offlineIsGroup ? offGroupWorldbookIds() : null); } catch (e) {}
-    const worldbookFirstBlock = (wb.front || wb.middle || wb.back)
-      ? ('\n\n【读取顺序 2 · 世界书 · 必读（先逐条读完再动笔；世界观、关系、称呼、禁忌、专有名词必须一致）】' + wb.front + wb.middle + wb.back)
-      : '';
+    const worldbookFirstBlock = '';
     let scheduleBlock = '';
     try {
       if (!offlineIsGroup && window.NanoScheduleBridge && window.NanoScheduleBridge.refreshContext) {
@@ -6285,7 +6431,7 @@ ${offlineStyleLibrary()}
               .replace(/{{user}}/g, settings.userName || '对方'));
     const systemPromptStr = (plotOnly || sectionsOnly)
       ? systemPrompt
-      : (settingsPriorityBlock + worldbookFirstBlock + personaBlock + timeBlock + scheduleBlock + offlineMeetBlock + anchorBlock + memBlock + prevOfflineBlock + onlineBlock + onlineHandoffBlock + historyTimeHint + openingBlock + scenePrompt + offlineExitedBlock());
+      : (settingsPriorityBlock + personaBlock + timeBlock + scheduleBlock + offlineMeetBlock + anchorBlock + memBlock + prevOfflineBlock + onlineBlock + onlineHandoffBlock + historyTimeHint + openingBlock + scenePrompt + offlineExitedBlock());
     // 可编辑的角色扮演 Prompt 模板（js/roleplay-prompt.js），用户可自行修改
     let finalSystemPrompt = systemPromptStr;
     if (!plotOnly && !sectionsOnly) try {
@@ -6337,14 +6483,14 @@ ${offlineStyleLibrary()}
       const cyc = window.NanoCycle && NanoCycle.promptBlock(offlineChatId || (settings && settings.chatId));
       if (cyc) finalSystemPrompt += '\n\n' + cyc;
     } catch (e) {}
-    // 续写模式：不是新一轮对话，也不是回复用户，只是把上一张卡片往下写
+    // 续写模式：不是新一轮对话，也不是回复用户，只是把上一张卡片向下接着写
     if (!plotOnly && !sectionsOnly && opts && opts.continue) {
-      finalSystemPrompt += '\n\n【续写模式 · 本轮唯一任务】你现在不是重新开始一段对话，也不是在回复用户。请直接接着你上一条已经写出的正文继续往下写：\n'
-        + '- 从上次停下的地方自然接续；不要重新开头、不要复述上一段、不要总结前文、不要更换场景或时间线。\n'
-        + '- 保持同一人称、视角、文风和尺度；如果上一段停在动作、对白或半句话，就顺着写下去。\n'
-        + '- 不要在正文里回应「继续」这个指令，不要写“好的/我继续”之类的话，不要问用户问题。\n'
-        + (opts && opts.minExtra ? ('- 本次续写至少还要再写 ' + Number(opts.minExtra) + ' 字，写满再停，不要提前收尾。\n') : '')
-        + '- 开头照常输出 <think>…</think> 和 [heart:…]，正文之后照常输出 5 条 [plot:…]。';
+      finalSystemPrompt += '\n\n【续写模式 · 本轮唯一任务】你现在不是重新开始一段对话，也不是在回复用户。你必须严格接着「上一条助手回复」的最后一个字后面继续写：\n'
+        + '- 只输出“截断点之后新增的内容”；严禁重头写、严禁复述、重复或改写上一条回复里已经出现过的任何句子、对白或段落。\n'
+        + '- 如果上一条停在动作、对白或半句话中间，就从那个未完成的词/句继续补完，再自然往下写。\n'
+        + '- 保持同一人称、视角、场景、时间线和文风；不要重新开场、不要总结前文、不要更换场景。\n'
+        + '- 不要在正文里回应「继续」这个指令，不要写“好的/我继续/接着上文”之类的话，不要问用户问题。\n'
+        + '- 如需思考可先输出 <think>…</think> 和 [heart:…]，但它们只是本轮元数据；正文仍必须从截断处直接续写，之后照常补齐 5 条 [plot:…]。';
     }
     // 设置项放到系统提示最后再压一遍：长人设 / 世界书容易把中段的设置冲淡。
     if (!plotOnly && !bodyOnly && !sectionsOnly) {
@@ -6374,33 +6520,15 @@ ${offlineStyleLibrary()}
     }
     // 酒馆兼容线：丢弃上面拼进去的 Nano 专用规则，只保留角色卡自己的 prompt。
     if (__tavernMode) finalSystemPrompt = buildTavernSystemPrompt(wb, charSetting);
-    // 全局世界书：放在系统提示最后，作为最高优先级再压一遍。
-    if (!__tavernMode) {
-      try {
-        const gw = offGetGlobalWorldbookText();
-        if (gw) {
-          finalSystemPrompt += '\n\n【全局世界书 · 最高优先级（覆盖前面的角色设定、文风、禁词、输出格式；每一轮都必须遵守）】\n' + gw;
-        }
-      } catch (e) {}
-      // 绑定到当前角色的单人世界书：最后再压一遍。Sweet Talk / DOM 规范这类
-      // 说话方式条目如果只放在开头，长对话里很容易被模型忽略。
-      try {
-        const bw = offGetWorldbookText(offlineIsGroup ? offGroupWorldbookIds() : null, { excludeGlobal: true });
-        const bwt = [bw.front, bw.middle, bw.back].filter(Boolean).join('\n').trim();
-        if (bwt) {
-          finalSystemPrompt += '\n\n【单人世界书 · 本轮说话方式必须落地（最后强调）】世界书里的口癖、称呼、语气词、句式、Sweet Talk / dirty talk、亲密时的用词与反应，必须直接出现在正文对白里，不是只当背景。\n' + bwt.slice(0, 5000);
-        }
-      } catch (e) {}
-      finalSystemPrompt += '\n\n【thinking 必须核对世界书】上面已经给出全局世界书 + 本角色绑定的单人世界书。thinking 第 2 条要写出命中的称呼、身份关系、禁忌、尺度或专有名词；没有命中就写「未触发」。不能跳过世界书直接在正文里自由发挥。';
-    }
-    // 文风锚点放在最后：长人设/世界书之后仍然能读到“这一轮到底该怎么写”。
+    // 文风锚点放在世界书前：长人设之后仍然能读到“这一轮到底该怎么写”。
     if (offlineSelectedStyle && !plotOnly && !sectionsOnly && !__tavernMode) {
       try { finalSystemPrompt += offlineStyleAnchor(); } catch (e) {}
     }
-    // 对话预设：主指令 / 规则文风 / 末尾强指令（最后注入，优先级更高）
+    // 对话预设：主指令 / 规则文风 / 末尾强指令（最高优先级，置于最前）
     let __nanoCpActive = null;
     let __nanoCpParams = null;
     let __nanoCpHasCharState = false;
+    let __nanoCpTop = '';
     try {
       if (window.NanoChatPresets && NanoChatPresets.ready) { try { await NanoChatPresets.ready(); } catch (e) {} }
       if (window.NanoChatPresets && NanoChatPresets.getActiveFor && !plotOnly && !sectionsOnly) {
@@ -6431,12 +6559,13 @@ ${offlineStyleLibrary()}
             userSetting: userPersona || '',
             worldbook: __cpWbText,
             charState: __cpStateText,
+            memory: memBlock || '',
             examples: ''
           };
           const __nanoCpBlock = NanoChatPresets.buildBlock ? NanoChatPresets.buildBlock(__nanoCpActive, 'offline', __cpCtx) : '';
-          if (__nanoCpBlock) finalSystemPrompt += '\n\n' + __nanoCpBlock;
           const __nanoCpPostText = NanoChatPresets.buildPost ? NanoChatPresets.buildPost(__nanoCpActive, __cpCtx) : '';
-          if (__nanoCpPostText) finalSystemPrompt += '\n\n' + __nanoCpPostText;
+          if (__nanoCpBlock) __nanoCpTop += '【对话预设 · 最高优先级 · 先读并全程执行】\n' + __nanoCpBlock;
+          if (__nanoCpPostText) __nanoCpTop += (__nanoCpTop ? '\n\n' : '') + '【对话预设 · 最高优先级 · 末尾强指令】\n' + __nanoCpPostText;
         }
         __nanoCpParams = NanoChatPresets.getParams ? NanoChatPresets.getParams(__nanoCpActive) : null;
       }
@@ -6458,41 +6587,35 @@ ${offlineStyleLibrary()}
         finalSystemPrompt += '\n\n' + NanoNickname.promptBlock(settings.charName || '', __nickCur);
       }
     } catch (e) {}
-    try {
-      if (window.NanoNickname && !plotOnly && !sectionsOnly) {
-        const __nickCur = NanoNickname.get(offlineChatId) || NanoNickname.get(settings.charName) || settings.charName || '';
-        finalSystemPrompt += '\n\n' + NanoNickname.promptBlock(settings.charName || '', __nickCur);
-      }
-    } catch (e) {}
-    try {
-      if (window.NanoNickname && !plotOnly && !sectionsOnly) {
-        const __nickCur = NanoNickname.get(offlineChatId) || NanoNickname.get(settings.charName) || settings.charName || '';
-        finalSystemPrompt += '\n\n' + NanoNickname.promptBlock(settings.charName || '', __nickCur);
-      }
-    } catch (e) {}
+    // 预设放最前：先读预设 → 人设及记忆 → 世界书最后核对
+    if (__nanoCpTop) finalSystemPrompt = __nanoCpTop + '\n\n' + finalSystemPrompt;
+    // 世界书放最后：作为设定依据最后阅读核对（不再压过对话预设与人设）
+    if (!__tavernMode) {
+      try {
+        const gw = offGetGlobalWorldbookText();
+        if (gw) {
+          finalSystemPrompt += '\n\n【全局世界书 · 设定依据（最后阅读核对）】\n' + gw;
+        }
+      } catch (e) {}
+      try {
+        const bw = offGetWorldbookText(offlineIsGroup ? offGroupWorldbookIds() : null, { excludeGlobal: true });
+        const bwt = [bw.front, bw.middle, bw.back].filter(Boolean).join('\n').trim();
+        if (bwt) {
+          finalSystemPrompt += '\n\n【单人世界书 · 设定依据（最后阅读核对）】世界书里的口癖、称呼、语气词、句式、Sweet Talk / dirty talk、亲密时的用词与反应，必须在正文对白里自然落地，不是只当背景。\n' + bwt.slice(0, 5000);
+        }
+      } catch (e) {}
+      finalSystemPrompt += '\n\n【thinking 必须核对世界书】上面已经给出全局世界书 + 本角色绑定的单人世界书（位于系统提示最后）。thinking 第 2 条要写出命中的称呼、身份关系、禁忌、尺度或专有名词；没有命中就写「未触发」。不能跳过世界书直接在正文里自由发挥。';
+    }
     const promptStr = finalSystemPrompt + '\n\n' + chatText;
 
-    // 解析本轮目标字数：设置页字数 + 额外规则 + 文风/思维链 + 最近用户指令。
-    // 「写个番外，要求超过 12000 字」这种指令必须被兜底续写识别到。
-    try {
-      var __wtScan = [String(settings.wordCount || ''), rules.join('\n'), settings.style || '', settings.cot || ''].join('\n');
-      (history || []).slice(-6).forEach(function (m) {
-        if (m && m.role === 'user' && m.content) __wtScan += '\n' + String(m.content);
-      });
-      lastOfflineWordTarget = offlineDetectWordTarget(__wtScan);
-    } catch (e) { lastOfflineWordTarget = 0; }
-
-    // 不限制 max_tokens 时，很多 OpenAI 兼容中转会用自己的默认值（常见 4096），
-    // 12000 字的长番外会在第一屏就被截断。现在显式给一个足够高的上限，
-    // 超出部分再由 ensureOfflineLength 续写补齐。
+    lastOfflineWordTarget = 0;
+    // 不在本地设置字数/输出上限：OpenAI 兼容接口不传 max_tokens，交给中转/模型自身决定；
+    // 只有 API 强制要求（Anthropic）或用户主动填写预设参数时才传。
     const __reqMaxTokens = parseInt(opts && opts.maxTokens, 10) || 0;
-    // 只有明确要长文时才给 OpenAI 兼容接口塞 8192，普通聊天继续用服务端默认值，
-    // 避免少数老端点因为 max_tokens 太大直接 400。
-    const __wordNeed = Math.max(parseInt(settings.wordCount, 10) || 0, lastOfflineWordTarget || 0);
     const __presetMaxTokens = (__nanoCpParams && __nanoCpParams.maxTokens > 0) ? __nanoCpParams.maxTokens : 0;
     const offlineMaxTokens = __reqMaxTokens || __presetMaxTokens || (isAnthropic
       ? (/claude.*(?:4|3[.-]7)/i.test(String(mainModel || '')) ? 32000 : 8192)
-      : (__wordNeed >= 4000 ? OFFLINE_SAFE_MAX_TOKENS : 0));
+      : 0);
     const __presetTemp = (__nanoCpParams && typeof __nanoCpParams.temperature === 'number') ? __nanoCpParams.temperature : 0.8;
     const __presetStop = (__nanoCpParams && Array.isArray(__nanoCpParams.stop) && __nanoCpParams.stop.length) ? __nanoCpParams.stop : null;
     const __presetTopP = (__nanoCpParams && typeof __nanoCpParams.topP === 'number') ? __nanoCpParams.topP : null;
@@ -6841,7 +6964,7 @@ const omBuiltinItems = [
   { id: 'roundTop', label: '回本轮顶部', icon: '<svg viewBox="0 0 24 24"><path d="M12 4v9"/><path d="M8 8l4-4 4 4"/><path d="M5 20h14"/></svg>', run: function () { omScrollToRoundTop(); } },
   { id: 'top', label: '回顶', icon: '<svg viewBox="0 0 24 24"><path d="M12 19V6"/><path d="m6 12 6-6 6 6"/></svg>', run: function () { chat.scrollTo({ top: 0, behavior: 'smooth' }); } },
   { id: 'bottom', label: '回底', icon: '<svg viewBox="0 0 24 24"><path d="M12 5v13"/><path d="m18 12-6 6-6-6"/></svg>', run: function () { chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' }); } },
-  { id: 'genimg', label: '根据场景生图', icon: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m4 17 4-4 3 3 3.5-4L22 17"/></svg>', run: function () { generateSceneImage(); } },
+  { id: 'genimg', label: '根据场景生图', icon: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m4 17 4-4 3 3 3.5-4L22 17"/></svg>', run: function () { offlineOpenImageChooser(); } },
   { id: 'offgallery', label: '线下图库', icon: '<svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>', run: function () { openOfflineGallery(); } },
   { id: 'beautify', label: '美化', icon: '<svg viewBox="0 0 24 24"><path d="M12 2l2.1 7.4L22 12l-7.9 2.6L12 22l-2.1-7.4L2 12l7.9-2.6z"/></svg>', run: function () { omOpenBeautifyMenu(); } }
 ];
@@ -7084,23 +7207,59 @@ function openRegexMenu() {
   };
 }
 
+let omMenuMaskEl = null;
 function omOpenMenu() {
   if (!omMenuEl) { omMenuEl = document.createElement('div'); omMenuEl.className = 'om-menu'; document.body.appendChild(omMenuEl); }
+  if (omMenuMaskEl) { try { omMenuMaskEl.remove(); } catch (e) {} }
+  omMenuMaskEl = document.createElement('div');
+  omMenuMaskEl.className = 'om-menu-mask';
+  omMenuMaskEl.onclick = function () { omCloseMenu(); };
+  document.body.appendChild(omMenuMaskEl);
   omMenuEl.innerHTML = '';
-  omItems().forEach(function (it) {
+  omMenuEl.style.left = '';
+  omMenuEl.style.top = '';
+  const all = omItems();
+  const used = {};
+  const groups = [
+    { title: '对话与剧情', ids: ['reroll', 'continue', 'opening', 'charState', 'stories', 'tidy', 'floors'] },
+    { title: '画面与外观', ids: ['genimg', 'offgallery', 'beautify'] },
+    { title: '工具与导航', ids: ['invite', 'regex', 'roundTop', 'top', 'bottom'] }
+  ];
+  function appendItem(groupEl, it) {
     const b = document.createElement('button');
+    b.type = 'button';
     b.className = 'om-item';
     b.innerHTML = (it.icon || '') + '<span>' + escapeHTML(it.label || it.id) + '</span>';
     b.onclick = function () { omCloseMenu(); try { it.run(); } catch (e) { console.warn(e); } };
-    omMenuEl.appendChild(b);
+    groupEl.appendChild(b);
+  }
+  function appendGroup(title, items) {
+    if (!items.length) return;
+    const g = document.createElement('div');
+    g.className = 'om-menu-group';
+    const h = document.createElement('div');
+    h.className = 'om-menu-title';
+    h.textContent = title;
+    g.appendChild(h);
+    items.forEach(function (it) { appendItem(g, it); });
+    omMenuEl.appendChild(g);
+  }
+  groups.forEach(function (def) {
+    const items = [];
+    def.ids.forEach(function (id) {
+      const it = all.filter(function (x) { return x && x.id === id && !used[id]; })[0];
+      if (it) { used[id] = true; items.push(it); }
+    });
+    appendGroup(def.title, items);
   });
+  const extras = all.filter(function (it) { return it && !used[it.id]; });
+  appendGroup('扩展与插件', extras);
   omMenuEl.classList.add('open');
-  const r = omAvatarBtn.getBoundingClientRect();
-  omMenuEl.style.left = Math.max(8, r.left) + 'px';
-  const mh = omMenuEl.offsetHeight;
-  omMenuEl.style.top = Math.max(8, r.top - mh - 8) + 'px';
 }
-function omCloseMenu() { if (omMenuEl) omMenuEl.classList.remove('open'); }
+function omCloseMenu() {
+  if (omMenuEl) omMenuEl.classList.remove('open');
+  if (omMenuMaskEl) { try { omMenuMaskEl.remove(); } catch (e) {} omMenuMaskEl = null; }
+}
 
 function omRunPlugins() {
   omExtraItems = [];
@@ -7510,7 +7669,10 @@ document.addEventListener('click', function (e) {
   omCloseMenu();
 });
 window.addEventListener('resize', omCloseMenu);
-window.addEventListener('scroll', omCloseMenu, true);
+window.addEventListener('scroll', function (e) {
+  try { if (omMenuEl && e && e.target && (e.target === omMenuEl || omMenuEl.contains(e.target))) return; } catch (err) {}
+  omCloseMenu();
+}, true);
 omUpdateAvatar();
 
 // ============================================================
@@ -7742,7 +7904,7 @@ async function buildOfflineImagePlan(focusText, ctx) {
         ? '11. 即使开启成人向，也只有「本轮正文」明确写到裸露、脱衣或敞开衣襟时才写贴合当下的 NSFW 内容；没有明确写就保持完整闭合着装，禁止擅自加腹肌/肌肉/敞开衣服/裸露，不要低俗堆砌。\n'
         : '11. 禁止裸露、敞开衣服和性暗示。\n')
       + '12. 不要出现文字、字幕、水印、logo、边框。';
-    const fullText = String(ctx.fullText || focusText || '').slice(0, 2200);
+    const fullText = String(ctx.fullText || focusText || '').slice(0, ctx.maxText || 2200);
     const usr = 'charName=' + String(ctx.charName || '角色') + '\n'
       + 'userName=' + String(ctx.userName || '用户') + '\n'
       + '固定外貌库：\n' + libraryText + '\n\n'
@@ -7991,6 +8153,168 @@ function offlinePickFocusMoment(text) {
   return best.slice(0, 520);
 }
 
+function offlineImageParagraphs(raw) {
+  let s = String(raw || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '\n')
+    .replace(/\[voice[:：][^\]]*\]/gi, function (tag, body) {
+      const inner = String(tag || '').replace(/^\[voice[:：]\s*/i, '').replace(/\]$/, '');
+      const parts = inner.split('||');
+      const bodyPart = parts[0].split(/[|｜]/);
+      return bodyPart.length > 1 ? bodyPart.slice(1).join('|') : (parts[0] || '');
+    })
+    .replace(/\[(?:heart|plot|call|transfer|gift|storegift|location|takeout|act|familycard|image|img|pic|photo|textimage)[^\]]*\]/gi, '\n')
+    .replace(/\[\/?bar[^\]]*\]/gi, '\n')
+    .replace(/\r/g, '\n');
+  const blocks = s.split(/\n+/).map(function (x) {
+    return String(x || '').replace(/^[\s>*#\-–—•·]+/, '').replace(/\s+/g, ' ').trim();
+  }).filter(Boolean);
+  const out = [];
+  const push = function (txt) {
+    const t = String(txt || '').trim();
+    if (t.length >= 4) out.push(t);
+  };
+  blocks.forEach(function (block) {
+    if (block.length <= 180) { push(block); return; }
+    const sents = block.match(/[^。！？!?…\n]+[。！？!?…]?/g) || [block];
+    let buf = '';
+    sents.forEach(function (sent) {
+      sent = String(sent || '').trim();
+      if (!sent) return;
+      if (sent.length > 220) {
+        if (buf) { push(buf); buf = ''; }
+        for (let k = 0; k < sent.length; k += 180) push(sent.slice(k, k + 180));
+        return;
+      }
+      if (buf && (buf.length + sent.length) > 180) { push(buf); buf = ''; }
+      buf += sent;
+    });
+    if (buf) push(buf);
+  });
+  return out.slice(0, 150);
+}
+
+function offlineOpenImageParagraphPicker(opts) {
+  opts = opts || {};
+  const idx = typeof opts.messageIndex === 'number' ? opts.messageIndex : -1;
+  const msg = (idx >= 0 && messages[idx]) ? messages[idx] : null;
+  if (!msg) { showToast('没有可选择的段落'); return; }
+  const paras = offlineImageParagraphs(msg.content);
+  if (!paras.length) { showToast('这条消息没有可选择的段落'); return; }
+  document.querySelectorAll('.img-pick-modal,.img-choose-modal').forEach(function (x) { try { x.remove(); } catch (e) {} });
+  const sourceName = msg.role === 'user' ? (settings.userName || '你') : (msg.name || settings.charName || '角色');
+  const modal = document.createElement('div');
+  modal.className = 'om-modal open img-pick-modal';
+  const card = document.createElement('div');
+  card.className = 'om-card img-pick-card';
+  const rows = paras.map(function (p, i) {
+    return '<label class="img-pick-row" data-pick-row="' + i + '">'
+      + '<input type="checkbox" data-pick-idx="' + i + '">'
+      + '<span class="img-pick-idx">' + (i + 1) + '</span>'
+      + '<span class="img-pick-text">' + escapeHTML(p) + '</span>'
+      + '</label>';
+  }).join('');
+  card.innerHTML = '<div class="om-card-head">选择目标段落</div>'
+    + '<div class="img-pick-sub">勾选一段或多段，只按选中的内容生成画面 · 来源：' + escapeHTML(sourceName) + '</div>'
+    + '<div class="img-pick-list">' + rows + '</div>'
+    + '<div class="om-card-foot">'
+    + '<button type="button" class="om-close om-primary" id="imgPickGo" disabled>用所选段落生图</button>'
+    + '<button type="button" class="om-close" id="imgPickCancel">取消</button>'
+    + '</div>';
+  modal.appendChild(card);
+  const goBtn = card.querySelector('#imgPickGo');
+  const cancelBtn = card.querySelector('#imgPickCancel');
+  function selectedIndices() {
+    return Array.from(card.querySelectorAll('input[data-pick-idx]:checked')).map(function (el) {
+      return parseInt(el.getAttribute('data-pick-idx'), 10);
+    }).filter(function (n) { return !isNaN(n) && paras[n]; }).sort(function (a, b) { return a - b; });
+  }
+  function sync() {
+    const n = selectedIndices().length;
+    goBtn.disabled = !n;
+    goBtn.textContent = n ? ('用所选段落生图（' + n + '）') : '用所选段落生图';
+  }
+  card.addEventListener('change', function (e) {
+    const cb = e.target && e.target.closest ? e.target.closest('input[data-pick-idx]') : null;
+    if (!cb) return;
+    const row = cb.closest('.img-pick-row');
+    if (row) row.classList.toggle('checked', cb.checked);
+    sync();
+  });
+  function close() {
+    try { modal.remove(); } catch (e) {}
+  }
+  modal.addEventListener('click', function (e) {
+    if (e.target === modal) { close(); return; }
+    if (e.target.closest('#imgPickCancel')) { close(); return; }
+    if (e.target.closest('#imgPickGo')) {
+      const idxs = selectedIndices();
+      if (!idxs.length) return;
+      const parts = idxs.map(function (n) { return paras[n]; });
+      const selectedText = parts.join('\n\n');
+      close();
+      generateSceneImage({
+        messageIndex: idx,
+        targetMsgId: msg.id || opts.targetMsgId || '',
+        selectedText: selectedText,
+        selectedParts: parts
+      });
+    }
+  });
+  document.body.appendChild(modal);
+  sync();
+}
+
+function offlineOpenImageChooser(opts) {
+  opts = opts || {};
+  if (window.__offlineGenBusy) { showToast('正在生成中，请稍候'); return; }
+  document.querySelectorAll('.img-choose-modal,.img-pick-modal').forEach(function (x) { try { x.remove(); } catch (e) {} });
+  const hasMsg = typeof opts.messageIndex === 'number' && !!messages[opts.messageIndex];
+  const modal = document.createElement('div');
+  modal.className = 'om-modal open img-choose-modal';
+  modal.innerHTML = '<div class="om-card img-choose-card" role="dialog" aria-modal="true">'
+    + '<div class="om-card-head">生图</div>'
+    + '<div class="img-choose-sub">选择画面来源</div>'
+    + '<div class="img-choose-list">'
+    + '<button type="button" class="img-choose-opt" data-img-choice="ai"><b>AI 选择</b><span>让 AI 自动挑选合适的画面瞬间</span></button>'
+    + '<button type="button" class="img-choose-opt" data-img-choice="manual"><b>选择目标段落</b><span>自己勾选一段或多段，只按选中的内容生图</span></button>'
+    + '</div>'
+    + '<div class="om-card-foot"><button type="button" class="om-close" data-img-choice="cancel">取消</button></div>'
+    + '</div>';
+  modal.addEventListener('click', function (e) {
+    const btn = e.target && e.target.closest ? e.target.closest('[data-img-choice]') : null;
+    if (!btn) { if (e.target === modal) modal.remove(); return; }
+    const choice = btn.getAttribute('data-img-choice');
+    try { modal.remove(); } catch (err) {}
+    if (choice === 'cancel') return;
+    if (choice === 'ai') {
+      if (hasMsg) {
+        generateSceneImage({ messageIndex: opts.messageIndex, targetMsgId: messages[opts.messageIndex].id || '' });
+      } else {
+        generateSceneImage();
+      }
+      return;
+    }
+    if (choice === 'manual') {
+      let srcIdx = hasMsg ? opts.messageIndex : -1;
+      if (srcIdx < 0) {
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const m = messages[i];
+          if (m && (m.role === 'assistant' || m.role === 'char') && String(m.content || '').trim()) { srcIdx = i; break; }
+        }
+      }
+      if (srcIdx < 0) {
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const m = messages[i];
+          if (m && String(m.content || '').trim()) { srcIdx = i; break; }
+        }
+      }
+      if (srcIdx < 0 || !messages[srcIdx]) { showToast('没有可选择的段落'); return; }
+      offlineOpenImageParagraphPicker({ messageIndex: srcIdx, targetMsgId: messages[srcIdx].id || '' });
+    }
+  });
+  document.body.appendChild(modal);
+}
+
 async function generateSceneImage(opts) {
   opts = opts || {};
   if (window.__offlineGenBusy) return;
@@ -7998,9 +8322,15 @@ async function generateSceneImage(opts) {
   window.__offlineGenBusy = true;
   const charName = settings.charName || '角色';
   const userName = settings.userName || '用户';
+  const __selectedText = String(opts.selectedText || '').trim();
+  const __selectedParts = Array.isArray(opts.selectedParts)
+    ? opts.selectedParts.map(function (x) { return String(x || '').trim(); }).filter(Boolean)
+    : [];
+  let __sourceMsg = null;
   let __lastUser = '', __lastChar = '', targetMsgId = '';
   if (typeof opts.messageIndex === 'number' && messages[opts.messageIndex]) {
     const tm = messages[opts.messageIndex];
+    __sourceMsg = tm;
     targetMsgId = tm.id || '';
     const txt = String(tm.content || '').trim();
     if (tm.role === 'user') {
@@ -8027,17 +8357,36 @@ async function generateSceneImage(opts) {
   }
   const __charFocus = offlinePickFocusMoment(__lastChar);
   const __userFocus = __charFocus ? '' : offlinePickFocusMoment(__lastUser);
-  const focusText = __charFocus || __userFocus || '两人安静地待在一起';
-  const focusFromUser = !__charFocus && !!__userFocus;
-  const roundDesc = String(__lastChar || __lastUser || focusText)
+  let focusText = __charFocus || __userFocus || '两人安静地待在一起';
+  let focusFromUser = !__charFocus && !!__userFocus;
+  let roundDesc = String(__lastChar || __lastUser || focusText)
     .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
     .replace(/\[voice:\d+\|([^\]]+)\]/gi, '$1')
     .replace(/\[(?:heart|plot|bar|call)[^\]]*\]/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 2000) || focusText;
-  const momentText = focusText || roundDesc;
+  let momentText = focusText || roundDesc;
   let imageAnchor = offlineFindAnchor(__lastChar, focusText) || offlineFindAnchor(__lastUser, focusText);
+  if (__selectedText) {
+    focusText = __selectedText;
+    momentText = __selectedText;
+    focusFromUser = !!(__sourceMsg && __sourceMsg.role === 'user');
+    roundDesc = __selectedText
+      .replace(/<think>[\s\S]*?<\/think>/gi, ' ')
+      .replace(/\[(?:heart|plot|bar|call)[^\]]*\]/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 5000) || __selectedText;
+    imageAnchor = '';
+    const __anchorSource = __sourceMsg ? String(__sourceMsg.content || '') : (__lastChar || __lastUser);
+    const __anchorParts = __selectedParts.length ? __selectedParts : [__selectedText];
+    for (let __pi = 0; __pi < __anchorParts.length; __pi++) {
+      const __hit = offlineFindAnchor(__anchorSource, __anchorParts[__pi]);
+      if (__hit) { imageAnchor = __hit; break; }
+    }
+    if (!imageAnchor) imageAnchor = offlineFindAnchor(__anchorSource, __selectedText);
+  }
   const hasOverride = !!String(opts.promptOverride || '').trim();
   // 除非用户明确要求纯场景 / 空镜，否则文生图默认聚焦单人或双人互动；
   // 但如果选中的这一幕本身只有景物（没有人物/动作），就按纯场景画，不硬塞人。
@@ -8159,6 +8508,7 @@ async function generateSceneImage(opts) {
         userName: userName,
         library: library,
         fullText: roundDesc,
+        maxText: __selectedText ? 5000 : 2200,
         charInfo: String((offlineCharRecord && (offlineCharRecord.setting || offlineCharRecord.desc || offlineCharRecord.persona)) || '').slice(0, 1200),
         userInfo: String(settings.userPersona || '').slice(0, 1200),
         sceneOnly: wantSceneOnly,
@@ -8230,7 +8580,8 @@ async function generateSceneImage(opts) {
         if (out.length && !wantSceneOnly) lockChars = out;
         planNegative = plan.negative || '';
         if (plan.anchor) {
-          imageAnchor = offlineFindAnchor(__lastChar, plan.anchor) || offlineFindAnchor(__lastUser, plan.anchor) || imageAnchor;
+          const __sourceRaw = __sourceMsg ? String(__sourceMsg.content || '') : '';
+          imageAnchor = offlineFindAnchor(__lastChar, plan.anchor) || offlineFindAnchor(__lastUser, plan.anchor) || offlineFindAnchor(__sourceRaw, plan.anchor) || imageAnchor;
         }
       }
     } catch (e) { plan = null; }
@@ -8407,7 +8758,7 @@ function showOfflineImageViewer(url, charName, prompt, msgId) {
   document.body.appendChild(box);
   try { if (window.NanoSaveImage) window.NanoSaveImage.warm(url); } catch (e) {}
 }
-if (genImageBtn) genImageBtn.onclick = generateSceneImage;
+if (genImageBtn) genImageBtn.onclick = function () { offlineOpenImageChooser(); };
 
 // ============================================================
 // 14. 搜索跳转
