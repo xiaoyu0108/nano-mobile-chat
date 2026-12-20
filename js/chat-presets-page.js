@@ -318,34 +318,67 @@
     });
   }
 
+  function rxPlacementLabel(pos) {
+    var map = { AI_OUTPUT: 'AI输出', DISPLAY: '显示层', USER_INPUT: '用户输入', SLASH_COMMAND: '斜杠命令' };
+    var arr = Array.isArray(pos) ? pos : [];
+    return arr.map(function (p) { return map[p] || p; }).join('/') || 'AI输出';
+  }
+
+  function rxMetaText(r) {
+    var flags = [];
+    if (r.markdownOnly) flags.push('仅显示');
+    if (r.promptOnly) flags.push('仅提示词');
+    if (r.asBar === true) flags.push('强制状态栏');
+    if (r.asBar === false) flags.push('不识别状态栏');
+    return rxPlacementLabel(r.placement) + (flags.length ? ' · ' + flags.join('/') : '');
+  }
+
   function renderRegex() {
     var wrap = $('cpRegexList');
     if (!wrap) return;
     if (!editingRegex.length) {
-      wrap.innerHTML = '<div class="cp-empty">暂无酒馆正则（导入酒馆预设或酒馆正则 JSON 即可，仅线下生效）</div>';
+      wrap.innerHTML = '<div class="cp-empty">暂无酒馆正则（点上方「+」新增，或导入酒馆预设 / 酒馆正则 JSON，仅线下生效）</div>';
       return;
     }
     var icoChev = '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
     var icoX = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
     wrap.innerHTML = editingRegex.map(function (r, i) {
       var collapsed = r.collapsed !== false;
-      var pos = (r.placement && r.placement.length) ? r.placement.join('/') : 'AI_OUTPUT';
-      var flags = [];
-      if (r.markdownOnly) flags.push('仅显示');
-      if (r.promptOnly) flags.push('仅提示词');
+      var placement = Array.isArray(r.placement) ? r.placement : [];
+      function posBox(val, label) {
+        return '<label class="cp-check cp-rx-opt"><input type="checkbox" data-rx-pos="' + i + '" value="' + val + '"'
+          + (placement.indexOf(val) !== -1 ? ' checked' : '') + '> ' + label + '</label>';
+      }
       return '<div class="cp-block' + (collapsed ? ' collapsed' : '') + '" data-rx="' + i + '">'
         + '<div class="cp-block-head" data-rx-head="' + i + '">'
         + '<button class="cp-collapse-btn" type="button" data-rx-collapse="' + i + '" title="收起/展开" aria-label="收起/展开">' + icoChev + '</button>'
         + '<input type="checkbox" data-rx-toggle="' + i + '"' + (r.enabled !== false ? ' checked' : '') + '>'
         + '<input class="cp-block-name" data-rx-name="' + i + '" value="' + esc(r.name || ('正则 ' + (i + 1))) + '">'
-        + '<span class="cp-rx-meta">' + esc(pos + (flags.length ? ' · ' + flags.join('/') : '')) + '</span>'
+        + '<span class="cp-rx-meta" data-rx-meta="' + i + '">' + esc(rxMetaText(r)) + '</span>'
         + '<span class="cp-block-ops"><button class="cp-icon-btn sm" type="button" data-rx-del="' + i + '" title="删除正则" aria-label="删除正则">' + icoX + '</button></span>'
         + '</div>'
         + '<div class="cp-block-body">'
-        + '<textarea class="cp-block-content mini" data-rx-find="' + i + '" placeholder="findRegex">' + esc(r.findRegex || '') + '</textarea>'
-        + '<textarea class="cp-block-content mini" data-rx-replace="' + i + '" placeholder="replaceString">' + esc(r.replaceString || '') + '</textarea>'
+        + '<textarea class="cp-block-content mini" data-rx-find="' + i + '" placeholder="findRegex（支持 /pattern/flags 或直接写正则）">' + esc(r.findRegex || '') + '</textarea>'
+        + '<textarea class="cp-block-content mini" data-rx-replace="' + i + '" placeholder="replaceString（HTML 状态栏会自动按酒馆样式渲染；支持 $1、{{char}}、{{user}}）">' + esc(r.replaceString || '') + '</textarea>'
+        + '<div class="cp-rx-options">'
+        + posBox('AI_OUTPUT', 'AI 输出')
+        + posBox('DISPLAY', '显示层')
+        + posBox('USER_INPUT', '用户输入')
+        + '<label class="cp-check cp-rx-opt"><input type="checkbox" data-rx-md="' + i + '"' + (r.markdownOnly ? ' checked' : '') + '> 仅显示（不进提示词）</label>'
+        + '<label class="cp-check cp-rx-opt"><input type="checkbox" data-rx-prompt="' + i + '"' + (r.promptOnly ? ' checked' : '') + '> 仅提示词</label>'
+        + '<select class="cp-rx-bar" data-rx-bar="' + i + '" title="状态栏渲染方式">'
+        + '<option value=""' + (r.asBar == null ? ' selected' : '') + '>状态栏：自动判断</option>'
+        + '<option value="1"' + (r.asBar === true ? ' selected' : '') + '>状态栏：强制渲染</option>'
+        + '<option value="0"' + (r.asBar === false ? ' selected' : '') + '>状态栏：不按状态栏</option>'
+        + '</select>'
+        + '</div>'
         + '</div></div>';
     }).join('');
+    function updateRxMeta(i) {
+      if (!editingRegex[i]) return;
+      var meta = wrap.querySelector('[data-rx-meta="' + i + '"]');
+      if (meta) meta.textContent = rxMetaText(editingRegex[i]);
+    }
     wrap.querySelectorAll('[data-rx-find]').forEach(function (ta) {
       ta.addEventListener('input', function () {
         var i = parseInt(ta.getAttribute('data-rx-find'), 10);
@@ -370,6 +403,69 @@
         if (editingRegex[i]) { editingRegex[i].enabled = !!box.checked; schedulePersist(); }
       });
     });
+    wrap.querySelectorAll('[data-rx-pos]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var i = parseInt(box.getAttribute('data-rx-pos'), 10);
+        var r = editingRegex[i];
+        if (!r) return;
+        var val = box.value;
+        var arr = Array.isArray(r.placement) ? r.placement.slice() : [];
+        if (box.checked) {
+          if (arr.indexOf(val) === -1) arr.push(val);
+        } else {
+          arr = arr.filter(function (x) { return x !== val; });
+          if (!arr.length) {
+            arr = ['AI_OUTPUT'];
+            if (val === 'AI_OUTPUT') box.checked = true;
+            var aiBox = wrap.querySelector('[data-rx-pos="' + i + '"][value="AI_OUTPUT"]');
+            if (aiBox) aiBox.checked = true;
+          }
+        }
+        r.placement = arr;
+        updateRxMeta(i);
+        schedulePersist();
+      });
+    });
+    wrap.querySelectorAll('[data-rx-md]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var i = parseInt(box.getAttribute('data-rx-md'), 10);
+        var r = editingRegex[i];
+        if (!r) return;
+        r.markdownOnly = !!box.checked;
+        if (r.markdownOnly) {
+          r.promptOnly = false;
+          var pb = wrap.querySelector('[data-rx-prompt="' + i + '"]');
+          if (pb) pb.checked = false;
+        }
+        updateRxMeta(i);
+        schedulePersist();
+      });
+    });
+    wrap.querySelectorAll('[data-rx-prompt]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var i = parseInt(box.getAttribute('data-rx-prompt'), 10);
+        var r = editingRegex[i];
+        if (!r) return;
+        r.promptOnly = !!box.checked;
+        if (r.promptOnly) {
+          r.markdownOnly = false;
+          var mb = wrap.querySelector('[data-rx-md="' + i + '"]');
+          if (mb) mb.checked = false;
+        }
+        updateRxMeta(i);
+        schedulePersist();
+      });
+    });
+    wrap.querySelectorAll('[data-rx-bar]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var i = parseInt(sel.getAttribute('data-rx-bar'), 10);
+        var r = editingRegex[i];
+        if (!r) return;
+        r.asBar = sel.value === '1' ? true : (sel.value === '0' ? false : null);
+        updateRxMeta(i);
+        schedulePersist();
+      });
+    });
     function toggleRxCollapse(i) {
       if (!editingRegex[i]) return;
       editingRegex[i].collapsed = !(editingRegex[i].collapsed !== false);
@@ -384,16 +480,44 @@
     });
     wrap.querySelectorAll('[data-rx-head]').forEach(function (head) {
       head.addEventListener('click', function (e) {
-        if (e.target && /^(INPUT|BUTTON|SVG|PATH)$/i.test(e.target.tagName || '')) return;
+        if (e.target && /^(INPUT|BUTTON|SVG|PATH|SELECT|OPTION|LABEL)$/i.test(e.target.tagName || '')) return;
         toggleRxCollapse(parseInt(head.getAttribute('data-rx-head'), 10));
       });
     });
     wrap.querySelectorAll('[data-rx-del]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
         var i = parseInt(btn.getAttribute('data-rx-del'), 10);
         if (editingRegex[i]) { editingRegex.splice(i, 1); renderRegex(); schedulePersist(); }
       });
     });
+  }
+
+  function addRegex() {
+    var idx = editingRegex.length;
+    editingRegex.push({
+      id: 'rx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      name: '新正则 ' + (idx + 1),
+      findRegex: '',
+      replaceString: '',
+      placement: ['AI_OUTPUT'],
+      enabled: true,
+      trimStrings: [],
+      markdownOnly: false,
+      promptOnly: false,
+      asBar: null,
+      runOnEdit: true,
+      collapsed: false,
+      source: 'custom'
+    });
+    renderRegex();
+    schedulePersist();
+    setTimeout(function () {
+      var ta = document.querySelector('[data-rx-find="' + idx + '"]');
+      if (ta) {
+        try { ta.focus(); if (ta.scrollIntoView) ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+      }
+    }, 30);
   }
 
   function loadEditor(id) {
@@ -750,6 +874,7 @@
     $('cpSave').addEventListener('click', function () { savePreset(false, false); });
     $('cpSaveActive').addEventListener('click', function () { savePreset(true, false); });
     $('cpAddBlock').addEventListener('click', addBlock);
+    if ($('cpAddRegex')) $('cpAddRegex').addEventListener('click', addRegex);
     renderMarkerMenu();
     if ($('cpAddPlaceholder') && $('cpMarkerMenu')) {
       $('cpAddPlaceholder').addEventListener('click', function () {

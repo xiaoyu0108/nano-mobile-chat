@@ -3306,6 +3306,11 @@ let __anchorHints = '';
                 picked = must.concat(rest.slice(-40)).sort(function(a, b) { return __memTs(b) - __memTs(a); });
             }
             __memItems = picked.slice();
+            try {
+                if (picked.length && window.NanoMemLink && window.NanoMemLink.markRecalled) {
+                    Promise.resolve(window.NanoMemLink.markRecalled(chatId, picked)).catch(function () {});
+                }
+            } catch (e) {}
             __quoteBank = list.filter(function(it){
                 if (!it) return false;
                 if (it.sourceText || it.sourceSpeaker) return true;
@@ -3504,17 +3509,26 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
 5. 社交关系：我们认识的人、家人、朋友、同事等关系网。
 6. 情感状态与承诺：说过的重要的话、答应过的事、情绪变化。
 7. 其他值得记住的细节。
-8. 阶段总结（每次总结都必须额外输出 1 条，用【阶段总结】开头）：专门概括「这一段时间」的情况，必须包含：
+8. 阶段总结（每次总结都必须额外输出 1 条，用【阶段总结|5】开头）：专门概括「这一段时间」的情况，必须包含：
    - 关系定位：我和${currentUser}目前的关系阶段、称呼、亲密/疏离程度、边界与信任；
    - 人物成长：我在这段相处中的变化与成长、${currentUser}的变化与成长；
    - 当前时段：现在的时间节点/季节、我们的年龄与身份（学校/工作等）、所在地、正在经历的人生阶段或事件；
    - 悬而未决的约定、矛盾或关系走向。
    要结合聊天里真实发生的事来写，不要空泛套话；即使这段时间很平淡，也要写出关系浓度和所处阶段的变化。
 
-格式：每条独立一行，以【类型】开头，如：
-【重要事件】我和${currentUser}约好下周在长沙见面。我住在岳麓区，TA住在五一广场附近；TA说会提前一天过来，我嘴上说不用，其实已经把那天下午空出来了。
-【偏好】${currentUser}喜欢喝冰美式，不吃香菜。点单时会下意识避开香菜。
-【阶段总结】这段时间我和${currentUser}从普通朋友慢慢变得更亲近……（关系定位）；我开始学会主动表达在意，TA也变得更愿意分享心事……（双方成长）；现在是……（时间/身份/所在地）；接下来我们约好……（走向）。
+格式：每条独立一行，以【类型|重要度】开头，如：
+【重要事件|5】我和${currentUser}约好下周在长沙见面。我住在岳麓区，TA住在五一广场附近；TA说会提前一天过来，我嘴上说不用，其实已经把那天下午空出来了。
+【偏好|2】${currentUser}喜欢喝冰美式，不吃香菜。点单时会下意识避开香菜。
+【日常相处|2】今天和${currentUser}聊了晚饭吃什么，最后决定点楼下的麻辣烫。普通的一天，但这种小事让我觉得很安心。
+【阶段总结|5】这段时间我和${currentUser}从普通朋友慢慢变得更亲近……（关系定位）；我开始学会主动表达在意，TA也变得更愿意分享心事……（双方成长）；现在是……（时间/身份/所在地）；接下来我们约好……（走向）。
+
+重要度必须严格按下面的标准分级，不要虚标：
+- 5 = 刻骨铭心 / 改变关系走向（仅限阶段总结、重大约定、表白、分手、和好、求婚、结婚、重大秘密或禁忌）
+- 4 = 重大成长 / 关键事件 / 重要关系变化 / 长期承诺与约定
+- 3 = 普通日常里值得记住的稳定信息（日常聊天、一般话题、城市、工作、日常安排）
+- 2 = 日常闲聊里的小细节、轻量偏好、小习惯、口味、普通心情
+- 1 = 可记可不记的细节
+注意：大多数日常聊天与普通互动都应标为 2~3 星，不要为了拉开差距把日常内容标成 4~5 星。4~5 星会每轮常驻上下文，只留给阶段总结、重大成长和重大事件；2~3 星平时不占上下文，之后聊到相关关键词时会被检索带出。
 
 要求：
 - 每条 60~160 字，是「事后回想」的提炼，不是逐句复述聊天；不要把整段对话照抄进记忆，也不要只写一句空结论。
@@ -3562,6 +3576,16 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         });
     }
 
+    function __memGuessImportance(type, content) {
+        const ty = String(type || ''), t = ty + ' ' + String(content || '');
+        if (/阶段总结|关系定位|人物成长|当前时段/.test(ty)) return 5;
+        if (/重要事件|重大事件|关键事件/.test(ty)) {
+            return /表白|分手|和好|求婚|结婚|订婚|未婚妻|未婚夫|领证|婚礼|秘密|禁忌|约定|承诺|原话/.test(t) ? 5 : 4;
+        }
+        if (/重大成长|关系变化|长期承诺|重要约定/.test(ty)) return 4;
+        if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅|日常|闲聊/.test(t)) return 2;
+        return 3;
+    }
     function __memParseSummary(summary, charName, baseTs) {
         const items = [];
         const startedAt = Number(baseTs) || Date.now();
@@ -3593,7 +3617,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 source: 'auto'
             });
             if (parsedImp) items[items.length - 1].importance = parsedImp;
-            else if (/阶段总结|关系定位|人物成长|当前时段/.test(type)) items[items.length - 1].importance = 5;
+            else items[items.length - 1].importance = __memGuessImportance(type, content);
         }
         return items;
     }

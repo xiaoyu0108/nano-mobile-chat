@@ -70,15 +70,36 @@
     var db = null;
 
     function openDB(callback) {
-        var req = indexedDB.open(DB_NAME, DB_VERSION);
+        var settled = false;
+        var timer = setTimeout(function () { done(null); }, 1500);
+        function done(d) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            callback(d);
+        }
+        var req;
+        try { req = indexedDB.open(DB_NAME, DB_VERSION); } catch (e) { done(null); return; }
         req.onupgradeneeded = function(e) {
             var d = e.target.result;
             if (!d.objectStoreNames.contains(STORE_NAME)) {
                 d.createObjectStore(STORE_NAME, { keyPath: 'id' });
             }
         };
-        req.onsuccess = function(e) { db = e.target.result; callback(db); };
-        req.onerror = function(e) { console.error('[IndexedDB] 打开失败', e); callback(null); };
+        req.onsuccess = function(e) {
+            var d = e.target.result;
+            if (settled) { try { d.close(); } catch (e2) {} return; }
+            try {
+                d.onversionchange = function () {
+                    try { d.close(); } catch (e2) {}
+                    if (db === d) db = null;
+                };
+            } catch (e2) {}
+            db = d;
+            done(db);
+        };
+        req.onerror = function(e) { console.error('[IndexedDB] 打开失败', e); done(null); };
+        req.onblocked = function() { done(null); };
     }
 
     function dbGetAll(callback) {
@@ -530,21 +551,31 @@
     // ===== 从角色库(IndexedDB)读取角色（含人设），朋友圈需要真实角色数据 =====
     function loadCharsFromDB() {
         return new Promise(function (resolve) {
+            var settled = false;
+            var timer = setTimeout(function () { done([]); }, 1500);
+            function done(list) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(list || []);
+            }
             try {
                 var req = indexedDB.open('nano_characters_db', 1);
                 req.onupgradeneeded = function (e) {
                     try { var d = e.target.result; if (!d.objectStoreNames.contains('characters')) d.createObjectStore('characters', { keyPath: 'id' }); } catch (e2) {}
                 };
                 req.onsuccess = function (e) {
+                    var d = e.target.result;
+                    if (settled) { try { d.close(); } catch (e2) {} return; }
                     try {
-                        var d = e.target.result;
                         var r = d.transaction('characters', 'readonly').objectStore('characters').getAll();
-                        r.onsuccess = function () { resolve(r.result || []); };
-                        r.onerror = function () { resolve([]); };
-                    } catch (e2) { resolve([]); }
+                        r.onsuccess = function () { try { d.close(); } catch (e2) {} done(r.result || []); };
+                        r.onerror = function () { try { d.close(); } catch (e2) {} done([]); };
+                    } catch (e2) { try { d.close(); } catch (e3) {} done([]); }
                 };
-                req.onerror = function () { resolve([]); };
-            } catch (e) { resolve([]); }
+                req.onerror = function () { done([]); };
+                req.onblocked = function () { done([]); };
+            } catch (e) { done([]); }
         });
     }
 

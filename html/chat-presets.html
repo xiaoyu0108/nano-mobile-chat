@@ -70,6 +70,10 @@
   .cp-block-content.mini{min-height:54px;max-height:160px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
   .cp-block-content + .cp-block-content{margin-top:7px}
   .cp-rx-meta{font-size:10px;color:#8a8a90;flex:0 0 auto;white-space:nowrap}
+  .cp-rx-options{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:8px;align-items:center}
+  .cp-rx-opt{font-size:12px;gap:5px;color:#555}
+  .cp-rx-opt input{width:14px;height:14px}
+  .cp-rx-bar{height:27px;border:1px solid #e4e4e7;border-radius:8px;background:#fff;font-size:12px;padding:0 6px;color:#333;font-family:inherit}
   .cp-save-row{display:flex;gap:10px;margin-top:14px}
   .cp-save-btn{flex:1;height:42px;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #e4e4e7;border-radius:12px;background:#fff;color:#111;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent;transition:background .15s,border-color .15s}
   .cp-save-btn:active{background:#f0f0f2}
@@ -179,7 +183,12 @@
 
       <div class="cp-section-head">
         <span class="cp-label">酒馆正则（仅线下生效）</span>
-        <label class="cp-check"><input type="checkbox" id="cpRegexEnabled" checked> 启用</label>
+        <span style="display:flex;gap:8px;align-items:center">
+          <label class="cp-check"><input type="checkbox" id="cpRegexEnabled" checked> 启用</label>
+          <button class="cp-icon-btn sm" type="button" id="cpAddRegex" title="新增正则" aria-label="新增正则">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </span>
       </div>
       <div id="cpRegexList" class="cp-blocks"></div>
 
@@ -227,7 +236,7 @@
 </div>
 <div class="cp-toast" id="cpToast"></div>
 
-<script src="../js/chat-presets.js?v=20261219a"></script>
-<script src="../js/chat-presets-page.js?v=20261219a"></script>
+<script src="../js/chat-presets.js?v=20261220e"></script>
+<script src="../js/chat-presets-page.js?v=20261220e"></script>
 </body>
 </html>

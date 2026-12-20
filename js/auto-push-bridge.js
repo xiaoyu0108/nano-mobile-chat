@@ -14,6 +14,7 @@
     var lastPull = 0;
     var busy = false;
     var dueTimer = null;
+    var dueAt = 0;
     var dueOverdueTries = 0;
 
     function readJSON(key, fallback) {
@@ -279,6 +280,27 @@
 
     // 前台到点补拉：服务端返回 nextMsgAt / nextMomentAt 后，在到点 + 8 秒（给 cron 留时间）
     // 主动 pull 一次。这样即使 Web Push 系统通知被拦掉，只要 App 开着也能看到消息。
+    function fireDue() {
+        try { if (dueTimer) { clearTimeout(dueTimer); dueTimer = null; } } catch (e) {}
+        if (!dueAt) return;
+        var left = dueAt - Date.now();
+        if (left > 500) {
+            dueTimer = setTimeout(fireDue, left);
+            return;
+        }
+        dueAt = 0;
+        // 挂了保活时声音还在后台走，页面仍然活着：后台也要主动补拉，
+        // 否则 Web Push 被系统/浏览器拦掉时就什么通知都收不到。
+        // 如果页面真的被系统挂起，这个定时器不会跑，仍由服务端 Web Push 兜底。
+        pull(true);
+    }
+
+    function armDue(delay) {
+        try { if (dueTimer) { clearTimeout(dueTimer); dueTimer = null; } } catch (e) {}
+        dueAt = Date.now() + Math.max(100, delay);
+        dueTimer = setTimeout(fireDue, Math.max(100, delay));
+    }
+
     function scheduleDuePull(info) {
         try { if (dueTimer) { clearTimeout(dueTimer); dueTimer = null; } } catch (e) {}
         var at = 0;
@@ -288,14 +310,14 @@
             if (msgAt && mAt) at = Math.min(msgAt, mAt);
             else at = msgAt || mAt || 0;
         } catch (e) { at = 0; }
-        if (!at) return;
+        if (!at) { dueAt = 0; return; }
         var now = Date.now();
         var delay = at - now + 8000;
         if (at <= now) {
             // 已过点（cron 还没跑到 / 上次生成失败正在重试）：最多每分钟补拉一次，
             // 连续 12 分钟仍没变化就停下，等下次回前台 / 服务端更新排期再继续。
             dueOverdueTries += 1;
-            if (dueOverdueTries > 12) return;
+            if (dueOverdueTries > 12) { dueAt = 0; return; }
             // 刚过点用更短间隔（20 秒）多补拉几次：服务端自愈生成通常十几秒就完成，
             // 用户不用干等一分钟。之后退回 60 秒。
             delay = dueOverdueTries <= 3 ? 20000 : 60000;
@@ -303,13 +325,9 @@
             dueOverdueTries = 0;
             if (delay < 8000) delay = 8000;
         }
-        // 超过 12 小时的排期没必要用 setTimeout 占着（前台早就切走/重建了）。
-        if (delay > 12 * 3600 * 1000) return;
-        dueTimer = setTimeout(function () {
-            dueTimer = null;
-            if (document.hidden) return;   // 后台交给系统推送，不再补拉
-            pull(true);
-        }, delay);
+        // 超过 12 小时的排期没必要用 setTimeout 占着（页面早就切走/重建了）。
+        if (delay > 12 * 3600 * 1000) { dueAt = 0; return; }
+        armDue(delay);
     }
 
     function pushUserDisabled() {
@@ -340,7 +358,14 @@
             // 服务端排期：在前台时到点主动补拉一次。系统推送被厂商/浏览器拦截、
             // 或 cron 比界面显示的「下次」晚几秒时，也不会出现「到点了却没有消息」。
             scheduleDuePull(data);
-        } catch (e) { return; }
+        } catch (e) {
+            // 拉取失败（弱网/服务端抖动）：已挂保活时稍后再补拉一次，别让后台排期就此断掉。
+            if (force && !dueAt) {
+                dueOverdueTries += 1;
+                if (dueOverdueTries <= 12) armDue(60000);
+            }
+            return;
+        }
         finally { busy = false; }
 
         var charIds = await existingCharIds();
@@ -570,9 +595,18 @@
     setTimeout(function () { syncPeekApi(true); }, 1800);
     document.addEventListener('visibilitychange', function () {
         if (!document.hidden) {
-            setTimeout(function () { pull(); }, 1200);
+            dueOverdueTries = 0;
+            setTimeout(function () { pull(true); }, 1200);
             syncPeekApi(false);
         }
     });
     window.addEventListener('focus', function () { pull(); });
+    // 音频保活心跳：后台 setInterval 被降权/冻结时，音频 timeupdate 仍每 2 秒触发一次。
+    // 到点就靠心跳补拉 pending 并落地，这样后台也能弹系统通知，不只依赖 Web Push。
+    window.addEventListener('systemHeartbeat', function () {
+        if (!dueAt) return;
+        if (Date.now() + 800 < dueAt) return;
+        if (busy) return;
+        fireDue();
+    });
 })();

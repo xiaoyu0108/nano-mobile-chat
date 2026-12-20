@@ -3071,6 +3071,11 @@ ${offlineStyleLibrary()}
         const recall = window.NanoMemLink.buildRecall(list, { query: query, maxItems: 40, maxAnchors: 10, includeGroups: true });
         picked = recall.items || [];
         anchors = recall.anchors || [];
+        try {
+          if (picked.length && window.NanoMemLink.markRecalled) {
+            Promise.resolve(window.NanoMemLink.markRecalled(offlineChatId, picked)).catch(function () {});
+          }
+        } catch (e2) {}
       } else {
         picked = list.slice().sort(function (a, b) { return offMemTs(b) - offMemTs(a); }).slice(0, 12);
       }
@@ -3918,7 +3923,13 @@ async function offExtractViaMain(chatText) {
     + '- 每条 60~160 字，至少包含：当时的具体场景/对话细节 + 我当时的感受 + 这件事对我和TA意味着什么；不要只写一句结论或几个字；\n'
     + '- 【语言】记忆正文必须用简体中文概括；绝不能只输出外语；\n'
     + '- 最多 5 条，宁缺毋滥；确实没有值得记的就什么都不要输出；\n'
-    + '- 一行一条，格式：【类型|重要度】内容；重要度 1~5 由我判断，不能全部写 3：5=刻骨铭心/改变关系，4=重要且长期影响，3=稳定信息，2=轻量偏好，1=可记可不记；\n'
+    + '- 一行一条，格式：【类型|重要度】内容。重要度必须严格按下面的标准分级，不要虚标：\n'
+    + '  · 5 星：只给【阶段总结】，以及真正改变关系走向、刻骨铭心的重大事件（表白、分手、和好、求婚、结婚、重大秘密或转折）；\n'
+    + '  · 4 星：只给重大成长、关键事件、重要关系变化、长期承诺或约定；\n'
+    + '  · 3 星：普通日常里值得记住的稳定信息（日常聊天、普通相处、一般话题、地点/身份/习惯）；\n'
+    + '  · 2 星：日常闲聊里的小细节、轻量偏好、普通心情；\n'
+    + '  · 1 星：可记可不记。\n'
+    + '  绝大多数日常条目用 2~3 星即可；日常聊天和普通互动不要标成 4~5 星。4~5 星会每轮常驻上下文，2~3 星只会在之后聊到相关关键词时才被检索带出；\n'
     + '- 保留名字、地点、数字、具体物品；不要编号、不要解释、不要照抄对话原文。\n\n对话：\n' + chatText;
   const resp = await fetch(url + '/chat/completions', {
     method: 'POST',
@@ -3932,11 +3943,13 @@ async function offExtractViaMain(chatText) {
 // 线下记忆：把总结出的条目转成记忆卡。总结只调用一次主模型；
 // 向量化允许多次调用（Embedding 模型通常免费），这里逐条向量化，兼容性更好。
 function offGuessImportance(type, content) {
-  const t = String(type || '') + ' ' + String(content || '');
-  if (/约定|承诺|答应|表白|分手|和好|吵架|纪念日|生日|求婚|结婚|秘密|禁忌|第一次/.test(t)) return 5;
-  if (/重要|情感|关系|家人|朋友|身世|过往|愿望|梦想/.test(String(type || ''))) return 4;
-  if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅/.test(t)) return 2;
-  if (String(content || '').length > 120) return 4;
+  const ty = String(type || ''), t = ty + ' ' + String(content || '');
+  if (/阶段总结|关系定位|人物成长|当前时段/.test(ty)) return 5;
+  if (/重要事件|重大事件|关键事件/.test(ty)) {
+    return /表白|分手|和好|求婚|结婚|订婚|未婚妻|未婚夫|领证|婚礼|秘密|禁忌|约定|承诺/.test(t) ? 5 : 4;
+  }
+  if (/重大成长|关系变化|长期承诺|重要约定/.test(ty)) return 4;
+  if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅|日常|闲聊/.test(t)) return 2;
   return 3;
 }
 async function offBuildMemoryEntries(summary, chatId) {

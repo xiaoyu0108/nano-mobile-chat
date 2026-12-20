@@ -5677,7 +5677,7 @@ setTimeout(function () {
             if (navigator.connection && (navigator.connection.saveData || /(^|-)2g$|slow-2g|(^|-)3g$/.test(navigator.connection.effectiveType || ''))) return;
             // 常用 App 放最前面：开屏期间优先下载真正会被点开的页面和它依赖的 chat-core 等大脚本。
             var pages = [
-                'chat_inner.html', 'chat.html', 'moments.html', 'ins.html', 'phone.html', 'xinsu.html',
+                'chat_inner.html', 'moments.html', 'offline.html', 'ins.html', 'chat.html', 'phone.html', 'xinsu.html',
                 'groups.html', 'character.html', 'settings.html', 'api.html', 'beautify.html', 'music.html',
                 'worldbook.html', 'emoji.html', 'nano.html', 'nano-files.html', 'nano-setting.html', 'nano-image.html', 'nano-image-settings.html',
                 'storage.html', 'backup.html', 'cloud-backup.html', 'char-relations.html', 'char-chats.html', 'other.html',
@@ -5699,7 +5699,7 @@ setTimeout(function () {
                     lowBattery = !!(b && !b.charging && Number(b.level) <= 0.2);
                 }).catch(function () {});
             } catch (e) {}
-            var PREWARM_BUILD = '20261213a';
+            var PREWARM_BUILD = '20261220e';
             var PREWARM_KEY = 'nano_prewarm_pages_v1';
             var prewarmState = { build: '', pages: {} };
             try {
@@ -5746,7 +5746,7 @@ setTimeout(function () {
             // 只拉 HTML 是不够的：第一次打开仍然要解析一堆脚本，看起来就像“正在打开”。
             function warmPage(u, withAssets) {
                 var pageUrl = new URL('html/' + u, location.href).href;
-                return fetch(pageUrl, { credentials: 'same-origin' }).then(function (r) { return r.text(); }).then(function (html) {
+                return fetch(pageUrl, { credentials: 'same-origin', cache: 'no-store', headers: { 'X-Nano-Prewarm': '1' } }).then(function (r) { return r.text(); }).then(function (html) {
                     if (!withAssets) return;
                     var re = /(?:src|href)\s*=\s*["']([^"']+)["']/gi;
                     var assets = [], m;
@@ -5872,14 +5872,14 @@ setTimeout(function () {
 </script>
     <script src="js/nano-idb.js?v=20261210a"></script>
     <script src="js/api-float.js?v=20261219a"></script>
-<script src="js/mem-link.js?v=20261207b"></script>
-<script src="js/aux-memory.js?v=20261029d"></script>
+<script src="js/mem-link.js?v=20261220c"></script>
+<script src="js/aux-memory.js?v=20261220b"></script>
 <script src="js/user-scope.js?v=20261102a"></script>
 <script src="js/nano-notify.js?v=20261222e"></script>
 <script src="js/nano-push.js?v=20261220d"></script>
 <script src="js/nano-prompts.js?v=20261221g"></script>
 <script src="js/ios-bridge.js?v=20261027k"></script>
-<script src="js/auto-push-bridge.js?v=20261214g"></script>
+<script src="js/auto-push-bridge.js?v=20261220c"></script>
 <script>
 // 这些是后台/低频功能，不参与首屏。等 load 后再按顺序懒加载，
 // 避免和首页 iframe 抢带宽，也避免启动时长时间占用主线程。

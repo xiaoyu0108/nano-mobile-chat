@@ -65,8 +65,57 @@ function offlinePage() {
     );
 }
 
+// 新 SW 安装时后台预缓存最常用页面引用的 JS/CSS：
+// 旧 SW 继续秒开旧缓存，新版本资源在后台下完，下次打开/更新后进入不用再等一堆脚本下载。
+var CRITICAL_PRECACHE_PAGES = ['html/chat_inner.html', 'html/moments.html', 'html/offline.html', 'html/ins.html'];
+function precacheCritical(cache) {
+    var scope = self.registration.scope;
+    function cacheOne(u) {
+        return cache.match(u).then(function (hit) {
+            if (hit) return;
+            return fetch(u, { credentials: 'same-origin' }).then(function (res) {
+                if (res && res.status === 200) return cachePut(cache, new Request(u), res);
+            }).catch(function () {});
+        });
+    }
+    return Promise.all(CRITICAL_PRECACHE_PAGES.map(function (page) {
+        var pageUrl = new URL(page, scope).href;
+        var cleanUrl = pageUrl.split('#')[0].split('?')[0];
+        return fetch(pageUrl, { cache: 'no-store' }).then(function (res) {
+            if (!res || res.status !== 200) return null;
+            return res.text().then(function (html) {
+                try {
+                    cachePut(cache, new Request(cleanUrl), new Response(html, {
+                        status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }
+                    }));
+                } catch (e) {}
+                var re = /(?:src|href)\s*=\s*["']([^"']+)["']/gi;
+                var urls = [], m;
+                while ((m = re.exec(html))) {
+                    var s = m[1];
+                    if (!s || /^(data:|blob:|about:|javascript:|#)/i.test(s)) continue;
+                    if (!/\.(?:js|css)(?:[?#]|$)/i.test(s)) continue;
+                    try {
+                        var abs = new URL(s, pageUrl);
+                        if (abs.origin === self.location.origin) urls.push(abs.href);
+                    } catch (e2) {}
+                }
+                var idx = 0;
+                function worker() {
+                    if (idx >= urls.length) return Promise.resolve();
+                    var u = urls[idx++];
+                    return cacheOne(u).then(worker, worker);
+                }
+                var jobs = [];
+                for (var k = 0; k < Math.min(4, urls.length); k++) jobs.push(worker());
+                return Promise.all(jobs);
+            });
+        }).catch(function () {});
+    }));
+}
 self.addEventListener('install', function (event) {
     self.skipWaiting();
+    event.waitUntil(caches.open(CACHE).then(precacheCritical).catch(function () {}));
 });
 
 self.addEventListener('activate', function (event) {
@@ -98,21 +147,36 @@ self.addEventListener('fetch', function (event) {
         var isHome = /\/home\.html$/i.test(url.pathname);
         // 图库删除逻辑改动后必须拿到新页面，否则旧 HTML 会继续引用旧的 nano-gallery/gallery 脚本。
         var isGallery = /\/gallery\.html$/i.test(url.pathname);
+        // 只让真正需要立刻拿到新版本的设置/入口页走短暂联网；聊天、线下、朋友圈等 app 页先上缓存秒开，
+        // 后台再静默更新，避免更新后第一次进入一直卡「正在加载」。
         var isEntry = isRoot || isHome || isGallery || /\/chat-presets\.html$/i.test(url.pathname) || /\/settings\.html$/i.test(url.pathname)
-            || /\/offline\.html$/i.test(url.pathname) || /\/offline-setting\.html$/i.test(url.pathname)
-            || /\/settings-account\.html$/i.test(url.pathname) || /\/character\.html$/i.test(url.pathname)
-            || /\/chat_inner\.html$/i.test(url.pathname) || /\/inner-setting\.html$/i.test(url.pathname);
+            || /\/offline-setting\.html$/i.test(url.pathname)
+            || /\/settings-account\.html$/i.test(url.pathname)
+            || /\/inner-setting\.html$/i.test(url.pathname);
         var versioned = url.searchParams.has('v');
+        var isPrewarm = false;
+        try { isPrewarm = !!(req.headers && req.headers.get('x-nano-prewarm') === '1'); } catch (e) {}
+        // 页面缓存 key 去掉查询参数：chat_inner.html?chat=xxx 共用同一份 HTML，不必每次换 chat 都重新下载。
+        var htmlKey = req;
+        try {
+            var clean = new URL(url.href);
+            clean.search = '';
+            clean.hash = '';
+            htmlKey = new Request(clean.href, { method: 'GET' });
+        } catch (e) { htmlKey = req; }
         event.respondWith(
             caches.open(CACHE).then(function (cache) {
-                return cache.match(req).then(function (cached) {
-                    if (cached && versioned && !isEntry) return cached;
+                return cache.match(htmlKey).then(function (c) { return c || cache.match(req); }).then(function (cached) {
+                    if (cached && versioned && !isEntry && !isPrewarm) return cached;
 
                     var network = fetch(req, { cache: 'no-store' }).then(function (res) {
-                        try { if (res && res.status === 200) cachePut(cache, req, res); } catch (e) {}
+                        try { if (res && res.status === 200) cachePut(cache, htmlKey, res); } catch (e) {}
                         return res;
                     }).catch(function () { return null; });
 
+                    if (isPrewarm) {
+                        return network.then(function (res) { return res || cached || offlinePage(); });
+                    }
                     if (!cached) {
                         return network.then(function (res) {
                             if (res) return res;
@@ -128,6 +192,31 @@ self.addEventListener('fetch', function (event) {
                     return Promise.race([
                         network.then(function (res) { return res || cached; }),
                         new Promise(function (resolve) { setTimeout(function () { resolve(cached); }, HTML_NET_TIMEOUT_MS); })
+                    ]).catch(function () { return cached; });
+                });
+            })
+        );
+        return;
+    }
+
+    // 页面预热清单必须每次拿到最新版本：否则清单被旧缓存挡住，发版后预热永远不知道哪些页面变了。
+    if (/\/nano-page-manifest\.json$/i.test(url.pathname)) {
+        event.respondWith(
+            caches.open(CACHE).then(function (cache) {
+                return cache.match(req).then(function (cached) {
+                    var network = fetch(req, { cache: 'no-store' }).then(function (res) {
+                        try { if (res && res.status === 200) cachePut(cache, req, res); } catch (e) {}
+                        return res;
+                    }).catch(function () { return null; });
+                    if (!cached) {
+                        return network.then(function (res) {
+                            return res || new Response('{}', { headers: { 'Content-Type': 'application/json' } });
+                        });
+                    }
+                    event.waitUntil(network.catch(function () {}));
+                    return Promise.race([
+                        network.then(function (res) { return res || cached; }),
+                        new Promise(function (resolve) { setTimeout(function () { resolve(cached); }, 500); })
                     ]).catch(function () { return cached; });
                 });
             })

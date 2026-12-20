@@ -641,12 +641,19 @@ let offlineCharMode = 'nano';   // 'tavern' = 酒馆兼容线；'nano' = Nano �
 
 function refreshOfflineCharMode() {
     offlineCharMode = 'nano';
-    try { updateTopTitle(); } catch (e) {}
+    try {
+        // 角色卡模式：Nano 线 / 酒馆兼容线都可用同一套酒馆正则与两套状态栏；
+        // 只有单聊且角色卡明确选择「酒馆兼容线」时才切到角色卡原始 prompt。
+        if (!offlineIsGroup && !offlineInvitedChars.length) {
+            const rec = offlineCharRecord || charRecordCache || null;
+            if (rec && rec.charMode === 'tavern') offlineCharMode = 'tavern';
+        }
+        updateTopTitle();
+    } catch (e) {}
 }
 
 function isTavernMode() {
-    // 已回退到 Nano 线下：不再启用酒馆兼容线 / 酒馆正则状态栏。
-    return false;
+    return offlineCharMode === 'tavern';
 }
 
 // 旧版导入的角色记录可能只存了 tavernCard 原始扩展而没解析出 regexScripts，
@@ -735,7 +742,7 @@ function charRegexPromptBlock() {
         if (!window.NanoTavernRegex || !NanoTavernRegex.placeholderPrompt) return '';
         var list = NanoTavernRegex.placeholderPrompt(scripts) || [];
         if (!list.length) return '';
-        return '【酒馆正则 · 输出占位符】本轮必须原样保留下面的占位符（不要替换成实际内容，不要放进 thinking / heart / 代码块），系统会用它渲染状态栏：\n' + list.join('\n');
+        return '【酒馆正则 · 输出占位符】本轮必须原样保留下面的占位符（不要替换成实际内容，不要放进代码块或省略），系统会用它渲染状态栏：\n' + list.join('\n');
     } catch (e) { return ''; }
 }
 
@@ -747,11 +754,11 @@ let offAbort = null;        // 当前线下回复请求的中止控制
 let offAbortTimer = null;   // 超时兜底计时器
 // 长番外 / 长思维链 + 分段续写可能持续很久；给到 10 分钟，用户仍可随时点停止。
 const OFFLINE_GEN_TIMEOUT = 600000;
-// 单次请求的安全输出上限：长文（5000~2 万字）如果只给 4096/8192，会被 token 上限直接截断。
-// 这里给到 16384；若个别老端点返回 400，下面会自动降档到 8192 / 4096 再试。
-// 仍然写不完的部分由 ensureOfflineLength 分段续写，不会强求一次顶到 2 万 token。
-const OFFLINE_SAFE_MAX_TOKENS = 16384;
-// 自动模式下，如果模型/中转拒绝了 8192，记住它实际能接受的值，后续续写不再反复撞 400。
+// 单次请求的安全输出上限：参考线下不截断的做法，长文（5000~2 万字）不要把上限压得太低。
+// 默认给到 32768；若个别模型/中转返回 400 说 max_tokens 过大，下面会自动逐档降档（16k/12k/8k…）再试。
+// 仍然写不完的部分由 ensureOfflineLength 分段续写。
+const OFFLINE_SAFE_MAX_TOKENS = 32768;
+// 自动模式下，如果模型/中转拒绝了较大的输出上限，记住它实际能接受的值，后续请求不再反复撞 400。
 let offlineTokenCeiling = 0;
 const OFFLINE_SECTION_ONLY_PROMPT = '你是线下剧情的隐藏字段补全器。只补齐用户点名缺少的字段，不写正文、不续写剧情、不解释、不要代码块。\n'
   + '必须严格使用这些格式（只输出被要求的字段，未要求的不要输出）：\n'
@@ -5027,7 +5034,7 @@ function renderBodyStatusBar(m) {
 function bodyStatusPromptBlock() {
   if (!settings.builtinBody) return '';
   const L = [];
-  L.push('【身体状态栏 · 每轮必须输出，放在正文之后，和 thinking/heart/plot 并列】');
+  L.push('【身体状态栏 · 每轮必须输出，放在正文之后】');
   L.push('另起一行输出，格式严格为：');
   L.push('[身体:部位=状态|部位=状态|…]');
   L.push('- 必须含「心跳」：给出具体频率（次/分，如 78、96），随本轮情绪与情境变化。');
@@ -5070,11 +5077,23 @@ function statusBarsPromptPolicyBlock() {
   const enabled = all.filter(function (s) { return s.enabled !== false; });
   const disabled = all.filter(function (s) { return s.enabled === false; });
   const bodyOn = settings.builtinBody === true;
+  let rxOn = false;
+  try {
+    rxOn = !offlineIsGroup && !offlineInvitedChars.length && activeOfflineRegexScripts().some(function (s) {
+      return s && s.enabled !== false && Array.isArray(s.placement) &&
+        (s.placement.indexOf('AI_OUTPUT') !== -1 || s.placement.indexOf('DISPLAY') !== -1);
+    });
+  } catch (e) {}
   const L = [];
   if (!enabled.length && !bodyOn) {
-    L.push('【状态栏已关闭 · 硬性规定】本轮没有启用任何状态栏或身体状态栏。禁止输出任何状态栏、属性栏、面板、数值栏，禁止输出 [bar:...]、[状态栏:...]、[身体:...] 标签，也禁止在正文末尾写“好感度：xx / 地点：xx / 时间：xx”这类状态栏格式的文字。即使对话预设、角色卡、历史聊天记录里出现过状态栏要求或范例，本轮也必须忽略，不要模仿。');
+    if (rxOn) {
+      L.push('【状态栏说明】本轮未启用 Nano 自定义状态栏/身体状态栏，但启用了酒馆正则状态栏：请严格按【酒馆正则 · 输出占位符】的要求输出对应占位符/标签，由正则渲染状态栏；不要额外输出 [bar:...] 或“好感度：xx / 地点：xx”这类 Nano/纯文字栏。');
+    } else {
+      L.push('【状态栏已关闭 · 硬性规定】本轮没有启用任何状态栏或身体状态栏。禁止输出任何状态栏、属性栏、面板、数值栏，禁止输出 [bar:...]、[状态栏:...]、[身体:...] 标签，也禁止在正文末尾写“好感度：xx / 地点：xx / 时间：xx”这类状态栏格式的文字。即使对话预设、角色卡、历史聊天记录里出现过状态栏要求或范例，本轮也必须忽略，不要模仿。');
+    }
   } else if (!enabled.length && bodyOn) {
-    L.push('【自定义状态栏已关闭】本轮没有启用的自定义状态栏；禁止输出 [bar:...]、[状态栏:...] 以及任何自定义状态栏文字，只允许按规定输出内置 [身体:...]。不要模仿历史记录或预设里的其它状态栏。');
+    L.push('【自定义状态栏已关闭】本轮没有启用的自定义状态栏；禁止输出 [bar:...]、[状态栏:...] 以及任何自定义状态栏文字，只允许按规定输出内置 [身体:...]。不要模仿历史记录或预设里的其它状态栏。'
+      + (rxOn ? ' 酒馆正则需要输出的占位符/标签仍按【酒馆正则 · 输出占位符】保留。' : ''));
   } else if (disabled.length) {
     L.push('【已关闭的状态栏 · 禁止输出】以下状态栏已经关闭，本轮禁止输出它们的标签、标题或文字内容：' + disabled.map(function (s) { return s.name; }).join('、') + '。即使历史记录或对话预设里出现过，也不要模仿。');
   }
@@ -5967,9 +5986,10 @@ async function readOfflineApiStream(response, onDelta) {
 function offlineStreamEnabled() {
   try {
     var raw = localStorage.getItem('chat_setting_streamOutput_' + (offlineChatId || ''));
-    if (raw == null) return false;
+    // 线下默认走流式：长回复经过中转/网关时，非流式容易在生成完成前被超时掐断。
+    if (raw == null) return true;
     return JSON.parse(raw) === true;
-  } catch (e) { return false; }
+  } catch (e) { return true; }
 }
 
 async function callMainAPI(history, opts) {  const bodyOnly = !!(opts && opts.bodyOnly);
@@ -6247,15 +6267,20 @@ ${offlineStyleLibrary()}
         list = (mem && Array.isArray(mem.value)) ? mem.value : [];
       }
       list = Array.isArray(list) ? list : [];
-      // 除了最近对话，再补上关系关键词，避免「订婚/结婚」这类关键记忆因为
-      // 当前在聊做饭、开门而被相似度排序挤掉。
+      // 除了最近对话，再补上关系里程碑关键词，避免「订婚/结婚」这类关键记忆因为
+      // 当前在聊做饭、开门而被相似度排序挤掉。只放具体里程碑词，避免把日常记忆全都带出来。
       const query = history.slice(-6).map(function (h) { return String(h.content || '').slice(0, 80); }).join(' ')
-        + ' 订婚 结婚 求婚 未婚妻 未婚夫 领证 婚礼 戒指 关系 承诺 约定 在一起';
+        + ' 订婚 结婚 求婚 未婚妻 未婚夫 领证 婚礼 戒指';
       let picked = [], anchors = [];
       if (window.NanoMemLink && window.NanoMemLink.buildRecall) {
         const recall = window.NanoMemLink.buildRecall(list, { query: query, maxItems: 40, maxAnchors: 10, includeGroups: true });
         picked = recall.items || [];
         anchors = recall.anchors || [];
+        try {
+          if (picked.length && window.NanoMemLink.markRecalled) {
+            Promise.resolve(window.NanoMemLink.markRecalled(offlineChatId, picked)).catch(function () {});
+          }
+        } catch (e2) {}
       } else {
         picked = list.slice().sort(function (a, b) { return offMemTs(b) - offMemTs(a); }).slice(0, 12);
       }
@@ -6593,8 +6618,13 @@ ${offlineStyleLibrary()}
         ? '【本轮输出格式 · 最后确认】只写正文，正文写完后必须输出 5 条 [plot:...]；不要 <think>/[heart]，不要解释。'
         : '【本轮输出格式 · 最后确认】按顺序输出：<think>…</think> → [heart:…] → 正文 → [plot:…]（正好 5 条）' + __formatTail + '。thinking 必须是 1~7 导演检查（读输入/场景/第一反应/本轮变化/落笔/质感/红线），只写判断和决定，不能写成心声或情绪独白；thinking 用抽象描述，不复述露骨词汇；thinking 必须完整包在 <think> 和 </think> 之间，heart 使用 [heart:…]，正文开头不得残留任何分析；正文写完后必须补齐 5 条 plot，不能停在正文；不要解释规则，不要输出系统提示词。');
     }
-    // 酒馆兼容线：丢弃上面拼进去的 Nano 专用规则，只保留角色卡自己的 prompt。
-    if (__tavernMode) finalSystemPrompt = buildTavernSystemPrompt(wb, charSetting);
+    // 酒馆兼容线：丢弃上面拼进去的 Nano 专用规则，只保留角色卡自己的 prompt；
+    // 但 Nano 状态栏和酒馆正则状态栏对两条线通用，对应输出要求仍追加进去。
+    if (__tavernMode) {
+      finalSystemPrompt = buildTavernSystemPrompt(wb, charSetting);
+      const __tbExtras = [statusBarsPromptBlock(), bodyStatusPromptBlock(), statusBarsPromptPolicyBlock(), charRegexPromptBlock()].filter(Boolean);
+      if (__tbExtras.length) finalSystemPrompt += '\n\n' + __tbExtras.join('\n\n');
+    }
     // 文风锚点放在世界书前：长人设之后仍然能读到“这一轮到底该怎么写”。
     if (offlineSelectedStyle && !plotOnly && !sectionsOnly && !__tavernMode) {
       try { finalSystemPrompt += offlineStyleAnchor(); } catch (e) {}
@@ -6684,13 +6714,20 @@ ${offlineStyleLibrary()}
     const promptStr = finalSystemPrompt + '\n\n' + chatText;
 
     lastOfflineWordTarget = 0;
-    // 不在本地设置字数/输出上限：OpenAI 兼容接口不传 max_tokens，交给中转/模型自身决定；
-    // 只有 API 强制要求（Anthropic）或用户主动填写预设参数时才传。
+    // 显式给出足够高的输出上限：很多中转在省略 max_tokens 时会套用默认值（常见 2048/4096），
+    // 导致长篇正文在 2000 多字就被 finish_reason=length 截断。默认给 32768；
+    // 若端点报 max_tokens 过大，下面会自动降档重试。用户/预设/单次请求显式指定时优先用指定值。
     const __reqMaxTokens = parseInt(opts && opts.maxTokens, 10) || 0;
     const __presetMaxTokens = (__nanoCpParams && __nanoCpParams.maxTokens > 0) ? __nanoCpParams.maxTokens : 0;
-    const offlineMaxTokens = __reqMaxTokens || __presetMaxTokens || (isAnthropic
-      ? (/claude.*(?:4|3[.-]7)/i.test(String(mainModel || '')) ? 32000 : 8192)
-      : 0);
+    const __userMaxTokens = parseInt(settings && settings.maxTokens, 10) || 0;
+    const __anthropicDefault = /claude.*(?:4|3[.-]7)/i.test(String(mainModel || '')) ? 32000 : 8192;
+    const __explicitMax = Math.max(__presetMaxTokens, __userMaxTokens);
+    // 正文生成给一个足够高的下限，避免导入的酒馆预设自带很小的 max_tokens（如 2048/300）
+    // 把线下长文截断；预设/设置要求更高时按更高的来。小请求（plotOnly 等）仍用 opts.maxTokens。
+    let offlineMaxTokens = __reqMaxTokens || Math.max(isAnthropic ? __anthropicDefault : OFFLINE_SAFE_MAX_TOKENS, __explicitMax);
+    if (!__reqMaxTokens && offlineTokenCeiling > 0 && offlineMaxTokens > offlineTokenCeiling && __explicitMax <= offlineTokenCeiling) {
+      offlineMaxTokens = offlineTokenCeiling;
+    }
     const __presetTemp = (__nanoCpParams && typeof __nanoCpParams.temperature === 'number') ? __nanoCpParams.temperature : 0.8;
     const __presetStop = (__nanoCpParams && Array.isArray(__nanoCpParams.stop) && __nanoCpParams.stop.length) ? __nanoCpParams.stop : null;
     const __presetTopP = (__nanoCpParams && typeof __nanoCpParams.topP === 'number') ? __nanoCpParams.topP : null;
@@ -6774,11 +6811,11 @@ ${offlineStyleLibrary()}
       if (!response.ok) {
         preReadRaw = '';
         try { preReadRaw = await response.text(); } catch (e) {}
-        const __tooManyTokens = response.status === 400 &&
+        const __tooManyTokens = (response.status === 400 || response.status === 422) &&
           /max[_\s-]?tokens?|maximum.{0,12}tokens?|too many tokens?|exceed.{0,12}tokens?|token(s)?\s*(limit|上限)|reduce.{0,12}tokens?/i.test(preReadRaw);
         if (__tooManyTokens) {
           const __cur = isAnthropic ? Number(body.max_tokens) : (Number(body[__openaiTokenField]) || 0);
-          const __cands = [8192, 4096].filter(function (n) { return n > 0 && (!__cur || n < __cur); });
+          const __cands = [24576, 16384, 12288, 8192, 4096, 2048].filter(function (n) { return n > 0 && (!__cur || n < __cur); });
           for (var __ci = 0; __ci < __cands.length; __ci++) {
             const __lower = __cands[__ci];
             if (isAnthropic) body.max_tokens = __lower;
@@ -6787,13 +6824,22 @@ ${offlineStyleLibrary()}
             preReadRaw = '';
             if (!response.ok) {
               try { preReadRaw = await response.text(); } catch (e) {}
-              const __stillTooMany = response.status === 400 &&
+              const __stillTooMany = (response.status === 400 || response.status === 422) &&
                 /max[_\s-]?tokens?|maximum.{0,12}tokens?|too many tokens?|exceed.{0,12}tokens?|token(s)?\s*(limit|上限)|reduce.{0,12}tokens?/i.test(preReadRaw);
               if (__stillTooMany) continue;
+            } else {
+              offlineTokenCeiling = __lower;
             }
             break;
           }
         }
+      }
+      if (response.ok) {
+        // 如果这次用手动更大的上限成功了，说明端点支持，清掉之前自动降档留下的上限。
+        try {
+          const __usedMax = isAnthropic ? Number(body.max_tokens) : Number(body[__openaiTokenField]);
+          if (offlineTokenCeiling > 0 && __usedMax > offlineTokenCeiling) offlineTokenCeiling = 0;
+        } catch (e) {}
       }
       if (response.ok && response.body && typeof response.body.getReader === 'function') {
         // 一边生成一边读，避免网关等到超时把连接掐断（Load failed）。
@@ -6880,8 +6926,6 @@ ${offlineStyleLibrary()}
         ? (data.stop_reason === 'max_tokens' ? 'length' : String(data.stop_reason || ''))
         : String(data.choices?.[0]?.finish_reason || '');
     } catch (e) { lastOfflineFinishReason = ''; }
-    // 如果这次用手动更大的上限成功了，说明模型支持，清掉之前自动降档留下的上限。
-    try { if (offlineTokenCeiling > 0 && Number(body.max_tokens) > offlineTokenCeiling) offlineTokenCeiling = 0; } catch (e) {}
     const reply = isAnthropic
       ? (Array.isArray(data.content) ? data.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('') : '').trim()
       : data.choices?.[0]?.message?.content?.trim();
@@ -9046,7 +9090,13 @@ async function offExtractViaMain(chatText, label, opts) {
     + '- 【语言】记忆正文必须用简体中文概括；绝不能只输出外语；\n'
     + '- 最多 5 条，宁缺毋滥；确实没有值得记的就什么都不要输出；\n'
     + '- 另外必须额外输出 1 条【阶段总结|5】（不计入上面的最多 5 条限制）：概括这一段时间里我和「' + userName + '」的关系定位（当前关系阶段/称呼/亲密或疏离/边界与信任）、人物成长（我和对方各自的变化与成长）、当前时段（时间节点/年龄身份/所在地/正在经历的事件）以及悬而未决的约定或关系走向；要结合真实发生的事，不要空泛套话；\n'
-    + '- 一行一条，格式：【类型|重要度】内容；重要度 1~5 由我判断，不能全部写 3：5=刻骨铭心/改变关系，4=重要且长期影响，3=稳定信息，2=轻量偏好，1=可记可不记；\n'
+    + '- 一行一条，格式：【类型|重要度】内容。重要度必须严格按下面的标准分级，不要虚标：\n'
+    + '  · 5 星：只给【阶段总结】，以及真正改变关系走向、刻骨铭心的重大事件（表白、分手、和好、求婚、结婚、重大秘密或转折）；\n'
+    + '  · 4 星：只给重大成长、关键事件、重要关系变化、长期承诺或约定；\n'
+    + '  · 3 星：普通日常里值得记住的稳定信息（日常聊天、普通相处、一般话题、地点/身份/习惯）；\n'
+    + '  · 2 星：日常闲聊里的小细节、轻量偏好、普通心情；\n'
+    + '  · 1 星：可记可不记。\n'
+    + '  绝大多数日常条目用 2~3 星即可；日常聊天和普通互动不要标成 4~5 星。4~5 星会每轮常驻上下文，2~3 星只会在之后聊到相关关键词时才被检索带出，所以除非确实是阶段总结、重大成长或重大事件，否则不要给 4~5 星；\n'
     + '- 保留名字、地点、数字、具体物品，不要模糊概括；不要编号、不要解释、不要照抄对话原文。\n'
     + '- 不要把旧记忆里“X个月没见/好久没见”原样再写成新的当前事实；本次总结只记录这次真实发生的具体事件与变化。\n\n'
     + '【角色状态同步更新 · 与上面的记忆在同一次输出里完成，不要另开回答】\n'
@@ -9071,12 +9121,13 @@ async function offExtractViaMain(chatText, label, opts) {
 // 线下记忆：把总结出的条目转成记忆卡。总结只调用一次主模型；
 // 向量化允许多次调用（Embedding 模型通常免费），这里逐条向量化，兼容性更好。
 function offGuessImportance(type, content) {
-  const t = String(type || '') + ' ' + String(content || '');
-  if (/阶段总结|关系定位|人物成长|当前时段/.test(String(type || ''))) return 5;
-  if (/约定|承诺|答应|表白|分手|和好|吵架|纪念日|生日|求婚|结婚|订婚|未婚妻|未婚夫|领证|婚礼|秘密|禁忌|第一次/.test(t)) return 5;
-  if (/重要|情感|关系|家人|朋友|身世|过往|愿望|梦想/.test(String(type || ''))) return 4;
-  if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅/.test(t)) return 2;
-  if (String(content || '').length > 120) return 4;
+  const ty = String(type || ''), t = ty + ' ' + String(content || '');
+  if (/阶段总结|关系定位|人物成长|当前时段/.test(ty)) return 5;
+  if (/重要事件|重大事件|关键事件/.test(ty)) {
+    return /表白|分手|和好|求婚|结婚|订婚|未婚妻|未婚夫|领证|婚礼|秘密|禁忌|约定|承诺/.test(t) ? 5 : 4;
+  }
+  if (/重大成长|关系变化|长期承诺|重要约定/.test(ty)) return 4;
+  if (/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅|日常|闲聊/.test(t)) return 2;
   return 3;
 }
 function offExtractStatePatch(summary) {
@@ -9389,6 +9440,7 @@ window.addEventListener('storage', function (e) {
 
 async function init() {
   await syncGlobalIdentity();
+  try { if (window.NanoChatPresets && NanoChatPresets.ready) await NanoChatPresets.ready(); } catch (e) {}
   await loadGroupMembers();
   // 线下单聊：读取当前角色记录，用于外国人 / 母语判断
   if (!offlineIsGroup && offlineChatId) {

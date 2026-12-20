@@ -312,12 +312,18 @@
   }
   function normalizeRegexScript(raw, idx) {
     if (!raw || typeof raw !== 'object') return null;
+    var hasFindField = Object.prototype.hasOwnProperty.call(raw, 'findRegex') ||
+      Object.prototype.hasOwnProperty.call(raw, 'find_regex') ||
+      Object.prototype.hasOwnProperty.call(raw, 'find') ||
+      Object.prototype.hasOwnProperty.call(raw, 'pattern') ||
+      Object.prototype.hasOwnProperty.call(raw, 'regex');
     var findRegex = raw.findRegex != null ? raw.findRegex
       : (raw.find_regex != null ? raw.find_regex
       : (raw.find != null ? raw.find
       : (raw.pattern != null ? raw.pattern
       : (raw.regex != null ? raw.regex : ''))));
-    if (!str(findRegex).trim()) return null;
+    // 新建的正则草稿允许 findRegex 暂时为空；只有既没有字段也不像正则的对象才丢弃。
+    if (!str(findRegex).trim() && !hasFindField) return null;
     var replaceString = raw.replaceString != null ? raw.replaceString
       : (raw.replace_string != null ? raw.replace_string
       : (raw.replace != null ? raw.replace : ''));
@@ -334,8 +340,9 @@
       markdownOnly: raw.markdownOnly === true,
       promptOnly: raw.promptOnly === true,
       asBar: raw.asBar === true ? true : (raw.asBar === false ? false : null),
+      runOnEdit: raw.runOnEdit !== false,
       collapsed: raw.collapsed !== false,
-      source: 'tavern'
+      source: str(raw.source) || 'tavern'
     };
   }
   function normalizeRegexList(list) {

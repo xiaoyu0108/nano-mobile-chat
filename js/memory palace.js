@@ -157,10 +157,12 @@ function guessMemoryImportance(it){
   const type=String((it&&it.type)||'');
   const text=String((it&&(it.content||it.text))||'');
   const all=type+' '+text;
-  if(/约定|承诺|答应|表白|分手|和好|吵架|纪念日|生日|求婚|结婚|秘密|禁忌|第一次/.test(all))return 5;
-  if(/重要事件|情感|关系|家人|朋友|身世|过往|愿望|梦想|共同经历/.test(type))return 4;
-  if(/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅/.test(all))return 2;
-  if(text.length>120)return 4;
+  if(/阶段总结|关系定位|人物成长|当前时段/.test(type))return 5;
+  if(/重要事件|重大事件|关键事件/.test(type)){
+    return /表白|分手|和好|求婚|结婚|订婚|领证|婚礼|秘密|禁忌|约定|承诺/.test(all)?5:4;
+  }
+  if(/重大成长|关系变化|长期承诺|重要约定/.test(type))return 4;
+  if(/偏好|口味|习惯|作息|喜欢|讨厌|不吃|过敏|口头禅|日常|闲聊/.test(all))return 2;
   return 3;
 }
 function mapItemToMem(it){
