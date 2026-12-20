@@ -347,6 +347,8 @@
     var momentImageFreqItem = document.getElementById('momentImageFreqItem');
     var momentImageFreq = document.getElementById('momentImageFreq');
     var voiceFreq = document.getElementById('voiceFreq');
+    var bubbleMin = document.getElementById('bubbleMin');
+    var bubbleMax = document.getElementById('bubbleMax');
     var actionNarrationToggle = document.getElementById('actionNarrationToggle');
     var actionNarrationStatus = document.getElementById('actionNarrationStatus');
     var cotToggle = document.getElementById('cotToggle');
@@ -509,6 +511,17 @@
         if (allowTakeoverStatus) allowTakeoverStatus.textContent = allowTakeover ? '开启' : '关闭';
 
         if (voiceFreq) voiceFreq.value = getSetting('voiceFreq', 'medium');
+        (function () {
+            var bmin = parseInt(getSetting('minBubbles', 2), 10);
+            var bmax = parseInt(getSetting('maxBubbles', 10), 10);
+            if (!bmin || bmin < 1) bmin = 2;
+            if (!bmax || bmax < 1) bmax = 10;
+            if (bmin > 20) bmin = 20;
+            if (bmax > 20) bmax = 20;
+            if (bmax < bmin) bmax = bmin;
+            if (bubbleMin) bubbleMin.value = bmin;
+            if (bubbleMax) bubbleMax.value = bmax;
+        })();
         var actionNarration = getSetting('actionNarration', false);
         if (actionNarrationToggle) {
             actionNarrationToggle.checked = actionNarration;
@@ -2041,6 +2054,21 @@
     if (voiceFreq) voiceFreq.addEventListener('change', function() {
         setSetting('voiceFreq', this.value);
     });
+    function saveBubbleLimits() {
+        var bmin = parseInt(bubbleMin ? bubbleMin.value : '', 10);
+        var bmax = parseInt(bubbleMax ? bubbleMax.value : '', 10);
+        if (!bmin || bmin < 1) bmin = 2;
+        if (!bmax || bmax < 1) bmax = 10;
+        if (bmin > 20) bmin = 20;
+        if (bmax > 20) bmax = 20;
+        if (bmax < bmin) bmax = bmin;
+        if (bubbleMin) bubbleMin.value = bmin;
+        if (bubbleMax) bubbleMax.value = bmax;
+        setSetting('minBubbles', bmin);
+        setSetting('maxBubbles', bmax);
+    }
+    if (bubbleMin) bubbleMin.addEventListener('change', saveBubbleLimits);
+    if (bubbleMax) bubbleMax.addEventListener('change', saveBubbleLimits);
     if (allowTakeoverToggle) allowTakeoverToggle.addEventListener('change', function() {
         setSetting('takeover', this.checked);
         if (allowTakeoverStatus) allowTakeoverStatus.textContent = this.checked ? '开启' : '关闭';

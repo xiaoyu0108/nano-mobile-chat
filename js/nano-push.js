@@ -572,8 +572,8 @@
         return registerSW().then(function (reg) {
             var opts = {
                 body: 'Web Push 已连接：关闭 App 后也能收到后台提醒。',
-                icon: (window.NANO_ROOT || './') + 'icons/icon-192.png',
-                badge: (window.NANO_ROOT || './') + 'icons/icon-192.png',
+                icon: (window.NanoAppIcon && window.NanoAppIcon.getUrl ? window.NanoAppIcon.getUrl(192) : ((window.NANO_ROOT || './') + 'icons/icon-bunny-192.png')),
+                badge: (window.NanoAppIcon && window.NanoAppIcon.getUrl ? window.NanoAppIcon.getUrl(192) : ((window.NANO_ROOT || './') + 'icons/icon-bunny-192.png')),
                 tag: 'nano-push-test',
                 renotify: true
             };

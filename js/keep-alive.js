@@ -205,8 +205,8 @@
     }
 
     var DEFAULT_ART = [
-        { src: (window.NANO_ROOT || '') + 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-        { src: (window.NANO_ROOT || '') + 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }
+        { src: (window.NanoAppIcon && window.NanoAppIcon.getUrl ? window.NanoAppIcon.getUrl(192) : ((window.NANO_ROOT || '') + 'icons/icon-bunny-192.png')), sizes: '192x192', type: 'image/png' },
+        { src: (window.NanoAppIcon && window.NanoAppIcon.getUrl ? window.NanoAppIcon.getUrl(512) : ((window.NANO_ROOT || '') + 'icons/icon-bunny-512.png')), sizes: '512x512', type: 'image/png' }
     ];
     function applyMetadata(meta) {
         try {

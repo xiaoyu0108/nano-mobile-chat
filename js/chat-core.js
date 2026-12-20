@@ -1385,6 +1385,10 @@
         let prompt = '你是' + charName + '，一个活生生的人类，正在用手机和' + user + '聊天。你有自己的生活、情绪和日常，不是程序，也不是在扮演谁。\n\n';
         // 语音气泡和 TTS 朗读分开：TTS 关掉只代表不朗读，气泡频率由 voiceFreq 单独控制。
         const __vFreq = getChatSetting('voiceFreq', 'medium');
+        const __bubLimit = getChatBubbleLimits();
+        const __bubRangeText = __bubLimit.min === __bubLimit.max
+            ? ('必须正好 ' + __bubLimit.min + ' 条')
+            : ('必须在 ' + __bubLimit.min + '~' + __bubLimit.max + ' 条之间');
         prompt += '【必须遵循】\n'
             + '1. 严格保持你的人物设定，任何时候都不要 OOC、不要跳出角色。\n'
             + '2. 每次回复前先对照「长期记忆」与系统提示末尾的「世界书」：凡涉及到的设定、人物、地点、事件，都要与它们保持一致；绝不编造相抵的内容。\n\n';
@@ -1551,7 +1555,7 @@
 
         prompt += '\n【对话规则】\n';
         prompt += '1. 读取对方本轮连续发送的所有消息（可能有多条），综合理解后进行回复。\n';
-        prompt += '2. 每次回复必须输出 2 条以上短消息，可根据情绪决定发送多少条，上限10条每条用换行隔开。单条消息不要太长（不能超过20字）。\n';
+        prompt += '2. 每次回复的角色气泡总数' + __bubRangeText + '（普通文字气泡和语音气泡都计入：开启语音时每条 [voice:秒数|内容] 也算 1 条气泡）。不得少于下限，也不得超过上限；每个气泡用换行隔开。单条消息不要太长（尽量不超过20字），内容多就拆成多行，但总数不能超过上限。\n';
         prompt += '3. 引用规则：默认不要主动引用。只有用户明确要求“引用 / 回复我这句话 / 引用上一句 / 引用我的消息 / 随便引用一条”，或引用能明显帮助表达（纠正对方、接旧梗）时才用 [reply:...]；引用要短（6~24 字），不要整段复制，也不要把原句再复述一遍。**引用之后必须紧接着写一条真正回应这句话的正文**；如果正文不打算回应被引用的话，就不要引用，更不要只发一张引用卡片。可以引用任意一条历史消息，也可以引用你自己之前说过的话。用户明确要求引用时，从历史里挑一条最合适、最能接住话题的原话写进 [reply:...]，不准只回“好”。找不到可引用的原话时，就不要写 [reply]，直接用正文回复；系统不会拿最后一条消息替你补。\n';
         prompt += '4. 卡片方向：你发出的转账/礼物是【你给用户】；用户发出的转账/礼物是【用户给你】。用户点“接收”表示用户收下了你给的东西，不是用户给你转账/送礼。用户收下后，正确理解是“用户已收下你发出的转账/礼物”，绝不能反过来说成“用户给你发了转账/礼物”。\n';
         prompt += '5. 保持自然对话节奏，别总是一本正经，也别总是嘻嘻哈哈。\n';
@@ -2152,6 +2156,7 @@
             prompt += '\n【可用表情包名称（分属不同分组）】' + __emojiNames.slice(0, 24).join('、') + '。\n' +
                 '偶尔想发时用 [emoji:名称] 单独一行即可，名称要和列表一致；每次尽量换一张没发过的，不要反复用同一张、也不要只用最新添加的那张。不发也正常，不要为了凑表情而发，也不要解释表情。\n';
         }
+        prompt += '\n【气泡数量 · 硬性要求】本轮输出的气泡总数' + __bubRangeText + '：普通文字气泡和 [voice:...] 语音气泡都计入；卡片、图片、表情包、动作旁白不计入。超过上限的多余气泡会被系统截掉，少于下限请把内容按句号/逗号拆成更多短气泡，不能漏发。\n';
         prompt += '\n【回复前自检】1) 这段话像不像【角色人设】里的人会说的？2) 有没有违背或漏掉【世界书】里相关设定？3) 有没有用到最近的【长期记忆】？4) 有没有在不合适的场合主动开黄腔或油腻？有就收住；但对方主动推进的成年人亲密话题不要回避、不要说教、不要过度敏感。答不上来就重新组织，再输出。\n';
         prompt += '\n现在开始和' + user + '对话。做你自己，自然一点。';
         prompt += ' 再次强调：正文优先，但 [heart] 是标准格式的一部分，不能省略。先写完整正文（含卡片/心愫/特殊格式），最后必须补上 [heart:此刻印象||心声独白]；不能为了凑心声而空回或写坏正文。若有「附加板块」，能写就写，写不全不影响正文。';
@@ -2764,6 +2769,8 @@
                             direction: msg.cardData.direction,
                             toName: msg.cardData.toName,
                             systemNotice: msg.cardData.systemNotice,
+                            narrator: msg.cardData.narrator,
+                            narratorText: msg.cardData.narratorText,
                             nanoError: msg.cardData.nanoError,
                             coupleKind: msg.cardData.coupleKind,
                             coupleSummary: msg.cardData.coupleSummary,
@@ -2826,7 +2833,7 @@
                             isImage: msg.isImage || false,
                             isCard: msg.isCard || false,
                             isVoice: msg.isVoice || false,
-                            cardData: msg.cardData ? { cardType: msg.cardData.cardType, missed: msg.cardData.missed, claimed: msg.cardData.claimed, status: msg.cardData.status, response: msg.cardData.response, amount: msg.cardData.amount, issuer: msg.cardData.issuer, holder: msg.cardData.holder, familyId: msg.cardData.familyId, limit: msg.cardData.limit, food: msg.cardData.food, shop: msg.cardData.shop, price: msg.cardData.price, note: msg.cardData.note, place: msg.cardData.place, lat: msg.cardData.lat, lng: msg.cardData.lng, distance: msg.cardData.distance, eta: msg.cardData.eta, paidBy: msg.cardData.paidBy, action: msg.cardData.action, altName: msg.cardData.altName, altSetting: msg.cardData.altSetting, altFirst: msg.cardData.altFirst, recName: msg.cardData.recName, friendId: msg.cardData.friendId, friendName: msg.cardData.friendName, friendGender: msg.cardData.friendGender, friendAvatar: (typeof msg.cardData.friendAvatar === "string" && msg.cardData.friendAvatar.indexOf("data:") !== 0) ? msg.cardData.friendAvatar : "", recSetting: msg.cardData.recSetting, recAvatar: msg.cardData.recAvatar, recNationality: msg.cardData.recNationality, recGender: msg.cardData.recGender, recLanguage: msg.cardData.recLanguage, recFromId: msg.cardData.recFromId, title: msg.cardData.title, sub: msg.cardData.sub, postId: msg.cardData.postId, body: String(msg.cardData.body || '').slice(0, 2000), tags: (Array.isArray(msg.cardData.tags) ? msg.cardData.tags.slice(0, 8) : null), comments: (Array.isArray(msg.cardData.comments) ? msg.cardData.comments.slice(0, 60).map(function (c) { return { user: String((c && c.user) || '').slice(0, 40), text: String((c && c.text) || '').slice(0, 500), toUser: String((c && c.toUser) || '').slice(0, 40) }; }) : null), media: (Array.isArray(msg.cardData.media) ? msg.cardData.media.slice(0, 12) : null), poll: msg.cardData.poll || null, chain: msg.cardData.chain || null, items: (Array.isArray(msg.cardData.items) ? msg.cardData.items.slice(0, 30).map(function (it) { return { who: String((it && it.who) || '').slice(0, 40), text: String((it && it.text) || '').slice(0, 300), time: String((it && it.time) || '').slice(0, 20) }; }) : null), count: msg.cardData.count, thought: String(msg.cardData.thought || '').slice(0, 600), thoughtZh: String(msg.cardData.thoughtZh || '').slice(0, 600), caption: String(msg.cardData.caption || '').slice(0, 200), tripId: msg.cardData.tripId, travelKind: msg.cardData.travelKind, days: msg.cardData.days, ticketNo: msg.cardData.ticketNo, fromName: msg.cardData.fromName, secretRecordId: msg.cardData.secretRecordId, secretAt: msg.cardData.secretAt, secretLines: (Array.isArray(msg.cardData.secretLines) ? msg.cardData.secretLines.slice(0, 20).map(function(l){return {who:l.who,name:String(l.name||'').slice(0,40),text:String(l.text||'').slice(0,800),translation:String(l.translation||'').slice(0,800)};}) : null), footer: msg.cardData.footer, storyId: msg.cardData.storyId, excerpt: msg.cardData.excerpt, content: msg.cardData.content, genres: msg.cardData.genres, chapters: msg.cardData.chapters, ending: msg.cardData.ending, callId: msg.cardData.callId, video: msg.cardData.video, duration: msg.cardData.duration, direction: msg.cardData.direction, toName: msg.cardData.toName, systemNotice: msg.cardData.systemNotice, familyCardId: msg.cardData.familyCardId, familyCardChatId: msg.cardData.familyCardChatId, familyCardName: msg.cardData.familyCardName, familyLimit: msg.cardData.familyLimit, familySpent: msg.cardData.familySpent, nanoError: msg.cardData.nanoError, coupleKind: msg.cardData.coupleKind, coupleSummary: msg.cardData.coupleSummary, coupleDetail: msg.cardData.coupleDetail, shareId: msg.cardData.shareId, eventId: msg.cardData.eventId, date: msg.cardData.date, start: msg.cardData.start, end: msg.cardData.end, mood: msg.cardData.mood, img: (typeof msg.cardData.img === 'string' && msg.cardData.img.indexOf('data:') !== 0) ? msg.cardData.img : null } : null,
+                            cardData: msg.cardData ? { cardType: msg.cardData.cardType, missed: msg.cardData.missed, claimed: msg.cardData.claimed, status: msg.cardData.status, response: msg.cardData.response, amount: msg.cardData.amount, issuer: msg.cardData.issuer, holder: msg.cardData.holder, familyId: msg.cardData.familyId, limit: msg.cardData.limit, food: msg.cardData.food, shop: msg.cardData.shop, price: msg.cardData.price, note: msg.cardData.note, place: msg.cardData.place, lat: msg.cardData.lat, lng: msg.cardData.lng, distance: msg.cardData.distance, eta: msg.cardData.eta, paidBy: msg.cardData.paidBy, action: msg.cardData.action, altName: msg.cardData.altName, altSetting: msg.cardData.altSetting, altFirst: msg.cardData.altFirst, recName: msg.cardData.recName, friendId: msg.cardData.friendId, friendName: msg.cardData.friendName, friendGender: msg.cardData.friendGender, friendAvatar: (typeof msg.cardData.friendAvatar === "string" && msg.cardData.friendAvatar.indexOf("data:") !== 0) ? msg.cardData.friendAvatar : "", recSetting: msg.cardData.recSetting, recAvatar: msg.cardData.recAvatar, recNationality: msg.cardData.recNationality, recGender: msg.cardData.recGender, recLanguage: msg.cardData.recLanguage, recFromId: msg.cardData.recFromId, title: msg.cardData.title, sub: msg.cardData.sub, postId: msg.cardData.postId, body: String(msg.cardData.body || '').slice(0, 2000), tags: (Array.isArray(msg.cardData.tags) ? msg.cardData.tags.slice(0, 8) : null), comments: (Array.isArray(msg.cardData.comments) ? msg.cardData.comments.slice(0, 60).map(function (c) { return { user: String((c && c.user) || '').slice(0, 40), text: String((c && c.text) || '').slice(0, 500), toUser: String((c && c.toUser) || '').slice(0, 40) }; }) : null), media: (Array.isArray(msg.cardData.media) ? msg.cardData.media.slice(0, 12) : null), poll: msg.cardData.poll || null, chain: msg.cardData.chain || null, items: (Array.isArray(msg.cardData.items) ? msg.cardData.items.slice(0, 30).map(function (it) { return { who: String((it && it.who) || '').slice(0, 40), text: String((it && it.text) || '').slice(0, 300), time: String((it && it.time) || '').slice(0, 20) }; }) : null), count: msg.cardData.count, thought: String(msg.cardData.thought || '').slice(0, 600), thoughtZh: String(msg.cardData.thoughtZh || '').slice(0, 600), caption: String(msg.cardData.caption || '').slice(0, 200), tripId: msg.cardData.tripId, travelKind: msg.cardData.travelKind, days: msg.cardData.days, ticketNo: msg.cardData.ticketNo, fromName: msg.cardData.fromName, secretRecordId: msg.cardData.secretRecordId, secretAt: msg.cardData.secretAt, secretLines: (Array.isArray(msg.cardData.secretLines) ? msg.cardData.secretLines.slice(0, 20).map(function(l){return {who:l.who,name:String(l.name||'').slice(0,40),text:String(l.text||'').slice(0,800),translation:String(l.translation||'').slice(0,800)};}) : null), footer: msg.cardData.footer, storyId: msg.cardData.storyId, excerpt: msg.cardData.excerpt, content: msg.cardData.content, genres: msg.cardData.genres, chapters: msg.cardData.chapters, ending: msg.cardData.ending, callId: msg.cardData.callId, video: msg.cardData.video, duration: msg.cardData.duration, direction: msg.cardData.direction, toName: msg.cardData.toName, systemNotice: msg.cardData.systemNotice, narrator: msg.cardData.narrator, narratorText: msg.cardData.narratorText, familyCardId: msg.cardData.familyCardId, familyCardChatId: msg.cardData.familyCardChatId, familyCardName: msg.cardData.familyCardName, familyLimit: msg.cardData.familyLimit, familySpent: msg.cardData.familySpent, nanoError: msg.cardData.nanoError, coupleKind: msg.cardData.coupleKind, coupleSummary: msg.cardData.coupleSummary, coupleDetail: msg.cardData.coupleDetail, shareId: msg.cardData.shareId, eventId: msg.cardData.eventId, date: msg.cardData.date, start: msg.cardData.start, end: msg.cardData.end, mood: msg.cardData.mood, img: (typeof msg.cardData.img === 'string' && msg.cardData.img.indexOf('data:') !== 0) ? msg.cardData.img : null } : null,
                             voiceData: msg.voiceData ? { duration: msg.voiceData.duration, ttsText: msg.voiceData.ttsText || '' } : null,
                             transcript: msg.transcript || null,
                             translation: msg.translation || null,
@@ -4052,6 +4059,16 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         try { localStorage.setItem('chat_setting_' + key + '_' + chatId, JSON.stringify(val)); } catch(e) {}
         try { if (typeof localforage !== 'undefined') localforage.setItem('chat_setting_' + key + '_' + chatId, val).catch(function(){}); } catch(e) {}
     }
+    function getChatBubbleLimits() {
+        let min = parseInt(getChatSetting('minBubbles', 2), 10);
+        let max = parseInt(getChatSetting('maxBubbles', 10), 10);
+        if (!isFinite(min) || min < 1) min = 2;
+        if (!isFinite(max) || max < 1) max = 10;
+        if (min > 20) min = 20;
+        if (max > 20) max = 20;
+        if (max < min) max = min;
+        return { min: min, max: max };
+    }
     // 角色是否已进入线下：进入后标记，退出线下（返回线上）才清除。
     // 线下期间线上不再主动发消息 / 朋友圈 / 主动照片。
     function isChatOfflineMode() {
@@ -4363,6 +4380,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     }
                 }
                 reroll.classList.add('spinning');
+                try { if (window.NanoTTS && window.NanoTTS.stop) window.NanoTTS.stop(); } catch (e) {}
                 await window.NanoTTS.rerollVoice(speakText, { chatId: chatId, key: rowId });
             } catch (e) { fail(e); }
             finally {
@@ -5765,7 +5783,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (thinkText) content.appendChild(buildThinkBlock(thinkText));
             const sNote = document.createElement('div');
             sNote.className = 'recall-notice';
-            sNote.textContent = text || '';
+            if (cardData.narrator) {
+                sNote.classList.add('narrator-note');
+                sNote.textContent = '旁白：' + (text || '');
+            } else {
+                sNote.textContent = text || '';
+            }
             if (cardData.familyCardId) {
                 sNote.classList.add('family-notice-link');
                 sNote.style.cursor = 'pointer';
@@ -7088,6 +7111,55 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         return merged.filter(s => s.length > 0);
     }
 
+    // 为满足「最少气泡数」把一条纯文字气泡拆成两条；优先句末标点，其次分号/逗号，最后中文按中点切。
+    function splitTextForBubbleLimit(text) {
+        const t = String(text || '').trim();
+        if (t.length < 4) return null;
+        function splitAt(chars) {
+            const mid = t.length / 2;
+            let bestPos = -1, bestDist = Infinity;
+            for (let i = 0; i < t.length - 1; i++) {
+                if (chars.indexOf(t[i]) === -1) continue;
+                let j = i + 1;
+                while (j < t.length && chars.indexOf(t[j]) > -1) j++;
+                const left = t.slice(0, j).trim();
+                const right = t.slice(j).trim();
+                if (left.length >= 2 && right.length >= 2) {
+                    const dist = Math.abs(j - mid);
+                    if (dist < bestDist) { bestDist = dist; bestPos = j; }
+                }
+                i = j - 1;
+            }
+            if (bestPos > 0) return [t.slice(0, bestPos).trim(), t.slice(bestPos).trim()].filter(Boolean);
+            return null;
+        }
+        let parts = splitAt('。！？!?…');
+        if (parts) return parts;
+        parts = splitAt('；;');
+        if (parts) return parts;
+        parts = splitAt('，,、');
+        if (parts) return parts;
+        if (/[\u3400-\u9fff]/.test(t) && t.length >= 6) {
+            const mid = Math.floor(t.length / 2);
+            return [t.slice(0, mid).trim(), t.slice(mid).trim()].filter(Boolean);
+        }
+        if (t.length >= 12) {
+            const mid = Math.floor(t.length / 2);
+            let bestPos = -1, bestDist = Infinity;
+            for (let i = 1; i < t.length - 1; i++) {
+                if (!/\s/.test(t[i])) continue;
+                const dist = Math.abs(i - mid);
+                if (dist < bestDist) { bestDist = dist; bestPos = i; }
+            }
+            if (bestPos > 0) {
+                const left = t.slice(0, bestPos).trim();
+                const right = t.slice(bestPos + 1).trim();
+                if (left.length >= 2 && right.length >= 2) return [left, right];
+            }
+        }
+        return null;
+    }
+
     // 把一句话按语义断成若干个完整短句（用于外语角色：一句一个气泡）
     function splitIntoSentences(text) {
         const t = String(text || '').replace(/\r/g, '').trim();
@@ -8390,6 +8462,43 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             doCmd('play');
         }
         return { body: body.replace(/\n{3,}/g, '\n\n').trim(), acted: acted };
+    }
+    function isNarratorMsg(m) {
+        return !!(m && m.cardData && m.cardData.narrator);
+    }
+    function narratorPromptText(m) {
+        const raw = String((m && ((m.cardData && m.cardData.narratorText) || m.text)) || '').trim();
+        if (!raw) return '';
+        return '【旁白 / 导演指令 · 系统通知（最高优先级，不是角色台词）】\n' + raw +
+            '\n（这是用户在戏外发出的旁白或导演指令，用来引导剧情走向、补充场景设定或纠正 OOC/出戏问题。请严格按它调整本轮回复，但不要把它当成角色对用户说的话，不要在正文里复述“旁白指令”本身；角色仍保持人设和世界观，自然推进剧情。）';
+    }
+    // 旁白：走居中系统通知，同时会作为 system 指令交给模型（可用于引导剧情、纠正 OOC）
+    function addNarratorNotice(text) {
+        const t = String(text || '').trim();
+        if (!t) return null;
+        const now = new Date();
+        const h = String(now.getHours()).padStart(2, '0');
+        const m = String(now.getMinutes()).padStart(2, '0');
+        const msg = {
+            id: 'nar_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+            type: 'right', text: t, time: h + ':' + m, status: null, recalled: false,
+            isCard: false, cardData: { systemNotice: true, narrator: true, narratorText: t },
+            isVoice: false, voiceData: null, isImage: false, imageData: null,
+            quote: null, transcript: null, translation: null, favorite: false, turn: null
+        };
+        messages.push(msg);
+        try { renderMessages(); saveMessages(); scrollToBottom(); } catch (e) {}
+        return msg;
+    }
+    function sendNarrator(text) {
+        const t = String(text || '').trim();
+        if (!t) return false;
+        addNarratorNotice(t);
+        try { isWaitingForReply = true; updateSendButtonMode(); } catch (e) {}
+        setTimeout(function () {
+            try { if (!isProcessingApi) triggerReply(); } catch (e) {}
+        }, 80);
+        return true;
     }
     // 一起听：居中系统提示（同时写入聊天记录，角色能读到）
     function addSystemNotice(text) {
@@ -13531,9 +13640,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     break;
                 }
                 if (m.type === 'right' && !m.recalled) {
-                    const desc = __stampMsgTime(m, describeMsgForAI(m));
+                    const desc = isNarratorMsg(m)
+                        ? String((m.cardData && m.cardData.narratorText) || m.text || '').trim()
+                        : __stampMsgTime(m, describeMsgForAI(m));
                     const imgs = pickImageUrls(m);
-                    if (desc || imgs.length) userMessages.unshift({ text: desc || '（用户发来一条卡片消息，不是照片）', image: imgs[0] || null, images: imgs });
+                    if (desc || imgs.length) userMessages.unshift({ text: desc || '（用户发来一条卡片消息，不是照片）', image: imgs[0] || null, images: imgs, narrator: isNarratorMsg(m) });
                 }
             }
             
@@ -13542,9 +13653,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 // 上一句当成用户再问一遍，否则模型会对着自己的话重复作答。
                 const lastMsg = messages[messages.length - 1];
                 if (lastMsg && lastMsg.type === 'right') {
-                    const desc = __stampMsgTime(lastMsg, describeMsgForAI(lastMsg));
+                    const desc = isNarratorMsg(lastMsg)
+                        ? String((lastMsg.cardData && lastMsg.cardData.narratorText) || lastMsg.text || '').trim()
+                        : __stampMsgTime(lastMsg, describeMsgForAI(lastMsg));
                     const imgs = pickImageUrls(lastMsg);
-                    userMessages = [{ text: desc || (userMessage && String(userMessage).trim()) || '（用户发来一条卡片消息，不是照片）', image: imgs[0] || null, images: imgs }];
+                    userMessages = [{ text: desc || (userMessage && String(userMessage).trim()) || '（用户发来一条卡片消息，不是照片）', image: imgs[0] || null, images: imgs, narrator: isNarratorMsg(lastMsg) }];
                 } else {
                     userMessages = [{ text: (userMessage && String(userMessage).trim()) ? userMessage : '（请继续）', image: null, images: [] }];
                 }
@@ -13827,6 +13940,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 for (let i = histStart; i <= lastAIIdx; i++) {
                     const m = messages[i];
                     if (!m || m.recalled || nanoIsErrorMsg(m)) continue;
+                    if (isNarratorMsg(m)) {
+                        const nar = narratorPromptText(m);
+                        if (nar) { history.push({ role: 'system', content: nar }); prevCount++; }
+                        continue;
+                    }
                     const desc = __stampMsgTime(m, describeMsgForAI(m));
                     if (!desc) continue;
                     if (m.type === 'left') {
@@ -13896,8 +14014,17 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
 
             let __imgBudget = 8; // 一次最多真正带上 8 张图，避免请求体过大
             let __appendedUser = false;
+            let __lastIsNarrator = false;
             userMessages.forEach((entry, idx) => {
                 const text = (entry && typeof entry === 'object') ? entry.text : entry;
+                if (entry && typeof entry === 'object' && entry.narrator) {
+                    const nar = narratorPromptText({ cardData: { narratorText: text }, text: text });
+                    if (nar) {
+                        history.push({ role: 'system', content: nar });
+                        __lastIsNarrator = true;
+                    }
+                    return;
+                }
                 let images = [];
                 if (entry && typeof entry === 'object') {
                     images = (Array.isArray(entry.images) && entry.images.length) ? entry.images.slice() : (entry.image ? [entry.image] : []);
@@ -13910,9 +14037,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     useImgs.forEach(function (u) { content.push({ type: 'image_url', image_url: { url: u } }); });
                     history.push({ role: 'user', content: content });
                     __appendedUser = true;
+                    __lastIsNarrator = false;
                 } else if (text && String(text).trim()) {
                     history.push({ role: 'user', content: text });
                     __appendedUser = true;
+                    __lastIsNarrator = false;
                 }
             });
 
@@ -13926,7 +14055,9 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             }
 
             if (!__appendedUser && history.length > 0 && history[history.length - 1].role !== 'user') {
-                const tail = (userMessage && String(userMessage).trim()) ? userMessage : '（请继续）';
+                const tail = __lastIsNarrator
+                    ? '（请按上面的旁白 / 导演指令继续剧情，保持角色人设与世界观，不要出戏。）'
+                    : ((userMessage && String(userMessage).trim()) ? userMessage : '（请继续）');
                 history.push({ role: 'user', content: tail });
             }
 
@@ -15239,6 +15370,33 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
 
         // 外国人 + 香港/澳门（粤语）都按「原文||翻译」逐句成气泡处理
         const foreign = isForeignChar() || isCantoneseChar();
+        // 线上气泡数量硬限制：文字气泡 + 语音气泡计入，卡片/图片/表情包/动描不计入。
+        const __bubLimit = getChatBubbleLimits();
+        let __bubCount = 0;
+        const __allowBubble = function () {
+            if (__bubCount >= __bubLimit.max) return false;
+            __bubCount++;
+            return true;
+        };
+        const __countPlannedBubbles = function (srcLines) {
+            let n = 0;
+            (srcLines || []).forEach(function (line) {
+                const parsed = extractTagsFromText(line);
+                if (parsed.tags && parsed.tags.length) {
+                    parsed.tags.forEach(function (t) { if (t && t.kind === 'voice') n++; });
+                }
+                const txt = String(parsed.cleanedText || '').trim();
+                if (!txt) return;
+                if (foreign) {
+                    const idx = txt.indexOf('||');
+                    const f = (idx > -1 ? txt.slice(0, idx) : txt).trim();
+                    n += Math.max(1, splitIntoSentences(f).length);
+                } else {
+                    n += splitMessages(txt).length;
+                }
+            });
+            return n;
+        };
 
         // 先从整段回复里提取心声标签（允许出现换行/换段），并从正文中移除，避免被当成普通消息
         let roundHeart = null;
@@ -15573,17 +15731,44 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 }
                 fSeg.forEach(function(fs, i) { pairs.push({ f: fs, z: zSeg[i] || z }); });
             }
-            const orderedPairs = __shuffleVoiceEntries(pairs);
+            let orderedPairs = __shuffleVoiceEntries(pairs);
+            // 满足最少气泡数：把最长的可拆文字气泡按句/逗号拆成多条
+            let __pairGuard = 0;
+            while (orderedPairs.length < __bubLimit.min && __pairGuard++ < 20) {
+                let bestIdx = -1, bestLen = -1, bestParts = null;
+                for (let qi = 0; qi < orderedPairs.length; qi++) {
+                    const q = orderedPairs[qi];
+                    if (!q || q.voice || !q.f) continue;
+                    const fp = splitTextForBubbleLimit(q.f);
+                    if (!fp || fp.length < 2) continue;
+                    let zp = null;
+                    if (q.z) {
+                        zp = splitTextForBubbleLimit(q.z);
+                        if (!zp || zp.length !== fp.length) continue;
+                    }
+                    if (String(q.f).length > bestLen) {
+                        bestIdx = qi; bestLen = String(q.f).length; bestParts = { f: fp, z: zp };
+                    }
+                }
+                if (bestIdx < 0) break;
+                const repl = [];
+                for (let fi = 0; fi < bestParts.f.length; fi++) {
+                    repl.push({ f: bestParts.f[fi], z: bestParts.z ? (bestParts.z[fi] || '') : '' });
+                }
+                orderedPairs.splice(bestIdx, 1, ...repl);
+            }
             for (let i = 0; i < orderedPairs.length; i++) {
                 const p = orderedPairs[i];
                 if (!p) continue;
                 if (p.voice) {
+                    if (!__allowBubble()) continue;
                     if (i > 0) await new Promise(r => setTimeout(r, 420));
                     addMessage('left', '', timeStr, null, false, false, null, p.display || null, p.zh || null,
                         null, true, { duration: p.duration, unread: true, ttsText: p.ttsText });
                     continue;
                 }
                 if (!p.f) continue;
+                if (!__allowBubble()) continue;
                 if (i > 0) await new Promise(r => setTimeout(r, 420));
                 // 强制一次 API：不再在漏写翻译时逐条补调翻译接口。
                 addMessage('left', p.f, timeStr, null, false, false, null, null, p.z || null, null);
@@ -15634,6 +15819,22 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         }
 
         let lines = replyBody.split(/\n+/).map(s => s.trim()).filter(s => s.length > 0 && !isMetaAnalysisLine(s));
+        // 满足最少气泡数：模型只给少量长气泡时按句/逗号拆成多行（不改带标签的分镜）
+        let __lineGuard = 0;
+        while (__lineGuard++ < 30 && __countPlannedBubbles(lines) < __bubLimit.min) {
+            let bestIdx = -1, bestLen = -1, bestParts = null;
+            for (let i = 0; i < lines.length; i++) {
+                const parsed = extractTagsFromText(lines[i]);
+                if (parsed.tags && parsed.tags.length) continue;
+                const txt = String(parsed.cleanedText || '').trim();
+                if (!txt || txt.indexOf('||') > -1) continue;
+                const parts = splitTextForBubbleLimit(txt);
+                if (!parts || parts.length < 2) continue;
+                if (txt.length > bestLen) { bestIdx = i; bestLen = txt.length; bestParts = parts; }
+            }
+            if (bestIdx < 0) break;
+            lines.splice(bestIdx, 1, ...bestParts);
+        }
         lines = __shuffleVoiceLines(lines);
         let sentCount = 0;
         let pendingQuote = null;
@@ -15657,6 +15858,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                                   items: [{ name: tag.payload || '礼物', qty: 1, price: 0 }],
                                   sentAt: Date.now(), etaDays: 3, footer: '' });
                         } else if (tag.kind === 'voice') {
+                            if (!__allowBubble()) continue;
                             const parts = tag.payload.split('|');
                             const dur = parseInt(parts[0]) || 6;
                             let voiceText = (parts[1] || '').trim();
@@ -15755,6 +15957,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                         for (let pi = 0; pi < subParts.length; pi++) {
                             const part = subParts[pi];
                             if (!part) continue;
+                            if (!__allowBubble()) break;
                             if (sentCount > 0) await new Promise(r => setTimeout(r, 400));
                             let q = null;
                             if (pi === 0) {
@@ -15771,6 +15974,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 const subParts = splitMessages(line);
                 for (const part of subParts) {
                     if (!part) continue;
+                    if (!__allowBubble()) break;
                     if (sentCount > 0) await new Promise(r => setTimeout(r, 400));
                     let q = null;
                     if (pendingQuote) { q = pendingQuote; pendingQuote = null; }
@@ -15779,7 +15983,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 }
             }
 
-            if (sentCount === 0 && replyBody) {
+            if (sentCount === 0 && replyBody && __allowBubble()) {
                 addMessage('left', replyBody, timeStr, null, false, false, null, null, null, null);
             }
             // 用户明确要照片、模型又忘了发：优先从真实相册里补一张（不需要生图权限）。
@@ -19910,6 +20114,8 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
         getPendingUserCards: getPendingUserCards,
         recordBankFlow: recordBankFlow,
         addSystemNotice: addSystemNotice,
+        addNarratorNotice: addNarratorNotice,
+        sendNarrator: sendNarrator,
         parseMoneyAmount: parseMoneyAmount,
         setQuote: setQuote,
         clearQuote: clearQuote,

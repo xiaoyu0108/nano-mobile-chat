@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script defer src="../js/nano-runtime.js?v=20261218a"></script>
+<script defer src="../js/nano-runtime.js?v=20261220e"></script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
@@ -42,9 +42,13 @@
 </div>
 </section>
 
-<!-- 人称 -->
+<!-- 字数 & 人称 -->
 <section class="section">
 <div class="group">
+<div class="row">
+<div class="row-label">字数<span class="row-desc">生成内容至少达到该字数</span></div>
+<div style="width:45%"><input class="search-input" id="wordCount" type="number" min="0" placeholder="最低字数" style="text-align:right"></div>
+</div>
 <div class="row">
 <div class="row-label">人称要求<span class="row-desc">控制后续文字使用的人称</span></div>
 <select class="search-input" id="person" style="width:45%;text-align:right">
@@ -403,7 +407,7 @@
 <script defer src="../js/nano-prompts.js?v=20261221g"></script>
 <script defer src="../js/offline-styles.js?v=20261210b"></script>
 <script defer src="../js/chat-clear.js?v=20261204a"></script>
-<script defer src="../js/offline-setting.js?v=20261219e"></script>
+<script defer src="../js/offline-setting.js?v=20261220a"></script>
 <script defer src="../js/avatar-frame.js?v=20261111b"></script>
 <script defer src="../js/api-float.js?v=20261219a"></script>
 <script defer src="../js/account.js?v=20261219a"></script>

@@ -17,6 +17,12 @@
             color: '#007AFF'
         },
         {
+            id: 'narrator',
+            label: '旁白',
+            icon: '<path d="M4 5h16v12H8l-4 3V5z"/><path d="M8 9h8"/><path d="M8 13h5"/>',
+            color: '#6366F1'
+        },
+        {
             id: 'transfer',
             label: '转账',
             icon: '<path d="M17 3l4 4-4 4"/><path d="M21 7H7"/><path d="M7 21l-4-4 4-4"/><path d="M3 17h14"/>',
@@ -516,12 +522,66 @@
         }
     }
 
+    function openNarratorComposer() {
+        const old = document.getElementById('narratorComposer');
+        if (old) old.remove();
+        const ov = document.createElement('div');
+        ov.id = 'narratorComposer';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.42);display:flex;align-items:flex-end;justify-content:center;';
+        const card = document.createElement('div');
+        card.style.cssText = 'width:100%;max-width:460px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.2);';
+        const title = document.createElement('div');
+        title.textContent = '旁白 / 导演指令';
+        title.style.cssText = 'font-size:17px;font-weight:700;color:#1c1c1e;margin-bottom:4px;';
+        const sub = document.createElement('div');
+        sub.textContent = '以系统通知发送，可引导剧情走向或纠正 OOC / 出戏问题；不会显示成你的聊天气泡。';
+        sub.style.cssText = 'font-size:12px;color:#8e8e93;line-height:1.5;margin-bottom:10px;';
+        const ta = document.createElement('textarea');
+        ta.id = 'narratorInput';
+        ta.placeholder = '例如：让两人在雨夜的旧车站重逢；注意保持高冷人设，不要突然 OOC…';
+        ta.style.cssText = 'width:100%;min-height:96px;max-height:36vh;resize:vertical;border:1px solid #e5e5ea;border-radius:12px;padding:10px 12px;font-size:15px;line-height:1.5;color:#1c1c1e;background:#fafafa;outline:none;font-family:inherit;box-sizing:border-box;';
+        const btns = document.createElement('div');
+        btns.style.cssText = 'display:flex;gap:10px;margin-top:12px;';
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.textContent = '取消';
+        cancel.style.cssText = 'flex:1;height:42px;border:none;border-radius:12px;background:#f2f2f7;color:#1c1c1e;font-size:15px;font-weight:600;cursor:pointer;';
+        const send = document.createElement('button');
+        send.type = 'button';
+        send.textContent = '发送旁白';
+        send.style.cssText = 'flex:1;height:42px;border:none;border-radius:12px;background:#6366f1;color:#fff;font-size:15px;font-weight:600;cursor:pointer;';
+        btns.appendChild(cancel); btns.appendChild(send);
+        card.appendChild(title); card.appendChild(sub); card.appendChild(ta); card.appendChild(btns);
+        ov.appendChild(card);
+        function close() { try { ov.remove(); } catch (e) {} }
+        function submit() {
+            const text = String(ta.value || '').trim();
+            if (!text) { try { ta.focus(); } catch (e) {} return; }
+            close();
+            try {
+                if (window.__chat && typeof window.__chat.sendNarrator === 'function') window.__chat.sendNarrator(text);
+                else if (window.parent !== window) window.parent.postMessage({ type: 'alert', message: '旁白模块未加载，请刷新页面后再试。' }, '*');
+            } catch (e) {}
+        }
+        cancel.addEventListener('click', close);
+        send.addEventListener('click', submit);
+        ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+        ta.addEventListener('keydown', function (e) {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submit(); }
+        });
+        document.body.appendChild(ov);
+        setTimeout(function () { try { ta.focus(); } catch (e) {} }, 60);
+    }
+
     function handleAction(action) {
         moreOverlay.classList.remove('active');
 
         switch (action) {
             case 'reroll':
                 handleReroll();
+                break;
+            case 'narrator':
+                openNarratorComposer();
                 break;
             case 'file':
                 pickFileForNano();

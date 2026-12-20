@@ -226,8 +226,8 @@ self.addEventListener('push', function (event) {
             var o = {
                 body: data.body || '',
                 tag: data.tag || ('nano-push-' + Date.now()),
-                icon: data.icon || 'icons/icon-192.png',
-                badge: data.badge || 'icons/icon-192.png',
+                icon: data.icon || 'icons/icon-bunny-192.png',
+                badge: data.badge || 'icons/icon-bunny-192.png',
                 silent: data.silent === true,
                 renotify: data.renotify !== false,
                 vibrate: [90, 50, 90],

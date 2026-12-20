@@ -2,10 +2,10 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<script src="../js/nano-runtime.js?v=20261218a"></script>
+<script src="../js/nano-runtime.js?v=20261220e"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>设置</title>
-<link rel="icon" href="../icons/icon-192.png">
+<link rel="icon" href="../icons/icon-bunny-192.png">
 <script>window.__NANO_FONT_ONLY = true;</script>
 <script src="../js/appearance.js?v=20261217d"></script>
 <script src="../js/nano-idb.js"></script>
@@ -56,6 +56,17 @@
         </span>
         <span class="card-chev">›</span>
       </a>
+
+      <button class="card" id="appIconCard" type="button">
+        <span class="card-icon" style="background:transparent;overflow:hidden;">
+          <img id="appIconPreview" data-nano-app-icon src="../icons/icon-bunny-192.png" alt="" style="width:42px;height:42px;object-fit:cover;border-radius:13px;display:block;">
+        </span>
+        <span class="card-main">
+          <span class="card-title">Nano 网站图标</span>
+          <span class="card-sub">切换甜甜圈 / 小兔子，或上传自定义</span>
+        </span>
+        <span class="card-chev">›</span>
+      </button>
 
       <a class="card" href="settings-notifications.html">
         <span class="card-icon">
@@ -159,6 +170,7 @@
 </div>
 <div class="toast" id="toast"></div>
 <input type="file" id="avatarFile" accept="image/*" class="hidden">
-<script src="../js/settings.js?v=20261216a"></script>
+<input type="file" id="appIconFile" accept="image/*" class="hidden">
+<script src="../js/settings.js?v=20261220e"></script>
 </body>
 </html>

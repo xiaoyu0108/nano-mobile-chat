@@ -1963,6 +1963,12 @@ input[type=number] { -moz-appearance: textfield; appearance: textfield; }
     overflow: visible !important;
     text-overflow: clip !important;
 }
+.message-row.sys-notice .recall-notice.narrator-note {
+    background: rgba(99, 102, 241, 0.10);
+    color: #4f46e5;
+    font-weight: 500;
+    text-align: left;
+}
 .message-row.sys-notice .recall-notice.family-notice-link {
     white-space: normal !important;
     max-width: 88% !important;

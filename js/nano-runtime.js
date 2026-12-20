@@ -1171,3 +1171,147 @@
     window.addEventListener('load', notifyFrameReady, { once: true });
   }
 })();
+
+/* ============================================================
+   Nano 网站图标：默认使用 icons/icon-bunny-192.png / icon-bunny-512.png，
+   可在设置里切换甜甜圈/小兔子或上传替换；用于网站图标、网页通知等，不影响桌面 App（小助手）图标。
+   ============================================================ */
+(function () {
+  'use strict';
+  var KEY = 'nano_app_icon_v1';
+  var root = '';
+  try { root = String(window.NANO_ROOT || new URL('../', (document.currentScript && document.currentScript.src) || location.href).href); } catch (e) { root = window.NANO_ROOT || './'; }
+  if (root && root.slice(-1) !== '/') root += '/';
+  var PRESETS = [
+    { id: 'bunny', name: '小兔子', desc: '新版图标（默认）', file192: 'icons/icon-bunny-192.png', file512: 'icons/icon-bunny-512.png' },
+    { id: 'donut', name: '甜甜圈', desc: '之前的经典图标', file192: 'icons/icon-donut-192.png', file512: 'icons/icon-donut-512.png' }
+  ];
+  function read() {
+    try { return String(localStorage.getItem(KEY) || ''); } catch (e) { return ''; }
+  }
+  function isCustomValue(v) {
+    return /^(data:image\/|blob:|https?:)/i.test(String(v || ''));
+  }
+  function getPresetId() {
+    var v = read();
+    if (!v || isCustomValue(v) || v === 'custom') return 'bunny';
+    for (var i = 0; i < PRESETS.length; i++) if (PRESETS[i].id === v) return v;
+    return 'bunny';
+  }
+  function presetById(id) {
+    for (var i = 0; i < PRESETS.length; i++) if (PRESETS[i].id === id) return PRESETS[i];
+    return PRESETS[0];
+  }
+  function defaultUrl(size) {
+    return root + presetById('bunny')[Number(size) >= 512 ? 'file512' : 'file192'];
+  }
+  function resolveUrl(size) {
+    var v = read();
+    if (isCustomValue(v)) return v;
+    var p = presetById(getPresetId());
+    return root + p[Number(size) >= 512 ? 'file512' : 'file192'];
+  }
+  function apply(doc) {
+    doc = doc || document;
+    if (!doc) return;
+    var u192 = resolveUrl(192);
+    var u512 = resolveUrl(512);
+    try {
+      var links = doc.querySelectorAll('link[rel~="icon"],link[rel="apple-touch-icon"]');
+      if (links.length) {
+        Array.prototype.forEach.call(links, function (link) {
+          var rel = String(link.getAttribute('rel') || '').toLowerCase();
+          if (rel === 'apple-touch-icon' && /512/.test(String(link.getAttribute('sizes') || ''))) {
+            link.setAttribute('href', u512);
+          } else {
+            link.setAttribute('href', u192);
+          }
+        });
+      } else if (doc.head) {
+        var icon = doc.createElement('link');
+        icon.rel = 'icon';
+        icon.href = u192;
+        doc.head.appendChild(icon);
+      }
+      Array.prototype.forEach.call(doc.querySelectorAll('img[data-nano-app-icon]'), function (img) {
+        img.setAttribute('src', u192);
+      });
+    } catch (e) {}
+  }
+  function notify() {
+    try { window.dispatchEvent(new CustomEvent('nano-app-icon-changed')); } catch (e) {}
+  }
+  function resizeFile(file, size) {
+    size = Math.max(64, parseInt(size, 10) || 256);
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('读取失败')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('图片无法解析')); };
+        img.onload = function () {
+          try {
+            var w = img.naturalWidth || img.width || 1;
+            var h = img.naturalHeight || img.height || 1;
+            var side = Math.min(w, h);
+            var sx = (w - side) / 2, sy = (h - side) / 2;
+            var canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            var ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = true;
+            try { ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size); }
+            catch (e) { ctx.drawImage(img, 0, 0, size, size); }
+            resolve(canvas.toDataURL('image/png'));
+          } catch (e) { reject(e); }
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+  var api = {
+    key: KEY,
+    root: root,
+    presets: PRESETS,
+    get: read,
+    getUrl: resolveUrl,
+    defaultUrl: defaultUrl,
+    getPreset: getPresetId,
+    isCustom: function () { return isCustomValue(read()); },
+    isPreset: function (id) { return getPresetId() === id && !api.isCustom(); },
+    apply: apply,
+    setPreset: function (id) {
+      var p = presetById(id);
+      try { localStorage.setItem(KEY, String(p.id)); } catch (e) { return false; }
+      apply();
+      notify();
+      return true;
+    },
+    save: function (dataUrl) {
+      if (!dataUrl) return api.reset();
+      try { localStorage.setItem(KEY, String(dataUrl)); } catch (e) { return false; }
+      apply();
+      notify();
+      return true;
+    },
+    reset: function () {
+      api.setPreset('bunny');
+      return true;
+    },
+    resizeFile: resizeFile
+  };
+  window.NanoAppIcon = api;
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { apply(); }, { once: true });
+  } else {
+    apply();
+  }
+  window.addEventListener('pageshow', function () { apply(); });
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === KEY) {
+      apply();
+      notify();
+    }
+  });
+})();

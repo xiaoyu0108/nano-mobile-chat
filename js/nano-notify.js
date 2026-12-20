@@ -272,7 +272,8 @@
     }
 
     function nanoIconUrl() {
-        try { return NANO_ROOT + 'icons/icon-192.png'; } catch (e) { return ''; }
+        try { if (window.NanoAppIcon && window.NanoAppIcon.getUrl) return window.NanoAppIcon.getUrl(192); } catch (e) {}
+        try { return NANO_ROOT + 'icons/icon-bunny-192.png'; } catch (e) { return ''; }
     }
 
     // 是否「真的在前台」。不能只依赖 document.hasFocus()：开启保活音频后，PWA 切到

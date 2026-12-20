@@ -506,8 +506,10 @@
                 audio.onerror = null;
                 audio.__nanoPrimeToken = 0;
                 try { audio.pause(); } catch (e) {}
-                try { audio.removeAttribute('src'); audio.load(); } catch (e) {}
+                // 直接换 src，不再 removeAttribute + load 重新走一次资源加载：
+                // 部分移动端浏览器会被 load() 重置手势解锁状态，导致重roll 后第一次播放被拦截。
                 audio.src = url;
+                try { audio.currentTime = 0; } catch (e) {}
                 audio.muted = false;
                 audio.volume = 1;
                 currentAudio = audio;

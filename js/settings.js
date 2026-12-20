@@ -417,6 +417,7 @@ const APP_ICONS = {
     }
     var pv = $('presetsValue');
     if (pv) pv.textContent = presets.length + ' 个';
+    renderAppIconPreview();
     var size = $('ballSize');
     var sizeVal = $('ballSizeValue');
     var settings = readBall();
@@ -733,6 +734,67 @@ const APP_ICONS = {
     renderValues();
     openAppsSheet();
     toast(custom.__iconMode === 'free' ? '全部 App：不保留外部包裹器' : '全部 App：保留白色包裹器');
+  }
+
+  function appIconUrl() {
+    try { if (window.NanoAppIcon && window.NanoAppIcon.getUrl) return window.NanoAppIcon.getUrl(192); } catch (e) {}
+    return '../icons/icon-bunny-192.png';
+  }
+
+  function renderAppIconPreview() {
+    var pv = $('appIconPreview');
+    if (pv) pv.src = appIconUrl();
+    var box = $('appIconSheetPreview');
+    if (box) box.innerHTML = '<img src="' + esc(appIconUrl()) + '" style="width:100%;height:100%;object-fit:cover;display:block" alt="">';
+  }
+
+  function openAppIconSheet() {
+    var custom = false;
+    var curPreset = 'bunny';
+    var presets = [];
+    var root = '../';
+    try {
+      if (window.NanoAppIcon) {
+        custom = !!(window.NanoAppIcon.isCustom && window.NanoAppIcon.isCustom());
+        curPreset = window.NanoAppIcon.getPreset ? window.NanoAppIcon.getPreset() : 'bunny';
+        presets = Array.isArray(window.NanoAppIcon.presets) ? window.NanoAppIcon.presets : [];
+        root = window.NanoAppIcon.root || '../';
+      }
+    } catch (e) {}
+    var rows = presets.map(function (p) {
+      var active = !custom && curPreset === p.id;
+      var src = root + (p.file192 || '');
+      return '<button class="list-row" data-app-icon-preset="' + esc(p.id) + '" type="button"' + (active ? ' style="background:#f0f7ff;"' : '') + '>' +
+        '<span class="app-preview-wrap"><img class="app-preview-custom fill" src="' + esc(src) + '" alt=""></span>' +
+        '<span class="list-main"><span class="list-name">' + esc(p.name) + '</span><span class="list-sub">' + esc(p.desc || '') + '</span></span>' +
+        '<span class="chev" style="color:' + (active ? '#007aff' : '#c7c7cc') + ';font-weight:700;">' + (active ? '✓' : '') + '</span></button>';
+    }).join('');
+    openSheet('应用图标',
+      rows +
+      '<button class="sheet-btn" id="pickAppIcon" type="button">' + (custom ? '更换自定义图片' : '上传自定义图片') + '</button>' +
+      (custom ? '<button class="sheet-btn grey" id="resetAppIcon" type="button">恢复默认（小兔子）</button>' : '') +
+      '<p style="font-size:12px;color:#8e8e93;line-height:1.65;text-align:center;margin:4px 0 0">这是 Nano 的网站图标，可在之前的「甜甜圈」和现在的「小兔子」之间切换，也可以上传自定义图片（自动居中裁剪为 256×256）。选择后会同步到浏览器标签页、添加到桌面/主屏幕的网站图标与网站通知，不会改动桌面 App（小助手）的图标。</p>'
+    );
+    $('sheetBody').querySelectorAll('[data-app-icon-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.getAttribute('data-app-icon-preset');
+        if (window.NanoAppIcon && window.NanoAppIcon.setPreset) window.NanoAppIcon.setPreset(id);
+        renderAppIconPreview();
+        renderValues();
+        openAppIconSheet();
+        toast('已切换为「' + (id === 'donut' ? '甜甜圈' : '小兔子') + '」图标');
+      });
+    });
+    var pick = $('pickAppIcon');
+    if (pick) pick.addEventListener('click', function () { var f = $('appIconFile'); if (f) f.click(); });
+    var reset = $('resetAppIcon');
+    if (reset) reset.addEventListener('click', function () {
+      if (window.NanoAppIcon) window.NanoAppIcon.reset();
+      renderAppIconPreview();
+      renderValues();
+      openAppIconSheet();
+      toast('已恢复默认图标');
+    });
   }
 
   function openAppsSheet() {
@@ -1355,6 +1417,26 @@ const APP_ICONS = {
       resizeImage(f, 320, 'image/png').then(done).catch(function () { toast('头像处理失败'); });
     });
 
+    on('appIconCard', 'click', openAppIconSheet);
+    on('appIconFile', 'change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      var done = function (url) {
+        if (!url) return;
+        if (!window.NanoAppIcon) { toast('图标设置不可用'); return; }
+        if (!window.NanoAppIcon.save(url)) { toast('保存失败：本地存储空间不足'); return; }
+        renderAppIconPreview();
+        renderValues();
+        openAppIconSheet();
+        toast('应用图标已更新');
+      };
+      if (window.NanoAppIcon && window.NanoAppIcon.resizeFile) {
+        window.NanoAppIcon.resizeFile(f, 256).then(done).catch(function () { toast('图标处理失败'); });
+      } else {
+        resizeImage(f, 256, 'image/png').then(done).catch(function () { toast('图标处理失败'); });
+      }
+    });
     on('rowBg', 'click', openBgSheet);
     on('rowApps', 'click', openAppsSheet);
     on('rowPresets', 'click', openPresetsSheet);
