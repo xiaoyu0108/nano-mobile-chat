@@ -4880,8 +4880,12 @@ setTimeout(function () {
                     let __pushForeground = true;
                     if (__isPush) {
                         try {
-                            __pushForeground = !document.hidden &&
-                                !(typeof document.hasFocus === 'function' && !document.hasFocus());
+                            if (window.NanoNotify && typeof window.NanoNotify.isForeground === 'function') {
+                                __pushForeground = !!window.NanoNotify.isForeground();
+                            } else {
+                                __pushForeground = !document.hidden &&
+                                    !(typeof document.hasFocus === 'function' && !document.hasFocus());
+                            }
                         } catch (e) { __pushForeground = false; }
                     }
                     if (!__isPush || __pushForeground) {
@@ -5875,7 +5879,7 @@ setTimeout(function () {
 <script src="js/mem-link.js?v=20261207b"></script>
 <script src="js/aux-memory.js?v=20261029d"></script>
 <script src="js/user-scope.js?v=20261102a"></script>
-<script src="js/nano-notify.js?v=20261220d"></script>
+<script src="js/nano-notify.js?v=20261222c"></script>
 <script src="js/nano-push.js?v=20261220d"></script>
 <script src="js/nano-prompts.js?v=20261221g"></script>
 <script src="js/ios-bridge.js?v=20261027k"></script>

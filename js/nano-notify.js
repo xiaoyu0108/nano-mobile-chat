@@ -276,19 +276,48 @@
         try { return NANO_ROOT + 'icons/icon-bunny-192.png'; } catch (e) { return ''; }
     }
 
-    // 是否「真的在前台」。不能只依赖 document.hasFocus()：开启保活音频后，PWA 切到
-    // 后台仍可能被系统判定为 focused/visible，导致后台系统通知永远不触发（这就是之前的根因）。
-    // 现在用 focus / blur / visibilitychange 一起判断，并让顶层窗口把状态共享给 iframe。
+    // 是否「真的在前台」。
+    // 开启保活音频后，PWA 退到后台仍可能被 WebKit 报成 visible / focused；
+    // 只看 visibilityState / hasFocus / focus 事件都会把后台误判成前台，
+    // 于是通知只走站内胶囊并回执给 SW，系统通知永远不会弹。
+    // 这里再加一个 requestAnimationFrame 心跳：应用真正在屏幕上时每帧刷新，
+    // 退到后台/锁屏后 rAF 会停掉，心跳超时就认定为后台，交给系统通知。
     var _pageFocused = true;
-    function _syncFocus(on) { _pageFocused = !!on; }
+    var _UI_ALIVE_TIMEOUT = 2000;
+    function _beatUi() {
+        try { window.__nanoLastUiAlive = Date.now(); } catch (e) {}
+    }
+    function _startUiHeartbeat() {
+        try {
+            var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame;
+            if (!raf) return;
+            var loop = function () {
+                _beatUi();
+                try { raf(loop); } catch (e) {}
+            };
+            raf(loop);
+        } catch (e) {}
+    }
+    function _uiAlive(w) {
+        try {
+            var t = Number((w && w.__nanoLastUiAlive) || 0);
+            if (!t) return true; // 还没跑过心跳（极早期）不拦
+            return (Date.now() - t) <= _UI_ALIVE_TIMEOUT;
+        } catch (e) { return true; }
+    }
+    _startUiHeartbeat();
+    function _syncFocus(on) { _pageFocused = !!on; if (on) _beatUi(); }
     try {
         document.addEventListener('visibilitychange', function () { _syncFocus(!document.hidden); });
         window.addEventListener('focus', function () { _syncFocus(true); });
         window.addEventListener('blur', function () { _syncFocus(false); });
-        window.addEventListener('pagehide', function () { _syncFocus(false); });
+        window.addEventListener('pagehide', function () {
+            _syncFocus(false);
+            try { if (window.top === window) window.__nanoLastUiAlive = 1; } catch (e) {}
+        });
         if (window.top === window) {
             window.__nanoPageFocused = true;
-            window.addEventListener('focus', function () { window.__nanoPageFocused = true; });
+            window.addEventListener('focus', function () { window.__nanoPageFocused = true; _beatUi(); });
             window.addEventListener('blur', function () { window.__nanoPageFocused = false; });
             document.addEventListener('visibilitychange', function () { window.__nanoPageFocused = !document.hidden; });
         }
@@ -299,35 +328,37 @@
             if (window.__nanoAppBackground === true) return false;
             if (window.top && window.top !== window) {
                 try { if (window.top.__nanoAppBackground === true) return false; } catch (e) {}
-            }
-            // 子页面（聊天/朋友圈等 iframe）不能只看自己的焦点：它们经常被
-            // display:none 藏在后台，自己从没拿过焦点，但用户其实正在用 Nano。
-            // 这种 iframe 的 _pageFocused 永远是 false，之前就会把前台通知全部
-            // 误判成「后台」，于是只弹系统通知。这里以顶层窗口的真实状态为准。
-            if (window.top && window.top !== window) {
                 try {
                     var tw = window.top;
-                    if (tw.document && tw.document.hidden) return false;
-                    if (tw.__nanoPageFocused === true) return true;
+                    if (tw.document && (tw.document.hidden || tw.document.visibilityState === 'hidden')) return false;
+                    // 后台保活音频会让可见/焦点状态失真，rAF 心跳停了就一定是后台/锁屏。
+                    if (!_uiAlive(tw)) return false;
+                    try {
+                        if (tw.document && typeof tw.document.hasFocus === 'function' && !tw.document.hasFocus()) return false;
+                    } catch (e) {}
                     if (tw.__nanoPageFocused === false) {
-                        // 焦点进入 iframe 时某些 WebView 会误触发顶层 blur；
-                        // 只要窗口本身仍有焦点，就仍然算前台，走内置通知栏。
                         try {
                             if (tw.document && typeof tw.document.hasFocus === 'function' && tw.document.hasFocus()) return true;
                         } catch (e) {}
+                        // 某些 WebView 在焦点进入 iframe 时会误触发顶层 blur：本 iframe 自己仍有焦点也算前台。
+                        try {
+                            if (typeof document.hasFocus === 'function' && document.hasFocus()) return true;
+                        } catch (e) {}
                         return false;
                     }
-                    if (tw.document && typeof tw.document.hasFocus === 'function') {
-                        return !!tw.document.hasFocus();
-                    }
+                    if (typeof tw.document?.hasFocus !== 'function') return tw.__nanoPageFocused !== false;
+                    return true;
                 } catch (e) {}
-                // 跨域 iframe 读不到顶层状态时，退回自己的可见性
-                return !document.hidden;
+                return !document.hidden && _uiAlive(window);
             }
-            if (document.hidden) return false;
+            if (window.__nanoAppBackground === true) return false;
+            if (document.hidden || document.visibilityState === 'hidden') return false;
+            if (!_uiAlive(window)) return false;
+            try {
+                if (typeof document.hasFocus === 'function' && !document.hasFocus()) return false;
+            } catch (e) {}
             if (!_pageFocused) {
-                // 极少数 WebView 会漏掉 focus 事件；以实际焦点为准补一次
-                try { if (document.hasFocus()) { _pageFocused = true; return true; } } catch (e) {}
+                try { if (document.hasFocus && document.hasFocus()) { _pageFocused = true; return true; } } catch (e) {}
                 return false;
             }
             return true;
