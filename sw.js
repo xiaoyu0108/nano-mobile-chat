@@ -301,7 +301,8 @@ self.addEventListener('push', function (event) {
             return self.registration.showNotification(data.title || 'Nano', (function () {
                 var o = {
                     body: data.body || '',
-                    tag: data.tag || ('nano-push-' + Date.now()),
+                    // 服务端可能给同一角色/多条消息用相同 tag；追加唯一后缀，避免多条通知互相覆盖。
+                    tag: (data.tag ? (String(data.tag) + '-') : 'nano-push-') + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
                     icon: data.icon || 'icons/icon-bunny-192.png',
                     badge: data.badge || 'icons/icon-bunny-192.png',
                     silent: data.silent === true,
@@ -316,11 +317,6 @@ self.addEventListener('push', function (event) {
                 return o;
             })());
         };
-        // iOS 主屏幕 PWA 后台时页面可能仍被音频保活误判为前台并回执，导致系统通知横幅被吞。
-        // iPhone/iPad 的推送一律直接在 SW 里弹系统通知，不等页面回执。
-        var ua = String((self.navigator && self.navigator.userAgent) || '');
-        var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (self.navigator && self.navigator.maxTouchPoints || 0) > 1);
-        if (isIOS) return showSystem();
         // 只有「真正在前台、窗口有焦点且页面可见」时才交给内置胶囊通知栏。
         // 不能只用 visibilityState：开启保活音频后，PWA 退到后台仍可能被判定为
         // visible，页面又可能因为音频保活而误回执，结果系统通知被吞掉。
@@ -337,6 +333,15 @@ self.addEventListener('push', function (event) {
             var list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
             var wins = (list || []).filter(Boolean);
             if (wins.length) {
+                // iOS 支持 WindowClient.focused/visibilityState 时，后台直接弹系统通知，
+                // 前台才投递给页面走站内通知，避免站内/系统同时弹或后台被吞。
+                var ua = String((self.navigator && self.navigator.userAgent) || '');
+                var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (self.navigator && self.navigator.maxTouchPoints || 0) > 1);
+                if (isIOS) {
+                    var known = wins.some(function (c) { return typeof c.focused === 'boolean'; });
+                    var focused = wins.some(function (c) { return c.focused === true && c.visibilityState === 'visible'; });
+                    if (known && !focused) return showSystem();
+                }
                 try { self.addEventListener('message', onAck); } catch (e) {}
                 wins.forEach(function (c) {
                     try {

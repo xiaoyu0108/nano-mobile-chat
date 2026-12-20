@@ -2376,7 +2376,7 @@ setTimeout(function () {
             'groups.html', 'group-setting.html', 'imessage.html', 'storage.html', 'backup.html', 'cloud-backup.html', 'char-relations.html', 'char-chats.html',
             'wallet.html', 'appstore.html', 'family-card.html', 'pomodoro.html', 'nano.html', 'nano-image.html', 'nano-image-settings.html',
             'settings.html', 'settings-desktop.html', 'settings-notifications.html', 'settings-prompts.html', 'chat-presets.html', 'settings-other.html',
-            'settings-account.html', 'settings-android.html', 'settings-logs.html', 'worldbook.html', 'beautify.html', 'gallery.html',
+            'settings-account.html', 'settings-android.html', 'settings-logs.html', 'settings-changelog.html', 'worldbook.html', 'beautify.html', 'gallery.html',
             'favorite.html', 'nano-files.html', 'phone.html', 'phone-wallet.html', 'schedule.html', 'travel.html', 'travel-chat.html',
             'market.html', 'mall.html', 'mcp.html', 'meet.html', 'books.html', 'halo.html', 'cycle.html', 'fanfic.html', 'fanfic-create.html',
             'fanfic-read.html', 'qa.html', 'memory palace.html', 'offline.html', 'offline-setting.html', 'couple-spaces.html',
@@ -2548,7 +2548,7 @@ setTimeout(function () {
             'music.html', 'voice-call.html', 'video-call.html', 'storage.html', 'backup.html', 'cloud-backup.html', 'char-relations.html', 'char-chats.html', 'other.html',
             'discover.html', 'api.html', 'moments.html', 'ins.html', 'inner-setting.html', 'beautify.html',
             'books.html', 'couple-spaces.html', 'halo.html', 'offline.html', 'offline-setting.html',
-            'heart-setting.html', 'market.html', 'mcp.html', 'settings.html', 'settings-logs.html', 'gallery.html', 'settings-desktop.html', 'settings-notifications.html', 'settings-prompts.html', 'settings-other.html', 'settings-account.html', 'settings-android.html', 'chat-presets.html', 'schedule.html', 'travel.html', 'travel-chat.html',
+            'heart-setting.html', 'market.html', 'mcp.html', 'settings.html', 'settings-logs.html', 'settings-changelog.html', 'gallery.html', 'settings-desktop.html', 'settings-notifications.html', 'settings-prompts.html', 'settings-other.html', 'settings-account.html', 'settings-android.html', 'chat-presets.html', 'schedule.html', 'travel.html', 'travel-chat.html',
             'phone.html', 'assistant.html', 'nano-setting.html', 'family-card.html', 'wallet.html', 'appstore.html',
             'cycle.html', 'fanfic.html', 'fanfic-create.html', 'fanfic-read.html', 'imessage.html', 'memory palace.html', 'app-host.html', 'meet.html', 'mall.html', 'qa.html', 'pomodoro.html', 'nano.html', 'nano-image.html', 'nano-image-settings.html', 'nano-files.html', 'nano-card-template.html', 'ios-setting.html', 'xinsu.html'];
         // 其余页面（发现/更多/API/moments/ins/…）兜底：内容整体让到灵动岛下面
@@ -2739,7 +2739,7 @@ setTimeout(function () {
                 showOverlayFrame();
                 // 同一个页面且已加载过 → 直接复用（切换更快）；正在后台生成 → 也必须复用（否则中断生成）
                 reuseOrLoadOverlayFrame(url);
-                const ownNavPages = ['chat.html', 'api.html', 'settings.html', 'settings-logs.html', 'gallery.html', 'settings-desktop.html', 'settings-notifications.html', 'settings-prompts.html', 'chat-presets.html', 'settings-other.html', 'settings-account.html', 'settings-android.html', 'beautify.html', 'schedule.html', 'travel.html', 'travel-chat.html', 'worldbook.html', 'emoji.html', 'favorite.html', 'offline.html', 'offline-setting.html', 'moments.html', 'groups.html', 'group-setting.html', 'other.html', 'storage.html', 'backup.html', 'cloud-backup.html', 'char-relations.html', 'char-chats.html', 'char-albums.html', 'phone.html', 'ins.html', 'couple-spaces.html', 'halo.html', 'books.html', 'mask.html', 'character.html', 'inner-setting.html', 'nano-setting.html', 'nano-files.html', 'ios-setting.html', 'assistant.html', 'family-card.html', 'wallet.html', 'appstore.html', 'cycle.html', 'fanfic.html', 'fanfic-create.html', 'fanfic-read.html', 'market.html', 'mcp.html', 'heart-setting.html', 'imessage.html', 'memory palace.html', 'app-host.html', 'meet.html', 'mall.html', 'qa.html', 'pomodoro.html', 'nano.html', 'nano-image.html', 'nano-image-settings.html', 'nano-card-template.html', 'xinsu.html'];
+                const ownNavPages = ['chat.html', 'api.html', 'settings.html', 'settings-logs.html', 'settings-changelog.html', 'gallery.html', 'settings-desktop.html', 'settings-notifications.html', 'settings-prompts.html', 'chat-presets.html', 'settings-other.html', 'settings-account.html', 'settings-android.html', 'beautify.html', 'schedule.html', 'travel.html', 'travel-chat.html', 'worldbook.html', 'emoji.html', 'favorite.html', 'offline.html', 'offline-setting.html', 'moments.html', 'groups.html', 'group-setting.html', 'other.html', 'storage.html', 'backup.html', 'cloud-backup.html', 'char-relations.html', 'char-chats.html', 'char-albums.html', 'phone.html', 'ins.html', 'couple-spaces.html', 'halo.html', 'books.html', 'mask.html', 'character.html', 'inner-setting.html', 'nano-setting.html', 'nano-files.html', 'ios-setting.html', 'assistant.html', 'family-card.html', 'wallet.html', 'appstore.html', 'cycle.html', 'fanfic.html', 'fanfic-create.html', 'fanfic-read.html', 'market.html', 'mcp.html', 'heart-setting.html', 'imessage.html', 'memory palace.html', 'app-host.html', 'meet.html', 'mall.html', 'qa.html', 'pomodoro.html', 'nano.html', 'nano-image.html', 'nano-image-settings.html', 'nano-card-template.html', 'xinsu.html'];
                 const hasOwnNav = ownNavPages.indexOf(pageName) !== -1;
                 const noOuterHeader = hasOwnNav || pageName === 'mall.html' || (showBack === false && !(title || ''));
                 if (noOuterHeader) {
@@ -5688,7 +5688,7 @@ setTimeout(function () {
                 'travel.html', 'travel-chat.html', 'nano-card-template.html', 'appstore.html', 'market.html', 'mall.html', 'wallet.html',
                 'phone-wallet.html', 'family-card.html', 'ios-setting.html', 'heart-setting.html', 'gallery.html', 'mcp.html', 'meet.html',
                 'schedule.html', 'settings-desktop.html', 'settings-notifications.html', 'settings-prompts.html', 'settings-other.html',
-                'settings-account.html', 'settings-android.html', 'settings-logs.html', 'imessage.html', 'doubao.html', 'mapcal.html',
+                'settings-account.html', 'settings-android.html', 'settings-logs.html', 'settings-changelog.html', 'imessage.html', 'doubao.html', 'mapcal.html',
                 'taobao.html', 'assistant.html', 'app-host.html', 'nano-app-template.html', '灰樱.html'
             ];
             var CRITICAL = 4;
@@ -5876,7 +5876,7 @@ setTimeout(function () {
 <script src="js/mem-link.js?v=20261220c"></script>
 <script src="js/aux-memory.js?v=20261220b"></script>
 <script src="js/user-scope.js?v=20261102a"></script>
-<script src="js/nano-notify.js?v=20261220h"></script>
+<script src="js/nano-notify.js?v=20261220i"></script>
 <script src="js/nano-push.js?v=20261220d"></script>
 <script src="js/nano-prompts.js?v=20261221g"></script>
 <script src="js/ios-bridge.js?v=20261027k"></script>

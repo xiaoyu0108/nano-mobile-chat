@@ -310,28 +310,24 @@
             if (window.__nanoAppBackground === true) return false;
             if (window.top && window.top !== window) {
                 try { if (window.top.__nanoAppBackground === true) return false; } catch (e) {}
+                try { if (window.top.__nanoAppBackground === false) return true; } catch (e) {}
                 try {
                     var tw = window.top;
                     if (tw.document && tw.document.hidden) return false;
-                    if (tw.__nanoPageFocused === true) return true;
-                    if (tw.__nanoPageFocused === false) {
-                        try {
-                            if (tw.document && typeof tw.document.hasFocus === 'function' && tw.document.hasFocus()) return true;
-                        } catch (e) {}
-                        return false;
-                    }
+                    // 实时 hasFocus 优先于缓存的 __nanoPageFocused：iOS 挂音频保活切后台时
+                    // blur/visibilitychange 可能不触发，旧缓存 true 会把后台误判成前台并吞掉系统通知。
                     if (tw.document && typeof tw.document.hasFocus === 'function') {
                         return !!tw.document.hasFocus();
                     }
+                    if (tw.__nanoPageFocused === true) return true;
+                    if (tw.__nanoPageFocused === false) return false;
                 } catch (e) {}
                 return !document.hidden;
             }
+            if (window.__nanoAppBackground === false) return true;
             if (document.hidden) return false;
-            if (!_pageFocused) {
-                try { if (document.hasFocus()) { _pageFocused = true; return true; } } catch (e) {}
-                return false;
-            }
-            return true;
+            if (typeof document.hasFocus === 'function') return !!document.hasFocus();
+            return _pageFocused;
         } catch (e) { return !document.hidden; }
     }
 
@@ -355,15 +351,12 @@
         try { fg = isForeground(); } catch (e) { fg = false; }
         // 当前文档有焦点 → 它自己播放（这个 iframe 一定被用户点过，AudioContext 已解锁）；
         // 后台聊天帧没有焦点 → 交给顶层 showAppNotify 播放，避免整个应用静音。
-        // 注意：只在确认前台时播放页面提示音；iOS 挂音频保活切后台时 hasFocus 可能仍为 true，
-        // 之前会在后台放声音但不弹系统通知。iOS 一律交给系统通知，由系统负责提示音和横幅。
         var localSound = false;
-        try { localSound = !ios && !!document.hasFocus(); } catch (e) {}
+        try { localSound = !!document.hasFocus(); } catch (e) {}
         if (fg && localSound && soundId) {
             try { playSound(soundId); } catch (e) {}
         }
-        // 前台统一走内置通知栏：头像 + 昵称 + 具体信息（后台走系统通知 / Web Push）。
-        // iOS 仍额外走一遍系统通知：即使后台被音频保活误判为前台，也能在通知栏出现横幅。
+        // 前台统一走内置通知栏：头像 + 昵称 + 具体信息；后台只走系统通知 / Web Push，不重复弹。
         try {
             if (fg) {
                 var inAppPayload = {
@@ -377,25 +370,27 @@
                     target: opts.target || '',
                     action: opts.action || '',
                     url: opts.url || '',
-                    sound: (ios || localSound) ? false : soundId,
+                    sound: localSound ? false : soundId,
                     channel: opts.channel || ''
                 };
                 if (window.top && window.top !== window && window.top.__nanoAppNotify) {
                     window.top.__nanoAppNotify(title, body, inAppPayload.app, inAppPayload);
-                    if (!ios) return;
-                } else if (window.parent !== window) {
+                    return;
+                }
+                if (window.parent !== window) {
                     window.parent.postMessage(inAppPayload, '*');
-                    if (!ios) return;
-                } else if (window.__nanoAppNotify) {
+                    return;
+                }
+                if (window.__nanoAppNotify) {
                     window.__nanoAppNotify(title, body, inAppPayload.app, inAppPayload);
-                    if (!ios) return;
+                    return;
                 }
             }
         } catch (e) {
             try {
                 if (inApp && window.parent !== window) {
-                    window.parent.postMessage({ type: 'appNotify', title: title, body: body, app: opts.app || opts.channel || '', icon: opts.icon || '', name: opts.name || title, target: opts.target || '', sound: (ios || localSound) ? false : soundId, channel: opts.channel || '' }, '*');
-                    if (!ios) return;
+                    window.parent.postMessage({ type: 'appNotify', title: title, body: body, app: opts.app || opts.channel || '', icon: opts.icon || '', name: opts.name || title, target: opts.target || '', sound: localSound ? false : soundId, channel: opts.channel || '' }, '*');
+                    return;
                 }
             } catch (err) {}
         }
@@ -420,9 +415,11 @@
             } catch (e) {}
         }
         // 已按要求去掉应用内的黑色横幅（appNotify）；前台只保留提示音 + 未读红点
+        // 同一毫秒内连续弹多条通知时 tag 不能相同，否则系统通知会互相覆盖只剩一条。
+        notify._seq = (notify._seq || 0) + 1;
         var payload = {
             body: String(body || '').slice(0, 120),
-            tag: opts.tag || ('nano-' + Date.now()),
+            tag: opts.tag || ('nano-' + Date.now().toString(36) + '-' + notify._seq + '-' + Math.random().toString(36).slice(2, 5)),
             // silent:true 在部分安卓机型上会只进通知中心、不弹顶部；改成普通通知。
             silent: false,
             renotify: true,
