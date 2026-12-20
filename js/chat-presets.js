@@ -88,9 +88,11 @@
       data.presets = Array.isArray(parsed.presets) ? parsed.presets.map(normalize) : [];
       if (parsed.updatedAt) data.updatedAt = Number(parsed.updatedAt) || 0;
     }
-    var has = function (id) { return !!id && data.presets.some(function (p) { return p.id === id; }); };
-    if (data.activeOnlineId && !has(data.activeOnlineId)) data.activeOnlineId = '';
-    if (data.activeOfflineId && !has(data.activeOfflineId)) data.activeOfflineId = '';
+    var presetOf = function (id) { return id ? data.presets.filter(function (p) { return p.id === id; })[0] : null; };
+    var pOnline = presetOf(data.activeOnlineId);
+    if (pOnline && pOnline.online === false) data.activeOnlineId = '';
+    var pOffline = presetOf(data.activeOfflineId);
+    if (pOffline && pOffline.offline === false) data.activeOfflineId = '';
     data.activeId = data.activeOnlineId || data.activeOfflineId || '';
     return data;
   }
@@ -210,23 +212,20 @@
   function read() {
     var data = ensureCache();
     var out = cloneDoc(data);
-    // 校验 active id 有效性（与旧逻辑一致）
-    var has = function (id) { return !!id && out.presets.some(function (p) { return p.id === id; }); };
-    if (out.activeOnlineId && !has(out.activeOnlineId)) out.activeOnlineId = '';
-    if (out.activeOfflineId && !has(out.activeOfflineId)) out.activeOfflineId = '';
+    // 校验 active id 有效性 & 模式匹配：线下专属预设不能被当成线上启用项
+    var presetOf = function (id) { return id ? out.presets.filter(function (p) { return p.id === id; })[0] : null; };
+    var pOnline = presetOf(out.activeOnlineId);
+    if (pOnline && pOnline.online === false) out.activeOnlineId = '';
+    var pOffline = presetOf(out.activeOfflineId);
+    if (pOffline && pOffline.offline === false) out.activeOfflineId = '';
     out.activeId = out.activeOnlineId || out.activeOfflineId || '';
     return out;
   }
 
   function write(data) {
     data = data && typeof data === 'object' ? data : { presets: [] };
-    data = {
-      activeOnlineId: str(data.activeOnlineId),
-      activeOfflineId: str(data.activeOfflineId),
-      activeId: str(data.activeOnlineId) || str(data.activeOfflineId) || '',
-      presets: Array.isArray(data.presets) ? data.presets.map(normalize) : [],
-      updatedAt: Date.now()
-    };
+    data = normalizeDoc(data);
+    data.updatedAt = Date.now();
     cache = data;
     if (idbSupported()) {
       lastWriteOk = true;
@@ -468,17 +467,22 @@
 
   function getActiveFor(mode, charId) {
     var data = read();
+    var modeOk = function (p) {
+      if (!p) return false;
+      return mode === 'offline' ? p.offline !== false : p.online !== false;
+    };
     try {
       var map = JSON.parse(localStorage.getItem('nano_chat_preset_bindings_v1') || '{}') || {};
       var bound = charId ? map[String(charId)] : '';
       if (bound) {
         var bp = data.presets.filter(function (x) { return x.id === bound; })[0];
-        if (bp) return bp;
+        if (bp && modeOk(bp)) return bp;
       }
     } catch (e) {}
     var id = mode === 'offline' ? data.activeOfflineId : data.activeOnlineId;
     if (!id) return null;
-    return data.presets.filter(function (p) { return p.id === id; })[0] || null;
+    var found = data.presets.filter(function (p) { return p.id === id; })[0] || null;
+    return modeOk(found) ? found : null;
   }
 
   function nowText() {

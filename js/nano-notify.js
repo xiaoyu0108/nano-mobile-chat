@@ -246,6 +246,18 @@
         } catch (e) {}
         return window;
     }
+    function isIOSDevice() {
+        try {
+            var ua = String(navigator.userAgent || '');
+            return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+        } catch (e) { return false; }
+    }
+    function swContainer() {
+        try {
+            if (window.top && window.top !== window && window.top.navigator && window.top.navigator.serviceWorker) return window.top.navigator.serviceWorker;
+        } catch (e) {}
+        try { return navigator.serviceWorker || null; } catch (e) { return null; }
+    }
     function notifyPermission() {
         try {
             var na = nativeApp();
@@ -338,16 +350,22 @@
             if (Object.keys(notify._seen).length > 60) notify._seen = {};
         } catch (e) {}
         var soundId = soundFor(opts);
+        var ios = isIOSDevice();
+        var fg = false;
+        try { fg = isForeground(); } catch (e) { fg = false; }
         // 当前文档有焦点 → 它自己播放（这个 iframe 一定被用户点过，AudioContext 已解锁）；
         // 后台聊天帧没有焦点 → 交给顶层 showAppNotify 播放，避免整个应用静音。
+        // 注意：只在确认前台时播放页面提示音；iOS 挂音频保活切后台时 hasFocus 可能仍为 true，
+        // 之前会在后台放声音但不弹系统通知。iOS 一律交给系统通知，由系统负责提示音和横幅。
         var localSound = false;
-        try { localSound = !!document.hasFocus(); } catch (e) {}
-        if (localSound && soundId) {
+        try { localSound = !ios && !!document.hasFocus(); } catch (e) {}
+        if (fg && localSound && soundId) {
             try { playSound(soundId); } catch (e) {}
         }
-        // 前台统一走内置通知栏：头像 + 昵称 + 具体信息（后台走系统通知 / Web Push）
+        // 前台统一走内置通知栏：头像 + 昵称 + 具体信息（后台走系统通知 / Web Push）。
+        // iOS 仍额外走一遍系统通知：即使后台被音频保活误判为前台，也能在通知栏出现横幅。
         try {
-            if (isForeground()) {
+            if (fg) {
                 var inAppPayload = {
                     type: 'appNotify',
                     title: title,
@@ -359,27 +377,25 @@
                     target: opts.target || '',
                     action: opts.action || '',
                     url: opts.url || '',
-                    sound: localSound ? false : soundId,
+                    sound: (ios || localSound) ? false : soundId,
                     channel: opts.channel || ''
                 };
                 if (window.top && window.top !== window && window.top.__nanoAppNotify) {
                     window.top.__nanoAppNotify(title, body, inAppPayload.app, inAppPayload);
-                    return;
-                }
-                if (window.parent !== window) {
+                    if (!ios) return;
+                } else if (window.parent !== window) {
                     window.parent.postMessage(inAppPayload, '*');
-                    return;
-                }
-                if (window.__nanoAppNotify) {
+                    if (!ios) return;
+                } else if (window.__nanoAppNotify) {
                     window.__nanoAppNotify(title, body, inAppPayload.app, inAppPayload);
-                    return;
+                    if (!ios) return;
                 }
             }
         } catch (e) {
             try {
                 if (inApp && window.parent !== window) {
-                    window.parent.postMessage({ type: 'appNotify', title: title, body: body, app: opts.app || opts.channel || '', icon: opts.icon || '', name: opts.name || title, target: opts.target || '', sound: localSound ? false : soundId, channel: opts.channel || '' }, '*');
-                    return;
+                    window.parent.postMessage({ type: 'appNotify', title: title, body: body, app: opts.app || opts.channel || '', icon: opts.icon || '', name: opts.name || title, target: opts.target || '', sound: (ios || localSound) ? false : soundId, channel: opts.channel || '' }, '*');
+                    if (!ios) return;
                 }
             } catch (err) {}
         }
@@ -433,7 +449,8 @@
             var __pw = notifyWindow();
             if (!__pw.Notification || __pw.Notification.permission !== 'granted') return;
             // 优先走 Service Worker：应用退到后台/锁屏时也能稳定弹出，点击由 sw.js 带回 target
-            if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+            var swc = swContainer();
+            if (swc && swc.ready) {
                 var settled = false;
                 // SW 未注册时 ready 永不 resolve，加超时兜底改用 new Notification
                 var fb = setTimeout(function () {
@@ -441,12 +458,28 @@
                     settled = true;
                     legacy();
                 }, 600);
-                navigator.serviceWorker.ready.then(function (reg) {
+                swc.ready.then(function (reg) {
                     if (settled) return;
                     settled = true;
                     clearTimeout(fb);
+                    // iOS：让 SW 上下文调用 showNotification，比页面直接调用更可靠（本地通知也在系统通知栏出现）
+                    if (ios) {
+                        var worker = reg && (reg.active || swc.controller);
+                        if (worker) {
+                            try {
+                                worker.postMessage({ type: 'nanoShowNotification', title: title || 'Nano', options: payload });
+                                return;
+                            } catch (e) {}
+                        }
+                    }
                     if (reg && reg.showNotification) {
-                        try { reg.showNotification(title || 'Nano', payload); return; } catch (e) {}
+                        try {
+                            var pr = reg.showNotification(title || 'Nano', payload);
+                            if (pr && typeof pr.catch === 'function') {
+                                pr.catch(function () { legacy(); });
+                            }
+                            return;
+                        } catch (e) {}
                     }
                     legacy();
                 }).catch(function () {

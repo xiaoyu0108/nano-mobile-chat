@@ -100,6 +100,9 @@
   .cp-marker-item strong{font-size:12px;font-weight:600;color:#222}
   .cp-marker-item small{font-size:9.5px;color:#9a9aa0}
   .cp-marker-item:active{background:#f0f0f2;border-color:#111}
+  .cp-tabs{display:flex;gap:6px;background:#f4f4f6;border-radius:14px;padding:4px;margin-bottom:14px}
+  .cp-tab{flex:1;height:36px;border:0;border-radius:10px;background:transparent;font-size:13px;font-weight:600;color:#777;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent}
+  .cp-tab.active{background:#fff;color:#111;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 </style>
 </head>
 <body data-page="prompts">
@@ -113,20 +116,23 @@
 
   <main class="scroll cp-wrap">
     <section class="cp-panel">
-      <div class="cp-pair">
-        <div class="cp-field">
-          <label class="cp-label" for="cpActiveOnline">线上预设</label>
-          <div class="cp-select-wrap"><select class="cp-control" id="cpActiveOnline"></select></div>
-        </div>
-        <div class="cp-field">
-          <label class="cp-label" for="cpActiveOffline">线下预设</label>
-          <div class="cp-select-wrap"><select class="cp-control" id="cpActiveOffline"></select></div>
-        </div>
+      <div class="cp-tabs" role="tablist">
+        <button class="cp-tab active" type="button" role="tab" id="cpTabOnline" data-cp-tab="online">线上预设</button>
+        <button class="cp-tab" type="button" role="tab" id="cpTabOffline" data-cp-tab="offline">线下预设</button>
+      </div>
+      <div class="cp-field" id="cpActiveOnlineField">
+        <label class="cp-label" for="cpActiveOnline">当前线上预设</label>
+        <div class="cp-select-wrap"><select class="cp-control" id="cpActiveOnline"></select></div>
+      </div>
+      <div class="cp-field" id="cpActiveOfflineField" style="display:none">
+        <label class="cp-label" for="cpActiveOffline">当前线下预设</label>
+        <div class="cp-select-wrap"><select class="cp-control" id="cpActiveOffline"></select></div>
       </div>
       <div class="cp-field">
-        <label class="cp-label" for="cpEditList">编辑</label>
+        <label class="cp-label" for="cpEditList">编辑预设</label>
         <div class="cp-select-wrap"><select class="cp-control" id="cpEditList"></select></div>
       </div>
+      <div id="cpTabHint" style="font-size:11px;color:#8a8a90;line-height:1.6;margin:-4px 0 12px"></div>
       <div class="cp-toolbar">
         <button class="cp-icon-btn" type="button" id="cpNew" title="新建" aria-label="新建">
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -236,7 +242,7 @@
 </div>
 <div class="cp-toast" id="cpToast"></div>
 
-<script src="../js/chat-presets.js?v=20261220e"></script>
-<script src="../js/chat-presets-page.js?v=20261220e"></script>
+<script src="../js/chat-presets.js?v=20261220f"></script>
+<script src="../js/chat-presets-page.js?v=20261220f"></script>
 </body>
 </html>

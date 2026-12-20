@@ -111,6 +111,8 @@
     function chatReadyFor(chatId) {
         try {
             if (document.hidden) return false;
+            // APK 切后台时 WebView 可能不更新 document.hidden，需用原生生命周期标记判断。
+            if (window.__nanoAppBackground === true) return false;
             var f = document.getElementById('chatInnerFrame');
             if (!f || !f.contentWindow) return false;
             // 聊天帧可能只是被隐藏（用户已经回到聊天列表），这时不能再当成“正在看”，

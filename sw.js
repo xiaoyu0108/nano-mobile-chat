@@ -274,6 +274,14 @@ self.addEventListener('fetch', function (event) {
 // 真正的「应用已关闭也能收到」推送需要服务端配合（Web Push）：
 // 服务端拿 VAPID 私钥向这里的订阅端点发 push，下面的 push 事件就会弹系统通知。
 // 主动消息 / 朋友圈可由 Worker cron 到点生成后推送；内容暂存在服务端，App 打开后再合并。
+// 页面/iframe 请求在 SW 上下文弹系统通知（iOS 上比页面直接 showNotification 更稳）
+self.addEventListener('message', function (event) {
+    var d = event && event.data;
+    if (!d || d.type !== 'nanoShowNotification') return;
+    var opts = (d.options && typeof d.options === 'object') ? d.options : {};
+    event.waitUntil(self.registration.showNotification(d.title || 'Nano', opts).catch(function () {}));
+});
+
 self.addEventListener('push', function (event) {
     var data = { title: 'Nano', body: '你有一条新消息', target: '' };
     try {
@@ -289,6 +297,30 @@ self.addEventListener('push', function (event) {
         return;
     }
     event.waitUntil((async function () {
+        var showSystem = function () {
+            return self.registration.showNotification(data.title || 'Nano', (function () {
+                var o = {
+                    body: data.body || '',
+                    tag: data.tag || ('nano-push-' + Date.now()),
+                    icon: data.icon || 'icons/icon-bunny-192.png',
+                    badge: data.badge || 'icons/icon-bunny-192.png',
+                    silent: data.silent === true,
+                    renotify: data.renotify !== false,
+                    vibrate: [90, 50, 90],
+                    timestamp: Number(data.ts) || Date.now(),
+                    data: { target: data.target || '', name: data.name || data.title || '', appId: data.appId || APP_ID }
+                };
+                if (data.reply && String(data.target || '').indexOf('ss-reply:') === 0) {
+                    o.actions = [{ action: 'reply', type: 'text', title: '回复', placeholder: '回复 ' + (data.name || data.title || 'TA') + '…' }];
+                }
+                return o;
+            })());
+        };
+        // iOS 主屏幕 PWA 后台时页面可能仍被音频保活误判为前台并回执，导致系统通知横幅被吞。
+        // iPhone/iPad 的推送一律直接在 SW 里弹系统通知，不等页面回执。
+        var ua = String((self.navigator && self.navigator.userAgent) || '');
+        var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (self.navigator && self.navigator.maxTouchPoints || 0) > 1);
+        if (isIOS) return showSystem();
         // 只有「真正在前台、窗口有焦点且页面可见」时才交给内置胶囊通知栏。
         // 不能只用 visibilityState：开启保活音频后，PWA 退到后台仍可能被判定为
         // visible，页面又可能因为音频保活而误回执，结果系统通知被吞掉。
@@ -326,23 +358,7 @@ self.addEventListener('push', function (event) {
                 if (acked) return;
             }
         } catch (e) {}
-        return self.registration.showNotification(data.title || 'Nano', (function () {
-            var o = {
-                body: data.body || '',
-                tag: data.tag || ('nano-push-' + Date.now()),
-                icon: data.icon || 'icons/icon-bunny-192.png',
-                badge: data.badge || 'icons/icon-bunny-192.png',
-                silent: data.silent === true,
-                renotify: data.renotify !== false,
-                vibrate: [90, 50, 90],
-                timestamp: Number(data.ts) || Date.now(),
-                data: { target: data.target || '', name: data.name || data.title || '', appId: data.appId || APP_ID }
-            };
-            if (data.reply && String(data.target || '').indexOf('ss-reply:') === 0) {
-                o.actions = [{ action: 'reply', type: 'text', title: '回复', placeholder: '回复 ' + (data.name || data.title || 'TA') + '…' }];
-            }
-            return o;
-        })());
+        return showSystem();
     })());
 });
 

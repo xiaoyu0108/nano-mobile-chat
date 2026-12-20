@@ -4881,6 +4881,7 @@ setTimeout(function () {
                     if (__isPush) {
                         try {
                             __pushForeground = !document.hidden &&
+                                window.__nanoAppBackground !== true &&
                                 !(typeof document.hasFocus === 'function' && !document.hasFocus());
                         } catch (e) { __pushForeground = false; }
                     }
@@ -5875,17 +5876,17 @@ setTimeout(function () {
 <script src="js/mem-link.js?v=20261220c"></script>
 <script src="js/aux-memory.js?v=20261220b"></script>
 <script src="js/user-scope.js?v=20261102a"></script>
-<script src="js/nano-notify.js?v=20261222e"></script>
+<script src="js/nano-notify.js?v=20261220h"></script>
 <script src="js/nano-push.js?v=20261220d"></script>
 <script src="js/nano-prompts.js?v=20261221g"></script>
 <script src="js/ios-bridge.js?v=20261027k"></script>
-<script src="js/auto-push-bridge.js?v=20261220c"></script>
+<script src="js/auto-push-bridge.js?v=20261220d"></script>
 <script>
 // 这些是后台/低频功能，不参与首屏。等 load 后再按顺序懒加载，
 // 避免和首页 iframe 抢带宽，也避免启动时长时间占用主线程。
 (function () {
     var files = [
-        'js/keep-alive.js?v=20261220d',
+        'js/keep-alive.js?v=20261220e',
         'js/char-takeover.js?v=20261207b',
         'js/screen-share.js?v=20261219a',
         'js/float-chat.js?v=20261118a',
@@ -6140,6 +6141,6 @@ body.dark #nanoCardWin .ncw-close{background:#3a3a3c;color:#d1d1d6;}
   });
 })();
 </script>
-<script src="js/nano-update.js?v=20261220f"></script>
+<script src="js/nano-update.js?v=20261220i"></script>
 </body>
 </html>

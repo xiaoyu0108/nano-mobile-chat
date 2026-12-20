@@ -8,7 +8,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 
 public class KeepAliveService extends Service {
@@ -17,6 +19,25 @@ public class KeepAliveService extends Service {
     private static final int NOTIFICATION_ID = 0x4E414E4F;
     private static volatile KeepAliveService instance;
     private PowerManager.WakeLock wakeLock;
+    private final Handler tickHandler = new Handler(Looper.getMainLooper());
+    private final Runnable tickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            try { MainActivity.requestKeepAliveTick(); } catch (Throwable ignored) {}
+            try { tickHandler.postDelayed(this, 1500); } catch (Throwable ignored) {}
+        }
+    };
+
+    private void startTickLoop() {
+        try {
+            tickHandler.removeCallbacks(tickRunnable);
+            tickHandler.postDelayed(tickRunnable, 600);
+        } catch (Throwable ignored) {}
+    }
+
+    private void stopTickLoop() {
+        try { tickHandler.removeCallbacks(tickRunnable); } catch (Throwable ignored) {}
+    }
 
     static void start(Context ctx) {
         try {
@@ -34,6 +55,7 @@ public class KeepAliveService extends Service {
         KeepAliveService s = instance;
         if (s != null) {
             try {
+                s.stopTickLoop();
                 s.releaseLock();
                 s.stopForegroundCompat();
                 s.stopSelf();
@@ -66,6 +88,7 @@ public class KeepAliveService extends Service {
         }
         String action = String.valueOf(intent.getAction());
         if (ACTION_STOP.equals(action)) {
+            stopTickLoop();
             releaseLock();
             stopForegroundCompat();
             try {
@@ -78,7 +101,8 @@ public class KeepAliveService extends Service {
             // 避免又被自动续上、看起来像“保活去不掉”。
             try {
                 getSharedPreferences("nano_native", MODE_PRIVATE).edit()
-                        .putBoolean("force_keep_alive_off", true).apply();
+                        .putBoolean("force_keep_alive_off", true)
+                        .putBoolean("keep_alive_on", false).apply();
             } catch (Throwable ignored) {}
             // 用户点通知栏「停止」时，同步关掉网页侧的保活标记和静音音频/媒体会话。
             try { MainActivity.onNativeKeepAliveStopped(); } catch (Throwable ignored) {}
@@ -89,6 +113,7 @@ public class KeepAliveService extends Service {
         NanoNotifications.ensureChannels(this);
         startForegroundCompat(buildNotification());
         acquireLock();
+        startTickLoop();
         // 不返回 START_STICKY：被系统/用户停掉后不要自动复活。
         return START_NOT_STICKY;
     }
@@ -172,6 +197,7 @@ public class KeepAliveService extends Service {
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
+        stopTickLoop();
         releaseLock();
         try {
             stopForegroundCompat();

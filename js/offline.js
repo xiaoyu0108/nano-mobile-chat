@@ -5708,7 +5708,6 @@ async function requestReply(opts) {
       if (err.network) errorMsg = '网络错误\n' + errorMsg;
       else if (err.status) errorMsg = `状态码: ${err.status}\n${errorMsg}`;
       if (err.responseText) errorMsg += `\n\n响应: ${err.responseText}`;
-      if (err.stack) errorMsg += `\n\n堆栈: ${err.stack}`;
       showErrorModal(errorMsg);
     }
   } finally {
@@ -5831,6 +5830,65 @@ function buildTavernSystemPrompt(wb, charSetting) {
     const key = String(k || '').toLowerCase();
     return macros[key] != null ? macros[key] : m;
   });
+}
+
+// 统一解析各家中转/模型可能返回的响应结构（OpenAI choices / delta / message / 顶层 content、
+// Anthropic content 块、推理模型的 reasoning_content / reasoning / thinking）。
+function offlineExtractApiPayload(data, isAnthropic) {
+  const out = { content: '', reasoning: '', finish: '' };
+  if (!data || typeof data !== 'object') return out;
+  if (isAnthropic || (!data.choices && (Array.isArray(data.content) || typeof data.content === 'string'))) {
+    if (Array.isArray(data.content)) {
+      data.content.forEach(function (x) {
+        if (typeof x === 'string') { out.content += x; return; }
+        if (!x || typeof x !== 'object') return;
+        const ty = String(x.type || '').toLowerCase();
+        if (ty === 'thinking' || x.thinking != null) out.reasoning += String(x.thinking != null ? x.thinking : (x.text || ''));
+        else out.content += String(x.text != null ? x.text : (x.content != null ? x.content : ''));
+      });
+    } else if (typeof data.content === 'string') {
+      out.content = data.content;
+    }
+    if (data.stop_reason) out.finish = data.stop_reason === 'max_tokens' ? 'length' : String(data.stop_reason);
+    if (data.finish_reason) out.finish = String(data.finish_reason);
+    return out;
+  }
+  const ch = (data.choices && data.choices[0]) || {};
+  const msg = ch.message || ch.delta || {};
+  let c = msg.content;
+  if (c == null) c = ch.text != null ? ch.text : (data.content != null ? data.content : data.text);
+  if (c == null && data.output_text != null) c = data.output_text;
+  if (c == null && data.response != null) c = data.response;
+  if (Array.isArray(c)) {
+    c = c.map(function (x) {
+      if (typeof x === 'string') return x;
+      if (!x || typeof x !== 'object') return '';
+      if (String(x.type || '').toLowerCase() === 'thinking') {
+        out.reasoning += String(x.thinking != null ? x.thinking : (x.text || ''));
+        return '';
+      }
+      return String(x.text != null ? x.text : (x.content != null ? x.content : ''));
+    }).join('');
+  }
+  if (c && typeof c === 'object') c = c.text || c.content || '';
+  out.content = typeof c === 'string' ? c : '';
+  let r = msg.reasoning_content;
+  if (r == null) r = msg.reasoning;
+  if (r == null) r = msg.thinking;
+  if (r == null) r = ch.reasoning_content;
+  if (r == null) r = ch.reasoning;
+  if (r == null) r = ch.thinking;
+  if (r == null) r = data.reasoning_content;
+  if (r == null) r = data.reasoning;
+  if (Array.isArray(r)) r = r.map(function (x) {
+    if (typeof x === 'string') return x;
+    return (x && (x.thinking || x.text || x.content)) || '';
+  }).join('');
+  if (r && typeof r === 'object') r = r.text || r.content || '';
+  if (typeof r === 'string' && r) out.reasoning += r;
+  out.finish = ch.finish_reason || data.finish_reason || data.stop_reason || '';
+  if (out.finish === 'max_tokens') out.finish = 'length';
+  return out;
 }
 
 // 读取主 API 的流式响应。非流式（中转忽略 stream）时也能把整段 JSON 解析出来。
@@ -5961,21 +6019,8 @@ async function readOfflineApiStream(response, onDelta) {
       const em = (j.error && (j.error.message || j.error)) || j.message || j.error;
       throw new Error('API 错误：' + String(typeof em === 'string' ? em : JSON.stringify(em)));
     }
-    if (!j.choices && Array.isArray(j.content)) {
-      const t = j.content.map(function (x) { return (x && (x.text || x.content)) || (typeof x === 'string' ? x : ''); }).join('');
-      const f = j.stop_reason === 'max_tokens' ? 'length' : (j.stop_reason || 'stop');
-      return { content: t, reasoning: '', finish: f };
-    }
-    const ch = (j.choices && j.choices[0]) || {};
-    const msg = ch.message || {};
-    let t = msg.content;
-    if (t == null && ch.text != null) t = ch.text;
-    if (Array.isArray(t)) t = t.map(function (x) { return (x && (x.text || x.content)) || (typeof x === 'string' ? x : ''); }).join('');
-    if (t && typeof t === 'object') t = t.text || t.content || '';
-    if (typeof t !== 'string') t = '';
-    let rs = msg.reasoning_content || msg.reasoning || msg.thinking || ch.reasoning_content || ch.reasoning || '';
-    if (typeof rs !== 'string') rs = '';
-    return { content: t, reasoning: rs, finish: ch.finish_reason || '' };
+    const ex = offlineExtractApiPayload(j, false);
+    return { content: ex.content, reasoning: ex.reasoning, finish: ex.finish || 'stop' };
   }
   if (/^\s*<(?:!doctype\s+html|html[\s>])/i.test(rawText)) throw new Error('服务器返回了 HTML 错误页（可能是中转/网关错误）');
   if (readErr) throw new Error('网络连接中断：' + readErr);
@@ -6787,7 +6832,8 @@ ${offlineStyleLibrary()}
     }
     let response;
     let preReadRaw = '';
-    let streamedReply = null;
+    let __emptyResult = null;
+    let __finalReply = '';
     const __sendOfflineBody = function () {
       return fetch(mainEndpoint, {
         method: 'POST',
@@ -6803,6 +6849,40 @@ ${offlineStyleLibrary()}
         body: JSON.stringify(body),
         signal: __ctrl ? __ctrl.signal : undefined
       });
+    };
+    const __parseOfflineOkResponse = async function (res) {
+      let typed = null;
+      if (res.body && typeof res.body.getReader === 'function') {
+        typed = await readOfflineApiStream(res, opts && opts.onDelta);
+      } else {
+        let raw = '';
+        try { raw = await res.text(); } catch (e) {}
+        let data = null;
+        try { data = JSON.parse(String(raw || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')); } catch (e) {}
+        if (data && typeof data === 'object') {
+          if (data.error) {
+            const em = (data.error && (data.error.message || data.error)) || data.message || data.error;
+            throw new Error('API 错误：' + String(typeof em === 'string' ? em : JSON.stringify(em)));
+          }
+          const ex = offlineExtractApiPayload(data, isAnthropic);
+          typed = { content: ex.content, reasoning: ex.reasoning, finish: ex.finish || 'stop', incomplete: false };
+        } else {
+          typed = { content: String(raw || ''), reasoning: '', finish: '', incomplete: false };
+        }
+      }
+      const content = String((typed && typed.content) || '');
+      const reasoning = String((typed && typed.reasoning) || '').trim();
+      let reply = content.trim();
+      // 推理模型可能把正文放在 reasoning_content；但英文分析 / 1~7 自检不能当正文。
+      if (!reply && reasoning && !offlineLooksLikeMetaReasoning(reasoning)) reply = reasoning;
+      return {
+        reply: reply,
+        content: content.trim(),
+        reasoning: reasoning,
+        finish: String((typed && typed.finish) || ''),
+        incomplete: !!(typed && typed.incomplete),
+        hasContentText: !!content.trim()
+      };
     };
     try {
       // 正常只发一次；仅当服务端明确报「max_tokens 太大」时降档重试一次
@@ -6841,9 +6921,18 @@ ${offlineStyleLibrary()}
           if (offlineTokenCeiling > 0 && __usedMax > offlineTokenCeiling) offlineTokenCeiling = 0;
         } catch (e) {}
       }
-      if (response.ok && response.body && typeof response.body.getReader === 'function') {
-        // 一边生成一边读，避免网关等到超时把连接掐断（Load failed）。
-        streamedReply = await readOfflineApiStream(response, opts && opts.onDelta);
+      if (response.ok) {
+        // 一边生成一边读，避免网关等到超时把连接掐断（Load failed）。不做任何自动重试，空回复直接报原因。
+        const __parsed = await __parseOfflineOkResponse(response);
+        lastOfflineFinishReason = String(__parsed.finish || '');
+        if (__parsed.reply) {
+          if (__parsed.incomplete && __parsed.hasContentText && lastOfflineFinishReason === 'length') {
+            try { showToast('连接提前结束，已保留已生成的内容，正在自动续写…'); } catch (e) {}
+          }
+          __finalReply = __parsed.reply;
+        } else {
+          __emptyResult = __parsed;
+        }
       }
     } catch (netErr) {
       const aborted = !!(__ctrl && __ctrl.signal && __ctrl.signal.aborted) || !!(netErr && (netErr.name === 'AbortError' || /abort/i.test(String(netErr.message || ''))));
@@ -6901,41 +6990,22 @@ ${offlineStyleLibrary()}
       throw e2;
     }
 
-    if (streamedReply) {
-      lastOfflineFinishReason = String(streamedReply.finish || '');
-      const streamText = String(streamedReply.content || '').trim();
-      const streamReasoning = String(streamedReply.reasoning || '').trim();
-      // 推理模型可能把正文放在 reasoning_content；但英文分析 / 1~7 自检不能当正文。
-      let streamOut = streamText;
-      if (!streamOut && streamReasoning && !offlineLooksLikeMetaReasoning(streamReasoning)) {
-        streamOut = streamReasoning;
+    if (!__finalReply) {
+      const __er = __emptyResult || {};
+      if (__er.reasoning) {
+        throw new Error('模型只返回了思维链 / 分析，没有输出正文（可能被内容过滤、格式掉坏或 token 用尽）。可以重试，或换一个模型。');
       }
-      if (!streamOut) {
-        throw new Error(streamReasoning
-          ? '模型只返回了思维链 / 分析，没有输出正文（可能被内容过滤、格式掉坏或 token 用尽）。可以重试，或换一个模型。'
-          : 'API 返回内容为空');
+      if (__er.finish === 'content_filter') {
+        throw new Error('API 返回内容为空：输出被内容安全过滤（finish_reason=content_filter）。可以重试或换一个模型。');
       }
-      if (streamedReply.incomplete && streamText && lastOfflineFinishReason === 'length') {
-        try { showToast('连接提前结束，已保留已生成的内容，正在自动续写…'); } catch (e) {}
-      }
-      return streamOut;
+      throw new Error('API 返回内容为空' + (__er.finish ? '（finish_reason=' + __er.finish + '）' : '') + '。没有自动重试；请手动重试或换模型/中转。');
     }
-    const data = await response.json();
-    try {
-      lastOfflineFinishReason = isAnthropic
-        ? (data.stop_reason === 'max_tokens' ? 'length' : String(data.stop_reason || ''))
-        : String(data.choices?.[0]?.finish_reason || '');
-    } catch (e) { lastOfflineFinishReason = ''; }
-    const reply = isAnthropic
-      ? (Array.isArray(data.content) ? data.content.map(function (x) { return (x && (x.text || x.content)) || ''; }).join('') : '').trim()
-      : data.choices?.[0]?.message?.content?.trim();
-    if (!reply) throw new Error('API 返回内容为空');
-    return reply;
+    return __finalReply;
 
   } catch (err) {
     // 捕获网络错误，包含状态码
     const error = new Error(err.message || 'API 请求失败');
-    error.status = err.status || 500;
+    error.status = err.status || 0;
     error.responseText = err.responseText || '';
     error.aborted = !!err.aborted;
     error.network = !!err.network;

@@ -10,6 +10,13 @@
   var editingBlocks = [];
   var editingRegex = [];
   var persistTimer = null;
+  var activeTab = 'online';
+  var editingOnline = true;
+  var editingOffline = true;
+  try {
+    var savedTab = localStorage.getItem('nano_presets_tab');
+    if (savedTab === 'offline' || savedTab === 'online') activeTab = savedTab;
+  } catch (e) {}
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -37,16 +44,40 @@
     else sel.value = emptyLabel != null ? '' : (presets[0] ? presets[0].id : '');
   }
 
+  function tabPresets(data) {
+    var isOnline = activeTab === 'online';
+    return (data.presets || []).filter(function (p) {
+      if (!p) return false;
+      return isOnline ? p.online !== false : p.offline !== false;
+    });
+  }
+
   function renderSelectors(preferEditId) {
     var data = CP.read();
-    fillSelect($('cpActiveOnline'), data.presets, data.activeOnlineId, '不启用');
-    fillSelect($('cpActiveOffline'), data.presets, data.activeOfflineId, '不启用');
-    if (preferEditId && data.presets.some(function (p) { return p.id === preferEditId; })) editingId = preferEditId;
-    if (!editingId || !data.presets.some(function (p) { return p.id === editingId; })) {
-      editingId = data.presets[0] ? data.presets[0].id : '';
+    var isOnline = activeTab === 'online';
+    document.querySelectorAll('[data-cp-tab]').forEach(function (btn) {
+      var on = btn.getAttribute('data-cp-tab') === activeTab;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    var onlineField = $('cpActiveOnlineField');
+    var offlineField = $('cpActiveOfflineField');
+    if (onlineField) onlineField.style.display = isOnline ? '' : 'none';
+    if (offlineField) offlineField.style.display = isOnline ? 'none' : '';
+    var list = tabPresets(data);
+    // 两个分类的下拉只显示各自可用的预设，防止把线下专属预设误选到线上。
+    fillSelect($('cpActiveOnline'), list, data.activeOnlineId, '不启用');
+    fillSelect($('cpActiveOffline'), list, data.activeOfflineId, '不启用');
+    if (preferEditId && list.some(function (p) { return p.id === preferEditId; })) editingId = preferEditId;
+    if (!editingId || !list.some(function (p) { return p.id === editingId; })) {
+      editingId = list[0] ? list[0].id : '';
     }
-    fillSelect($('cpEditList'), data.presets, editingId, data.presets.length ? null : '还没有预设');
-    if (!data.presets.length) $('cpEditList').innerHTML = '<option value="">还没有预设，点「新建」或「导入」创建</option>';
+    fillSelect($('cpEditList'), list, editingId, list.length ? null : '当前分类还没有预设');
+    if (!list.length) $('cpEditList').innerHTML = '<option value="">还没有' + (isOnline ? '线上' : '线下') + '预设，点「新建」或「导入」创建</option>';
+    var hint = $('cpTabHint');
+    if (hint) hint.textContent = isOnline
+      ? '线上预设只作用于日常线上聊天，切换/新增线下预设不会改动线上启用项。'
+      : '线下预设只作用于线下模式（含酒馆正则/状态栏），切换/新增不会改动线上预设。';
   }
 
   var PLACEHOLDER_TYPES = [
@@ -524,6 +555,8 @@
     var data = CP.read();
     var p = data.presets.filter(function (x) { return x.id === id; })[0] || null;
     editingId = p ? p.id : '';
+    editingOnline = p ? p.online !== false : (activeTab === 'online');
+    editingOffline = p ? p.offline !== false : (activeTab === 'offline');
     $('cpName').value = p ? p.name : '';
     $('cpMain').value = p ? p.main : '';
     $('cpRules').value = p ? p.rules : '';
@@ -546,8 +579,8 @@
     return CP.normalize({
       id: editingId || CP.uid(),
       name: $('cpName').value,
-      online: true,
-      offline: true,
+      online: editingOnline,
+      offline: editingOffline,
       st: editingBlocks.length > 0,
       main: $('cpMain').value,
       rules: $('cpRules').value,
@@ -573,15 +606,16 @@
     if (idx >= 0) data.presets[idx] = p;
     else data.presets.push(p);
     if (makeActive) {
-      data.activeOnlineId = p.id;
-      data.activeOfflineId = p.id;
+      // 只启用当前 tab 对应的模式，绝不连带改掉另一个模式的启用预设。
+      if (activeTab === 'online') data.activeOnlineId = p.id;
+      else data.activeOfflineId = p.id;
     }
     CP.write(data);
     editingId = p.id;
     if (!silent) {
       renderSelectors(p.id);
       loadEditor(p.id);
-      toast(makeActive ? '已保存并设为当前启用' : '已保存');
+      toast(makeActive ? ('已保存并设为当前' + (activeTab === 'online' ? '线上' : '线下') + '预设') : '已保存');
     }
   }
 
@@ -616,7 +650,8 @@
 
   function newPreset() {
     var data = CP.read();
-    var p = CP.create({ name: '新预设', online: true, offline: true, st: true, blocks: tavernTemplateBlocks() });
+    var isOnline = activeTab === 'online';
+    var p = CP.create({ name: isOnline ? '新线上预设' : '新线下预设', online: isOnline, offline: !isOnline, st: true, blocks: tavernTemplateBlocks() });
     data.presets.push(p);
     CP.write(data);
     editingId = p.id;
@@ -630,13 +665,20 @@
     var data = CP.read();
     var cur = data.presets.filter(function (x) { return x.id === editingId; })[0];
     if (!cur) { newPreset(); return; }
-    var p = CP.create(Object.assign({}, cur, { id: CP.uid(), name: (cur.name || '未命名预设') + ' 副本' }));
+    var isOnline = activeTab === 'online';
+    var p = CP.create(Object.assign({}, cur, {
+      id: CP.uid(),
+      name: (cur.name || '未命名预设') + ' 副本',
+      // 复制出来的预设只留在当前分类，避免线下复制的副本又出现在线上。
+      online: isOnline,
+      offline: !isOnline
+    }));
     data.presets.push(p);
     CP.write(data);
     editingId = p.id;
     renderSelectors(p.id);
     loadEditor(p.id);
-    toast('已复制');
+    toast(isOnline ? '已复制到线上预设' : '已复制到线下预设');
   }
 
   function deletePreset() {
@@ -648,7 +690,8 @@
     if (data.activeOnlineId === editingId) data.activeOnlineId = '';
     if (data.activeOfflineId === editingId) data.activeOfflineId = '';
     CP.write(data);
-    editingId = data.presets[0] ? data.presets[0].id : '';
+    var rest = tabPresets(data);
+    editingId = rest[0] ? rest[0].id : '';
     renderSelectors(editingId);
     loadEditor(editingId);
     toast('已删除');
@@ -744,14 +787,19 @@
         var curIdx = -1;
         rdata.presets.forEach(function (x, i) { if (x.id === editingId) curIdx = i; });
         var target;
-        if (curIdx >= 0) {
+        // 正则只在线下生效：只有当前在线下 tab 且正在编辑线下可用预设时才并入，否则新建线下专属预设，别污染线上预设。
+        if (curIdx >= 0 && activeTab === 'offline' && rdata.presets[curIdx].offline !== false) {
           target = rdata.presets[curIdx];
+          target.online = false;
+          target.offline = true;
           target.regexScripts = (target.regexScripts || []).concat(scripts);
           target.regexEnabled = true;
         } else {
           var baseName = String(file.name || '酒馆正则').replace(/\.[^.]+$/, '');
           target = CP.create({ name: baseName || '酒馆正则', online: false, offline: true, st: false, regexEnabled: true, regexScripts: scripts });
           rdata.presets.push(target);
+          activeTab = 'offline';
+          try { localStorage.setItem('nano_presets_tab', 'offline'); } catch (e) {}
         }
         rdata.activeOfflineId = target.id;
         CP.write(rdata);
@@ -765,12 +813,16 @@
       }
       var rawList = rawListCheck;
       var incoming = [];
+      var importOnline = activeTab === 'online';
       rawList.forEach(function (item) {
         if (!item || typeof item !== 'object') return;
         var p = CP.isSillyTavernPreset(item)
           ? CP.fromSillyTavern(item, file.name)
           : CP.normalize(item);
         p.id = CP.uid();
+        // 导入的预设归入当前 tab，避免线下导入后混进线上列表。
+        p.online = importOnline;
+        p.offline = !importOnline;
         incoming.push(p);
       });
       if (!incoming.length) { toast('没有可导入的预设'); return; }
@@ -850,6 +902,22 @@
   }
 
   function bind() {
+    document.querySelectorAll('[data-cp-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var tab = btn.getAttribute('data-cp-tab');
+        if (!tab || tab === activeTab) return;
+        if (editingId) {
+          try { clearTimeout(persistTimer); savePreset(false, true); } catch (e) {}
+        } else {
+          clearTimeout(persistTimer);
+        }
+        activeTab = tab;
+        try { localStorage.setItem('nano_presets_tab', tab); } catch (e) {}
+        editingId = '';
+        renderSelectors();
+        loadEditor(editingId);
+      });
+    });
     $('cpActiveOnline').addEventListener('change', function () {
       var data = CP.read();
       data.activeOnlineId = $('cpActiveOnline').value || '';

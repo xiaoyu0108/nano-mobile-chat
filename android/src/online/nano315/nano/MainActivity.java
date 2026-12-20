@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
     private static final String PREF_DEVICE = "device_id";
     private static java.lang.ref.WeakReference<MainActivity> sInstance =
             new java.lang.ref.WeakReference<>(null);
+    private static volatile boolean sKeepAliveOn = false;
 
     private static final String DOWNLOAD_HOOK_JS =
             "(function(){" +
@@ -136,6 +137,9 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         sInstance = new java.lang.ref.WeakReference<>(this);
+        try {
+            sKeepAliveOn = getSharedPreferences("nano_native", MODE_PRIVATE).getBoolean("keep_alive_on", false);
+        } catch (Throwable ignored) { sKeepAliveOn = false; }
         NanoNotifications.ensureChannels(this);
         applyEdgeToEdge();
 
@@ -903,6 +907,26 @@ public class MainActivity extends Activity {
         if (a != null) a.runScreenShareTick();
     }
 
+    // 保活前台服务每 1.5 秒回调一次：后台 WebView 的定时器会被系统暂停/降频，
+    // 必须由原生主动把页面唤醒并驱动保活心跳，否则自动消息/定时任务在后台根本不会跑。
+    static void requestKeepAliveTick() {
+        MainActivity a;
+        try { a = sInstance.get(); } catch (Throwable t) { a = null; }
+        if (a != null) a.runKeepAliveTick();
+    }
+
+    private void runKeepAliveTick() {
+        runOnUiThread(() -> {
+            if (webView == null || !sKeepAliveOn || isFinishing()) return;
+            try { webView.onResume(); } catch (Throwable ignored) {}
+            try {
+                webView.evaluateJavascript(
+                        "(function(){try{if(window.NanoKeepAlive&&window.NanoKeepAlive.nativeTick){window.NanoKeepAlive.nativeTick();}else{window.dispatchEvent(new Event('systemHeartbeat'));}}catch(e){}})()",
+                        null);
+            } catch (Throwable ignored) {}
+        });
+    }
+
     private void consumeForcedKeepAliveOff() {
         boolean off = false;
         try {
@@ -923,10 +947,15 @@ public class MainActivity extends Activity {
 
     // 原生通知栏点「停止」保活时回调，把网页侧的 localStorage 标记、静音音频和媒体会话一起关掉。
     static void onNativeKeepAliveStopped() {
+        sKeepAliveOn = false;
         MainActivity a;
         try { a = sInstance.get(); } catch (Throwable t) { a = null; }
         if (a == null) return;
         final MainActivity fa = a;
+        try {
+            fa.getSharedPreferences("nano_native", MODE_PRIVATE).edit()
+                    .putBoolean("keep_alive_on", false).apply();
+        } catch (Throwable ignored) {}
         fa.runOnUiThread(() -> {
             try {
                 if (fa.webView != null) {
@@ -968,9 +997,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         injectAppForeground(false);
-        // 屏幕共享期间不暂停 WebView 定时器，否则切到其他 App 后
-        // 每 30 秒取帧/点评的循环会被暂停，看起来就像“看不到”。
-        if (webView != null && !ScreenCaptureService.isRunning()) webView.onPause();
+        // 屏幕共享/后台保活期间都不能暂停 WebView，否则切到其他 App 后定时器、
+        // 保活心跳、自动消息补拉和系统通知会全部停摆。
+        if (webView != null && !ScreenCaptureService.isRunning() && !sKeepAliveOn) webView.onPause();
         super.onPause();
     }
 
@@ -1000,6 +1029,8 @@ public class MainActivity extends Activity {
         }
         try {
             if (isFinishing()) {
+                sKeepAliveOn = false;
+                KeepAliveService.stop(this);
                 ScreenCaptureService.stop(this);
                 FloatChatService.stop(this);
             }
@@ -1192,11 +1223,15 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setKeepAlive(boolean on) {
+            sKeepAliveOn = on;
+            try {
+                android.content.SharedPreferences.Editor ed = getSharedPreferences("nano_native", MODE_PRIVATE).edit();
+                ed.putBoolean("keep_alive_on", on);
+                if (on) ed.remove("force_keep_alive_off");
+                ed.apply();
+            } catch (Throwable ignored) {}
             if (on) {
-                try {
-                    getSharedPreferences("nano_native", MODE_PRIVATE).edit()
-                            .remove("force_keep_alive_off").apply();
-                } catch (Throwable ignored) {}
+                try { if (webView != null) webView.onResume(); } catch (Throwable ignored) {}
                 KeepAliveService.start(MainActivity.this);
             } else {
                 KeepAliveService.stop(MainActivity.this);

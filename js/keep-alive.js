@@ -372,6 +372,17 @@
         runDueTasks(now);
     }
 
+    // 原生前台服务定时调用：APK 切后台后 WebView 的 JS 定时器/音频事件可能被系统暂停，
+    // 由原生每 1.5 秒主动触发一次心跳，确保自动消息补拉、定时任务和系统通知继续工作。
+    function nativeTick() {
+        if (!enabled()) return;
+        try {
+            if (!isRunning() && keepAliveOwner(true)) { play(); setMediaSession(); requestWakeLock(); }
+        } catch (e) {}
+        lastTick = 0;
+        tick();
+    }
+
     function runDueTasks(now) {
         if (!isTop) return;                  // 只有外壳负责执行队列，避免多个 iframe 重复弹通知
         if (!keepAliveOwner(true)) return;    // 多个标签页时只由持有媒体会话的那一个执行
@@ -549,6 +560,8 @@
         setFlag(true);
         bindUnlock();
         ensureLoop();
+        // 开启保活时顺便请求通知权限；否则后台跑起来了也会因为没权限而弹不出系统通知。
+        try { if (window.NanoNotify && NanoNotify.ensurePermission) NanoNotify.ensurePermission(); } catch (e) {}
         // APK：前台服务 + WakeLock，避免 WebView 被系统冻结/回收。
         try {
             var na = nativeApp();
@@ -691,6 +704,7 @@
         schedule: schedule,
         scheduleNotification: scheduleNotification,
         cancel: cancel,
+        nativeTick: nativeTick,
         tasks: tasks,
         clear: clear,
         runDue: function () { if (isTop) runDueTasks(Date.now()); },
