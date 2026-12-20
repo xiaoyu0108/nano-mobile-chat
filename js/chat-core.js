@@ -5398,7 +5398,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             const extraClass = (cardData.claimed ? ' claimed' : '') +
                 (cardData.response ? ' response' : '') +
                 ((cardData.status === 'received' || cardData.status === 'returned' || cardData.status === 'accepted' || cardData.status === 'rejected') ? ' ' + cardData.status : '') +
-                (cardData.missed ? ' missed' : '');
+                (cardData.missed ? ' missed' : '') +
+                ((cardData.cardType === 'couple' && cardData.coupleKind === 'takeover') ? ' takeover' : '');
             card.className = 'bubble-card ' + type + ' ' + (cardData.cardType || '') + extraClass;
             // 任意 DIY：卡片数据可以直接指定宽度/最小高度
             try {

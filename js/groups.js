@@ -722,6 +722,7 @@
         if (cd.response) cls += ' response';
         if (cd.status && /^(received|returned|accepted|rejected)$/.test(String(cd.status))) cls += ' ' + cd.status;
         if (cd.missed) cls += ' missed';
+        if (cd.cardType === 'couple' && cd.coupleKind === 'takeover') cls += ' takeover';
         card.className = cls;
         // 任意 DIY：卡片数据可以直接指定宽度/最小高度
         try {

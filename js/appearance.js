@@ -503,7 +503,18 @@ function grayPinkCardStatusFix(css) {
         'body.nano-chat-inner .bubble-card.gift.response.received.right .main-section::after{content:"你已收下";}',
         'body.nano-chat-inner .bubble-card.gift.response.received.left .main-section::after{content:"对方已收下";}',
         'body.nano-chat-inner .bubble-card.gift.response.returned.right .main-section::after{content:"你已拒收";}',
-        'body.nano-chat-inner .bubble-card.gift.response.returned.left .main-section::after{content:"对方已拒收";}'
+        'body.nano-chat-inner .bubble-card.gift.response.returned.left .main-section::after{content:"对方已拒收";}',
+        // 卡片底部类型/状态条（仿聊天卡片底栏）：默认“卡片”，特殊卡片显示对应名称；已收款/已退还的转账/礼物往下延长一点显示结果
+        'body.nano-chat-inner .bubble-card::after,body.nano-groups .bubble-card::after{content:"卡片";display:block!important;padding:7px 12px 8px!important;border-top:0.5px solid rgba(74,74,74,.08)!important;background:rgba(247,233,238,.22)!important;color:#a79a9e!important;font-size:10.5px!important;font-weight:500!important;line-height:1.25!important;text-align:left!important;}',
+        'body.nano-chat-inner .bubble-card.listen::after,body.nano-groups .bubble-card.listen::after{content:"一起听";}',
+        'body.nano-chat-inner .bubble-card.offline::after,body.nano-groups .bubble-card.offline::after{content:"见面";}',
+        'body.nano-chat-inner .bubble-card.takeover::after,body.nano-groups .bubble-card.takeover::after{content:"查手机";}',
+        'body.nano-chat-inner .bubble-card.transfer.received::after,body.nano-groups .bubble-card.transfer.received::after{content:"已收款";color:#2f9e57!important;}',
+        'body.nano-chat-inner .bubble-card.transfer.returned::after,body.nano-groups .bubble-card.transfer.returned::after{content:"已退还";}',
+        'body.nano-chat-inner .bubble-card.gift.received::after,body.nano-groups .bubble-card.gift.received::after{content:"已收下";color:#2f9e57!important;}',
+        'body.nano-chat-inner .bubble-card.gift.returned::after,body.nano-groups .bubble-card.gift.returned::after{content:"已拒收";}',
+        'body.nano-chat-inner .bubble-card.transfer.received .main-section::after,body.nano-chat-inner .bubble-card.transfer.returned .main-section::after,body.nano-chat-inner .bubble-card.gift.received .main-section::after,body.nano-chat-inner .bubble-card.gift.returned .main-section::after,body.nano-groups .bubble-card.transfer.received .main-section::after,body.nano-groups .bubble-card.transfer.returned .main-section::after,body.nano-groups .bubble-card.gift.received .main-section::after,body.nano-groups .bubble-card.gift.returned .main-section::after{display:none!important;}',
+        'body.nano-chat-inner .bubble-card.transfer.received .card-footer,body.nano-chat-inner .bubble-card.transfer.returned .card-footer,body.nano-chat-inner .bubble-card.gift.received .card-footer,body.nano-chat-inner .bubble-card.gift.returned .card-footer,body.nano-groups .bubble-card.transfer.received .card-footer,body.nano-groups .bubble-card.transfer.returned .card-footer,body.nano-groups .bubble-card.gift.received .card-footer,body.nano-groups .bubble-card.gift.returned .card-footer{display:none!important;}'
     ].join('');
 }
 
