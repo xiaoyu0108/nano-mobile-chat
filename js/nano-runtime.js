@@ -1093,10 +1093,14 @@
 
   function standalone() {
     try {
-      if (navigator.standalone === true) return true;
-      if (window.matchMedia && (matchMedia('(display-mode: standalone)').matches ||
-          matchMedia('(display-mode: fullscreen)').matches ||
-          matchMedia('(display-mode: minimal-ui)').matches)) return true;
+      var w = window;
+      try {
+        if (window.parent && window.parent !== window && window.parent.navigator) w = window.parent;
+      } catch (e) {}
+      if (w.navigator && w.navigator.standalone === true) return true;
+      if (w.matchMedia && (w.matchMedia('(display-mode: standalone)').matches ||
+          w.matchMedia('(display-mode: fullscreen)').matches ||
+          w.matchMedia('(display-mode: minimal-ui)').matches)) return true;
     } catch (e) {}
     return false;
   }
@@ -1135,8 +1139,15 @@
 
   function apply() {
     try {
-      var v = insets();
       var de = document.documentElement;
+      // 内嵌在宿主壳里的页面：宿主已经按 PWA / APK / 普通浏览器算好并注入了安全区像素值，
+      // iframe 里的 env() 往往会误报（例如普通浏览器里仍返回刘海高度），这里不要覆盖宿主的值。
+      if (window.parent && window.parent !== window) {
+        try {
+          if (de.style.getPropertyValue('--safe-top')) return;
+        } catch (e) {}
+      }
+      var v = insets();
       de.style.setProperty('--safe-top', v.top + 'px');
       de.style.setProperty('--safe-t', v.top + 'px');
       de.style.setProperty('--safe-inset-top', v.top + 'px');

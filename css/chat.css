@@ -49,7 +49,7 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 12px 0 12px;
+    padding: calc(10px + var(--safe-top, 0px)) 12px 0 12px;
     min-height: 44px;
     flex-shrink: 0;
     }

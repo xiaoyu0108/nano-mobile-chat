@@ -40,7 +40,7 @@ html, body {
     flex-shrink: 0;
     display: flex;
     align-items: center;
-    padding: calc(8px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 16px 8px;
+    padding: calc(8px + var(--safe-top, 0px)) 16px 8px;
     min-height: 52px;
     background: #ffffff;
     border-bottom: 1px solid var(--line);

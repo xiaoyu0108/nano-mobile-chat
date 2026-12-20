@@ -527,18 +527,28 @@
                     reject(new Error('音频播放失败'));
                 };
                 var p = audio.play();
-                if (p && typeof p.catch === 'function') p.catch(reject);
+                if (p && typeof p.then === 'function') {
+                    p.then(function () { try { audio.muted = false; } catch (e) {} }, function (err) {
+                        try {
+                            if (currentAudio === audio) currentAudio = null;
+                            if (currentUrl === url) currentUrl = '';
+                            if (currentClipKey === String(key || '')) currentClipKey = '';
+                        } catch (e) {}
+                        reject(err || new Error('音频播放失败'));
+                    });
+                } else if (p && typeof p.catch === 'function') p.catch(reject);
             } catch (e) { reject(e); }
         });
     }
 
     // 在用户手势里预热同一个 <audio>，让之后没有手势的自动朗读也能播。
+    // 注意：不能用 audio.muted 的“旧值”来回写——连续 prime 时旧回调会把新播放静音，
+    // 导致重 roll 后没声音、之后所有语音也都没声音，必须大退重进才恢复。
     function prime() {
         try {
             if (!sharedAudio) sharedAudio = new Audio();
             var audio = sharedAudio;
             audio.__nanoPrimed = true;
-            var wasMuted = audio.muted;
             audio.muted = true;
             try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
             audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
@@ -548,9 +558,14 @@
             var done = function () {
                 if (audio.__nanoPrimeToken !== token) return;
                 audio.__nanoPrimeToken = 0;
-                try { audio.pause(); audio.currentTime = 0; audio.muted = wasMuted; } catch (e) {}
+                try { audio.pause(); audio.currentTime = 0; audio.muted = false; } catch (e) {}
             };
-            if (p && typeof p.then === 'function') p.then(done, function () { try { audio.muted = wasMuted; } catch (e) {} });
+            var fail = function () {
+                if (audio.__nanoPrimeToken !== token) return;
+                audio.__nanoPrimeToken = 0;
+                try { audio.muted = false; } catch (e) {}
+            };
+            if (p && typeof p.then === 'function') p.then(done, fail);
             else setTimeout(done, 120);
         } catch (e) {}
     }
@@ -563,6 +578,13 @@
         if (currentUrl) {
             try { URL.revokeObjectURL(currentUrl); } catch (e) {}
             currentUrl = '';
+        }
+        if (sharedAudio) {
+            try {
+                sharedAudio.__nanoPrimeToken = 0;
+                sharedAudio.muted = false;
+                sharedAudio.pause();
+            } catch (e) {}
         }
         currentClipKey = '';
         try {

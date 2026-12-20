@@ -34,6 +34,27 @@ function appIdFromRoot(root) {
 }
 var APP_ID = appIdFromRoot(self.registration.scope);
 
+function cachePut(cache, req, res) {
+    try {
+        var h = new Headers(res.headers);
+        h.set('x-nano-at', String(Date.now()));
+        return cache.put(req, new Response(res.clone().body, {
+            status: res.status, statusText: res.statusText, headers: h
+        }));
+    } catch (e) {}
+}
+
+function shouldRevalidate(cached, url) {
+    // 不带 ?v= 的资源每次都后台更新；带 ?v= 的版本化资源视为不可变，
+    // 但超过 12 小时也后台校验一次，避免“某页忘了改 ?v= 导致永远拿旧文件”。
+    if (!url.searchParams.has('v')) return true;
+    try {
+        var at = Number(cached.headers.get('x-nano-at') || 0);
+        if (!at) return true;
+        return (Date.now() - at) > 12 * 60 * 60 * 1000;
+    } catch (e) { return false; }
+}
+
 function offlinePage() {
     return new Response(
         '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -88,13 +109,7 @@ self.addEventListener('fetch', function (event) {
                     if (cached && versioned && !isEntry) return cached;
 
                     var network = fetch(req, { cache: 'no-store' }).then(function (res) {
-                        try {
-                            var h = new Headers(res.headers);
-                            h.set('x-nano-at', String(Date.now()));
-                            cache.put(req, new Response(res.clone().body, {
-                                status: res.status, statusText: res.statusText, headers: h
-                            }));
-                        } catch (e) {}
+                        try { if (res && res.status === 200) cachePut(cache, req, res); } catch (e) {}
                         return res;
                     }).catch(function () { return null; });
 
@@ -128,15 +143,15 @@ self.addEventListener('fetch', function (event) {
             caches.open(CACHE).then(function (cache) {
                 return cache.match(req).then(function (cached) {
                     if (cached) {
-                        if (!url.searchParams.has('v')) {
+                        if (shouldRevalidate(cached, url)) {
                             event.waitUntil(fetch(req, { cache: 'no-cache' }).then(function (res) {
-                                try { if (res && res.status === 200) cache.put(req, res.clone()); } catch (e) {}
+                                try { if (res && res.status === 200) cachePut(cache, req, res); } catch (e) {}
                             }).catch(function () {}));
                         }
                         return cached;
                     }
                     return fetch(req).then(function (res) {
-                        try { if (res && res.status === 200) cache.put(req, res.clone()); } catch (e) {}
+                        try { if (res && res.status === 200) cachePut(cache, req, res); } catch (e) {}
                         return res;
                     }).catch(function () { return cached; });
                 });
@@ -151,15 +166,15 @@ self.addEventListener('fetch', function (event) {
             return cache.match(req).then(function (cached) {
                 // 有缓存就立刻返回，不再等网络（之前会先等最多 700ms，导致每次打开都慢半拍）。
                 if (cached) {
-                    if (!url.searchParams.has('v')) {
+                    if (shouldRevalidate(cached, url)) {
                         event.waitUntil(fetch(req, { cache: 'no-cache' }).then(function (res) {
-                            try { if (res && res.status === 200) cache.put(req, res.clone()); } catch (e) {}
+                            try { if (res && res.status === 200) cachePut(cache, req, res); } catch (e) {}
                         }).catch(function () {}));
                     }
                     return cached;
                 }
                 return fetch(req).then(function (res) {
-                    try { if (res && res.status === 200) cache.put(req, res.clone()); } catch (e) {}
+                    try { if (res && res.status === 200) cachePut(cache, req, res); } catch (e) {}
                     return res;
                 }).catch(function () { return cached; });
             });

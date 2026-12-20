@@ -653,7 +653,7 @@ body {
     backdrop-filter: none;
     border-top: 0;
     border-bottom: 0.5px solid rgba(60, 60, 67, 0.08);
-    padding: calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 12px 10px;
+    padding: calc(10px + var(--safe-top, 0px)) 12px 10px;
     gap: 8px;
     justify-content: flex-start;
     min-height: 44px;

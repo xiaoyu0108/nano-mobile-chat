@@ -132,7 +132,7 @@ body{background:var(--bg)}
 .app{max-width:720px;padding-bottom:56px}
 .topbar{
   height:auto;min-height:60px;gap:12px;
-  padding:calc(10px + max(var(--safe-top,0px),env(safe-area-inset-top,0px))) 18px 10px;
+  padding:calc(10px + var(--safe-top, 0px)) 18px 10px;
   background:rgba(255,255,255,.92);
   border-bottom:1px solid rgba(235,234,228,.9);
 }

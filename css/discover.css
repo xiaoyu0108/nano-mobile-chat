@@ -15,7 +15,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .top-bar{
   position:sticky;top:0;z-index:10;
   min-height:44px;
-  padding:calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 12px 10px;
+  padding:calc(10px + var(--safe-top, 0px)) 12px 10px;
   display:flex;align-items:center;justify-content:center;
   background:#fff;
   border-bottom:.5px solid rgba(0,0,0,.06);

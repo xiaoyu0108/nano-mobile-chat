@@ -1555,7 +1555,7 @@
 
         prompt += '\n【对话规则】\n';
         prompt += '1. 读取对方本轮连续发送的所有消息（可能有多条），综合理解后进行回复。\n';
-        prompt += '2. 每次回复的角色气泡总数' + __bubRangeText + '（普通文字气泡和语音气泡都计入：开启语音时每条 [voice:秒数|内容] 也算 1 条气泡）。不得少于下限，也不得超过上限；每个气泡用换行隔开。单条消息不要太长（尽量不超过20字），内容多就拆成多行，但总数不能超过上限。\n';
+        prompt += '2. 每次回复的角色气泡总数' + __bubRangeText + '（普通文字气泡和语音气泡都计入：开启语音时每条 [voice:秒数|内容] 也算 1 条气泡）。在范围内可自由决定实际发几条，不必凑满上限，但也不能少于下限；每个气泡用换行隔开。每条气泡都必须是表达完整的句子/完整意思，不能为了凑条数或拆句把最后一句话写成半截（例如不能只写“放学后”就结束，要写完“放学后，我们一起走。”；即使上限是 5 条、你只发 3 条，这 3 条也必须条条意思完整）。单条消息不要太长（尽量不超过20字），内容多就按完整句子拆成更多气泡，但总数不能超过上限。\n';
         prompt += '3. 引用规则：默认不要主动引用。只有用户明确要求“引用 / 回复我这句话 / 引用上一句 / 引用我的消息 / 随便引用一条”，或引用能明显帮助表达（纠正对方、接旧梗）时才用 [reply:...]；引用要短（6~24 字），不要整段复制，也不要把原句再复述一遍。**引用之后必须紧接着写一条真正回应这句话的正文**；如果正文不打算回应被引用的话，就不要引用，更不要只发一张引用卡片。可以引用任意一条历史消息，也可以引用你自己之前说过的话。用户明确要求引用时，从历史里挑一条最合适、最能接住话题的原话写进 [reply:...]，不准只回“好”。找不到可引用的原话时，就不要写 [reply]，直接用正文回复；系统不会拿最后一条消息替你补。\n';
         prompt += '4. 卡片方向：你发出的转账/礼物是【你给用户】；用户发出的转账/礼物是【用户给你】。用户点“接收”表示用户收下了你给的东西，不是用户给你转账/送礼。用户收下后，正确理解是“用户已收下你发出的转账/礼物”，绝不能反过来说成“用户给你发了转账/礼物”。\n';
         prompt += '5. 保持自然对话节奏，别总是一本正经，也别总是嘻嘻哈哈。\n';
@@ -2156,7 +2156,7 @@
             prompt += '\n【可用表情包名称（分属不同分组）】' + __emojiNames.slice(0, 24).join('、') + '。\n' +
                 '偶尔想发时用 [emoji:名称] 单独一行即可，名称要和列表一致；每次尽量换一张没发过的，不要反复用同一张、也不要只用最新添加的那张。不发也正常，不要为了凑表情而发，也不要解释表情。\n';
         }
-        prompt += '\n【气泡数量 · 硬性要求】本轮输出的气泡总数' + __bubRangeText + '：普通文字气泡和 [voice:...] 语音气泡都计入；卡片、图片、表情包、动作旁白不计入。超过上限的多余气泡会被系统截掉，少于下限请把内容按句号/逗号拆成更多短气泡，不能漏发。\n';
+        prompt += '\n【气泡数量 · 硬性要求】本轮输出的气泡总数' + __bubRangeText + '：普通文字气泡和 [voice:...] 语音气泡都计入；卡片、图片、表情包、动作旁白不计入。在范围内不必凑满上限，但不能少于下限或超过上限。每条气泡都必须是完整的一句话/完整意思，严禁把一句话拆到两个气泡里或最后一条只写半句；少于下限时请按完整句子拆成更多气泡，不能漏发。超过上限的多余气泡会被系统截掉。\n';
         prompt += '\n【回复前自检】1) 这段话像不像【角色人设】里的人会说的？2) 有没有违背或漏掉【世界书】里相关设定？3) 有没有用到最近的【长期记忆】？4) 有没有在不合适的场合主动开黄腔或油腻？有就收住；但对方主动推进的成年人亲密话题不要回避、不要说教、不要过度敏感。答不上来就重新组织，再输出。\n';
         prompt += '\n现在开始和' + user + '对话。做你自己，自然一点。';
         prompt += ' 再次强调：正文优先，但 [heart] 是标准格式的一部分，不能省略。先写完整正文（含卡片/心愫/特殊格式），最后必须补上 [heart:此刻印象||心声独白]；不能为了凑心声而空回或写坏正文。若有「附加板块」，能写就写，写不全不影响正文。';
@@ -4361,7 +4361,6 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (reroll.disabled) return;
             reroll.disabled = true; download.disabled = true;
             try {
-                try { if (window.NanoTTS && window.NanoTTS.prime) window.NanoTTS.prime(); } catch (e) {}
                 let speakText = currentVoiceText();
                 if (window.NanoTTS && typeof window.NanoTTS.askVoiceText === 'function') {
                     const edited = await window.NanoTTS.askVoiceText(speakText, {
@@ -4378,9 +4377,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                         try { saveMessages(true); } catch (e) {}
                         try { refreshMessageRow(rowId); } catch (e) {}
                     }
+                } else {
+                    try { if (window.NanoTTS && window.NanoTTS.prime) window.NanoTTS.prime(); } catch (e) {}
                 }
                 reroll.classList.add('spinning');
-                try { if (window.NanoTTS && window.NanoTTS.stop) window.NanoTTS.stop(); } catch (e) {}
+                // 不要提前 stop()：会取消确认弹窗里刚完成的音频解锁，导致网络合成完后无法立即播放。
                 await window.NanoTTS.rerollVoice(speakText, { chatId: chatId, key: rowId });
             } catch (e) { fail(e); }
             finally {
@@ -7115,48 +7116,23 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     function splitTextForBubbleLimit(text) {
         const t = String(text || '').trim();
         if (t.length < 4) return null;
-        function splitAt(chars) {
-            const mid = t.length / 2;
-            let bestPos = -1, bestDist = Infinity;
-            for (let i = 0; i < t.length - 1; i++) {
-                if (chars.indexOf(t[i]) === -1) continue;
-                let j = i + 1;
-                while (j < t.length && chars.indexOf(t[j]) > -1) j++;
-                const left = t.slice(0, j).trim();
-                const right = t.slice(j).trim();
-                if (left.length >= 2 && right.length >= 2) {
-                    const dist = Math.abs(j - mid);
-                    if (dist < bestDist) { bestDist = dist; bestPos = j; }
-                }
-                i = j - 1;
+        // 只在完整句末标点处拆，保证每个气泡都是完整句子/完整意思；
+        // 绝不按逗号/分号/中点硬拆成半句话（如“放学后，”“我们一起走。”）。
+        const mid = t.length / 2;
+        let bestPos = -1, bestDist = Infinity;
+        for (let i = 0; i < t.length - 1; i++) {
+            if ('。！？!?…'.indexOf(t[i]) === -1) continue;
+            let j = i + 1;
+            while (j < t.length && '。！？!?…'.indexOf(t[j]) > -1) j++;
+            const left = t.slice(0, j).trim();
+            const right = t.slice(j).trim();
+            if (left.length >= 2 && right.length >= 2) {
+                const dist = Math.abs(j - mid);
+                if (dist < bestDist) { bestDist = dist; bestPos = j; }
             }
-            if (bestPos > 0) return [t.slice(0, bestPos).trim(), t.slice(bestPos).trim()].filter(Boolean);
-            return null;
+            i = j - 1;
         }
-        let parts = splitAt('。！？!?…');
-        if (parts) return parts;
-        parts = splitAt('；;');
-        if (parts) return parts;
-        parts = splitAt('，,、');
-        if (parts) return parts;
-        if (/[\u3400-\u9fff]/.test(t) && t.length >= 6) {
-            const mid = Math.floor(t.length / 2);
-            return [t.slice(0, mid).trim(), t.slice(mid).trim()].filter(Boolean);
-        }
-        if (t.length >= 12) {
-            const mid = Math.floor(t.length / 2);
-            let bestPos = -1, bestDist = Infinity;
-            for (let i = 1; i < t.length - 1; i++) {
-                if (!/\s/.test(t[i])) continue;
-                const dist = Math.abs(i - mid);
-                if (dist < bestDist) { bestDist = dist; bestPos = i; }
-            }
-            if (bestPos > 0) {
-                const left = t.slice(0, bestPos).trim();
-                const right = t.slice(bestPos + 1).trim();
-                if (left.length >= 2 && right.length >= 2) return [left, right];
-            }
-        }
+        if (bestPos > 0) return [t.slice(0, bestPos).trim(), t.slice(bestPos).trim()].filter(Boolean);
         return null;
     }
 
@@ -8494,10 +8470,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         const t = String(text || '').trim();
         if (!t) return false;
         addNarratorNotice(t);
+        // 只添加系统通知，不自动调用 API；等用户点回复按钮后才让角色回应。
         try { isWaitingForReply = true; updateSendButtonMode(); } catch (e) {}
-        setTimeout(function () {
-            try { if (!isProcessingApi) triggerReply(); } catch (e) {}
-        }, 80);
         return true;
     }
     // 一起听：居中系统提示（同时写入聊天记录，角色能读到）

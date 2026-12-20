@@ -89,7 +89,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, .nc-scroll::-webkit-scrollbar 
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: calc(12px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 12px 0;
+  padding: calc(12px + var(--safe-top, 0px)) 12px 0;
   pointer-events: none;
 }
 
@@ -166,7 +166,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, .nc-scroll::-webkit-scrollbar 
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: calc(76px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 18px calc(28px + var(--safe-bottom, max(var(--nano-safe-bottom, 0px), env(safe-area-inset-bottom, 0px))));
+  padding: calc(76px + var(--safe-top, 0px)) 18px calc(28px + var(--safe-bottom, max(var(--nano-safe-bottom, 0px), env(safe-area-inset-bottom, 0px))));
   scrollbar-width: none;
 }
 

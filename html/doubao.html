@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script src="../js/nano-runtime.js?v=20261220e"></script>
+<script src="../js/nano-runtime.js?v=20261222a"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>豆包 · Char 对话</title>
@@ -36,7 +36,7 @@ button{border:0;background:none;color:inherit}
   min-height:40px;
   flex:none;
   padding:6px 10px 6px;
-  border-top:max(0px, var(--safe-top, 0px), env(safe-area-inset-top, 0px)) solid transparent;
+  border-top:var(--safe-top, 0px) solid transparent;
   display:flex;
   align-items:center;
   justify-content:space-between;
@@ -209,7 +209,7 @@ button{border:0;background:none;color:inherit}
 .voice:active,.plus:active{background:#f2f2f2}
 .voice svg,.plus svg{width:22px;height:22px;stroke:#111;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:700px){
-  .topbar{min-height:38px;flex:none;padding:5px 8px;border-top:max(0px, var(--safe-top, 0px), env(safe-area-inset-top, 0px)) solid transparent}
+  .topbar{min-height:38px;flex:none;padding:5px 8px;border-top:var(--safe-top, 0px) solid transparent}
   .left-tools,.right-tools{gap:4px}
   .icon-btn{width:30px;height:30px;border-radius:8px}
   .icon-btn svg{width:19px;height:19px;stroke-width:2}

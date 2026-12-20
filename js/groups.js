@@ -3375,12 +3375,15 @@
             cur.emojis.forEach(function(em){
                 var wrap = document.createElement('div');
                 wrap.className = 'ep-item';
+                wrap.style.cssText = 'position:relative;width:100%;height:auto;min-width:0;min-height:0;aspect-ratio:1/1;border-radius:10px;overflow:hidden;background:rgba(120,120,128,0.08);cursor:pointer;';
                 var img = document.createElement('img');
-                img.src = em.url; img.alt = em.name || ''; img.loading = 'lazy';
+                img.src = em.url; img.alt = em.name || ''; img.loading = 'lazy'; img.draggable = false;
+                img.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:82%;height:82%;object-fit:contain;border-radius:6px;';
                 wrap.appendChild(img);
                 var nm = document.createElement('div');
                 nm.className = 'ep-item-name';
                 nm.textContent = em.name || '';
+                nm.style.cssText = 'position:absolute;left:0;right:0;bottom:2px;font-size:9px;color:rgba(0,0,0,0.25);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.1;pointer-events:none;';
                 wrap.appendChild(nm);
                 wrap.addEventListener('click', function(){ sendGroupEmoji(em); });
                 gridEl.appendChild(wrap);

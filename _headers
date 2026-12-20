@@ -4,6 +4,9 @@
 /*.html
   Cache-Control: no-cache
 
+/html/*.html
+  Cache-Control: no-cache
+
 /sw.js
   Cache-Control: no-cache
 

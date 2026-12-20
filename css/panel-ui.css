@@ -25,7 +25,7 @@ body.panel-favorite .main-content {
     background: #fff !important;
     border-bottom: 1px solid var(--m-line) !important;
     min-height: 0 !important;
-    padding: calc(14px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 20px 12px !important;
+    padding: calc(14px + var(--safe-top, 0px)) 20px 12px !important;
     display: flex !important;
     align-items: center !important;
     gap: 10px !important;
@@ -214,7 +214,7 @@ body.panel-other {
     justify-content: flex-start !important;
     gap: 10px !important;
     min-height: 0 !important;
-    padding: calc(14px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 20px 12px !important;
+    padding: calc(14px + var(--safe-top, 0px)) 20px 12px !important;
     position: sticky !important;
     top: 0 !important;
 }
@@ -257,7 +257,7 @@ body.panel-other {
 .panel-other .container {
     background: #fff !important;
     padding: 16px 20px calc(40px + max(var(--nano-safe-bottom, 0px), env(safe-area-inset-bottom, 0px))) !important;
-    height: calc(100vh - 76px - max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) !important;
+    height: calc(100vh - 76px - var(--safe-top, 0px)) !important;
 }
 
 /* 分段磁贴 */
@@ -432,7 +432,7 @@ body.panel-wallet .app {
     background: #fff !important;
     border-bottom: 0 !important;
     min-height: 0 !important;
-    padding: calc(14px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 20px 12px !important;
+    padding: calc(14px + var(--safe-top, 0px)) 20px 12px !important;
     display: flex !important;
     align-items: center !important;
     gap: 10px !important;
@@ -696,7 +696,7 @@ body.panel-wallet .app {
 body.panel-backup {
     background: #fff !important;
     color: var(--m-ink) !important;
-    padding-top: calc(54px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) !important;
+    padding-top: calc(54px + var(--safe-top, 0px)) !important;
 }
 .panel-backup .navbar {
     position: fixed !important;
@@ -710,7 +710,7 @@ body.panel-backup {
     display: flex !important;
     align-items: center !important;
     gap: 8px !important;
-    padding: calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 16px 9px !important;
+    padding: calc(10px + var(--safe-top, 0px)) 16px 9px !important;
     min-height: 0 !important;
     z-index: 100 !important;
 }
@@ -839,7 +839,7 @@ body.panel-backup {
 body.panel-storage {
     background: #fff !important;
     color: var(--m-ink) !important;
-    padding-top: calc(54px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) !important;
+    padding-top: calc(54px + var(--safe-top, 0px)) !important;
 }
 .panel-storage .navbar {
     position: fixed !important;
@@ -853,7 +853,7 @@ body.panel-storage {
     display: flex !important;
     align-items: center !important;
     gap: 8px !important;
-    padding: calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 16px 9px !important;
+    padding: calc(10px + var(--safe-top, 0px)) 16px 9px !important;
     min-height: 0 !important;
     z-index: 100 !important;
 }

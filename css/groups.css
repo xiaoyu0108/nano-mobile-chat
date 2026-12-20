@@ -30,7 +30,7 @@ html, body {
     background-size: cover; background-position: center; background-repeat: no-repeat;
     transition: height 0.18s ease;
     /* 悬浮顶/底栏：消息区铺满全屏，气泡可滚到栏下方；顶/底留白由 JS 实时写入（兜底估值如下） */
-    --chat-topbar-h: calc(var(--chat-topbar-pad, max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) + 50px);
+    --chat-topbar-h: calc(var(--chat-topbar-pad, var(--safe-top, 0px)) + 50px);
     --chat-top-inset: calc(var(--chat-topbar-h) + 41px);
     --chat-bottom-inset: calc(64px + var(--nano-safe-bottom, env(safe-area-inset-bottom, 0px)));
     --chat-top-extra: 8px;
@@ -48,7 +48,7 @@ html.keyboard-open .chat-container {
 .topbar {
     position: absolute; top: 0; left: 0; right: 0; width: auto;
     z-index: 30; flex-shrink: 0;
-    padding: var(--chat-topbar-pad, max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 12px 6px;
+    padding: var(--chat-topbar-pad, var(--safe-top, 0px)) 12px 6px;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     /* 默认不写 background（=透明）；美化里可直接写 .topbar{background:#fff}，
        或用变量 --chat-topbar-mask 做渐变遮罩 */
@@ -1228,7 +1228,8 @@ html.keyboard-open body.nano-groups .bottom-bar {
 }
 .ep-grid::-webkit-scrollbar { display: none; }
 .ep-item {
-    position: relative; width: 100%; aspect-ratio: 1 / 1;
+    position: relative; width: 100%; height: auto; min-width: 0; min-height: 0;
+    aspect-ratio: 1 / 1;
     border-radius: 10px; overflow: hidden;
     background: rgba(120,120,128,0.08); cursor: pointer;
 }

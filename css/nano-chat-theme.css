@@ -79,7 +79,7 @@ body.nano-chat-inner .topbar {
     background: none !important;
     border: 0 !important;
     box-shadow: none !important;
-    padding: calc(max(var(--safe-top, 0px), env(safe-area-inset-top, 0px)) + 12px) 12px 0 !important;
+    padding: calc(var(--safe-top, 0px) + 12px) 12px 0 !important;
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
@@ -748,7 +748,7 @@ body .nano-history-drawer {
     width: min(84vw, 340px);
     display: flex;
     flex-direction: column;
-    padding: calc(14px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 14px calc(12px + var(--nano-safe-bottom, env(safe-area-inset-bottom, 0px)));
+    padding: calc(14px + var(--safe-top, 0px)) 14px calc(12px + var(--nano-safe-bottom, env(safe-area-inset-bottom, 0px)));
     background: var(--n-surface);
     color: var(--n-ink);
     border-right: 1px solid var(--n-line);

@@ -584,7 +584,7 @@ html, body, .app{background:var(--page,#f5f0f0)}
 /* ===== 单人在线 · 酒馆角色页（进入线下 / 换开场白） ===== */
 .tv-mask{position:fixed;inset:0;z-index:135;background:var(--bg,#f7f2f3);display:flex;justify-content:center;animation:tpUp .2s ease}
 .tv-page{width:100%;max-width:520px;height:100%;display:flex;flex-direction:column;background:var(--bg,#f7f2f3);color:var(--ink,#3d3536);overflow:hidden}
-.tv-top{display:flex;align-items:center;gap:8px;padding:calc(12px + max(var(--nano-safe-top,0px),env(safe-area-inset-top,0px))) 16px 10px;border-bottom:.5px solid var(--line,#efe3e5);background:var(--bg,#f7f2f3)}
+.tv-top{display:flex;align-items:center;gap:8px;padding:calc(12px + var(--safe-top, 0px)) 16px 10px;border-bottom:.5px solid var(--line,#efe3e5);background:var(--bg,#f7f2f3)}
 .tv-back{width:32px;height:32px;border:0;border-radius:10px;background:var(--fill,#f3eaeb);display:flex;align-items:center;justify-content:center;color:var(--ink,#3d3536);flex:none;cursor:pointer}
 .tv-back svg{width:20px;height:20px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .tv-top-main{min-width:0;flex:1}

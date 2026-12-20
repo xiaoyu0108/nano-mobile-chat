@@ -62,7 +62,7 @@ input { border: 0; outline: none; background: none; }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: calc(12px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 20px 10px;
+  padding: calc(12px + var(--safe-top, 0px)) 20px 10px;
   background: linear-gradient(180deg, rgba(255,255,255,.97) 24%, rgba(255,255,255,.78) 70%, transparent);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);

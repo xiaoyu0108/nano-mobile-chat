@@ -2,14 +2,14 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<script src="../js/nano-runtime.js?v=20261220e"></script>
+<script src="../js/nano-runtime.js?v=20261222a"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>对话预设</title>
 <link rel="icon" href="../icons/icon-bunny-192.png">
 <script>window.__NANO_FONT_ONLY = true;</script>
 <script src="../js/appearance.js?v=20261217d"></script>
-<link rel="stylesheet" href="../css/settings.css?v=20261208a">
-<link rel="stylesheet" href="../css/account.css?v=20261204a">
+<link rel="stylesheet" href="../css/settings.css?v=20261222a">
+<link rel="stylesheet" href="../css/account.css?v=20261222a">
 <style>
   html,body{background:#fff !important}
   html body .app{background:#fff !important;max-width:none !important;width:100% !important;margin:0 !important}
@@ -70,7 +70,12 @@
   .cp-block-content.mini{min-height:54px;max-height:160px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
   .cp-block-content + .cp-block-content{margin-top:7px}
   .cp-rx-meta{font-size:10px;color:#8a8a90;flex:0 0 auto;white-space:nowrap}
-  .cp-save-row{display:flex;gap:10px;margin-top:20px;padding-top:16px;border-top:1px solid #eeeef0}
+  .cp-save-row{display:flex;gap:10px;margin-top:14px}
+  .cp-save-btn{flex:1;height:42px;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #e4e4e7;border-radius:12px;background:#fff;color:#111;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent;transition:background .15s,border-color .15s}
+  .cp-save-btn:active{background:#f0f0f2}
+  .cp-save-btn.primary{background:#111;border-color:#111;color:#fff}
+  .cp-save-btn.primary:active{background:#2a2a2d}
+  .cp-save-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
   .cp-modal{position:fixed;inset:0;z-index:80;display:none;background:rgba(0,0,0,.32);align-items:flex-end;justify-content:center}
   .cp-modal.show{display:flex}
   .cp-sheet{width:100%;max-width:720px;max-height:86vh;background:#fff;border-radius:20px 20px 0 0;display:flex;flex-direction:column;overflow:hidden}
@@ -141,6 +146,14 @@
           <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg>
         </button>
       </div>
+      <div class="cp-save-row">
+        <button class="cp-save-btn primary" type="button" id="cpSave" title="保存" aria-label="保存">
+          <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg><span>保存</span>
+        </button>
+        <button class="cp-save-btn" type="button" id="cpSaveActive" title="保存并启用" aria-label="保存并启用">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg><span>保存并启用</span>
+        </button>
+      </div>
     </section>
 
     <section class="cp-panel">
@@ -197,15 +210,6 @@
         <label class="cp-label" for="cpStop">停止词 Stop（模型一输出这些内容就停止；每行一个，留空默认；可用来防止输出特定标记）</label>
         <textarea class="cp-textarea short" id="cpStop" placeholder="每行一个停止词，一般留空即可"></textarea>
       </details>
-
-      <div class="cp-save-row">
-        <button class="cp-icon-btn primary" type="button" id="cpSave" title="保存" aria-label="保存">
-          <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></svg>
-        </button>
-        <button class="cp-icon-btn" type="button" id="cpSaveActive" title="保存并启用" aria-label="保存并启用">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>
-        </button>
-      </div>
     </section>
   </main>
 </div>

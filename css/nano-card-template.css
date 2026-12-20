@@ -34,7 +34,7 @@ body { overflow: hidden; }
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: calc(10px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 16px 10px;
+    padding: calc(10px + var(--safe-top, 0px)) 16px 10px;
     background: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);

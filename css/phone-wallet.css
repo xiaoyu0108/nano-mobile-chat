@@ -45,7 +45,7 @@ svg { display: block; }
     align-items: center;
     gap: 8px;
     min-height: 56px;
-    padding: calc(8px + max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))) 14px 8px;
+    padding: calc(8px + var(--safe-top, 0px)) 14px 8px;
     background: #f5f5f5;
     position: relative;
     z-index: 5;
