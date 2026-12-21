@@ -2250,8 +2250,12 @@
         if (chatName && s.indexOf(chatName) !== -1) return true;
         return false;
     }
+    function escTokenHtml(v) {
+        return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
     async function gatherTokenStats() {
-        var stats = { online: 0, offline: 0, memory: 0, worldbook: 0, social: 0 };
+        var stats = { character: 0, presetOnline: 0, presetOffline: 0, offlineRules: 0, memory: 0, worldbook: 0, online: 0, offline: 0, social: 0 };
+        var details = [];
         try { stats.online = estimateTokens(tokenTextFrom(await lfGet('chat_messages_' + chatId))); } catch (e) {}
         try {
             var off = await idbReadStore('MeetSettingsDB', 'messages', function (v) { return v && (v.chatId || '') === chatId; });
@@ -2279,13 +2283,64 @@
             stats.worldbook = estimateTokens(tokenTextFrom(files));
         } catch (e) {}
         try {
+            var chars = await idbReadStore('nano_characters_db', 'characters', function (v) {
+                return v && ((chatId && String(v.id) === String(chatId)) || (chatName && v.name === chatName));
+            });
+            var charText = '';
+            chars.forEach(function (row) {
+                var c = row.value; if (!c) return;
+                ['name', 'setting', 'desc', 'persona', 'scenario', 'first_mes', 'firstMes', 'mes_example', 'mesExamples'].forEach(function (k) {
+                    var v = c[k]; if (typeof v === 'string' && v && v.indexOf('data:') !== 0) charText += v + '\n';
+                });
+                if (c.tavernCard) {
+                    ['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt'].forEach(function (k) {
+                        if (typeof c.tavernCard[k] === 'string') charText += c.tavernCard[k] + '\n';
+                    });
+                }
+            });
+            stats.character = estimateTokens(charText);
+        } catch (e) {}
+        try {
+            var CP = window.NanoChatPresets;
+            if (CP && CP.getActiveFor) {
+                ['online', 'offline'].forEach(function (mode) {
+                    var p = null;
+                    try { p = CP.getActiveFor(mode, chatId); } catch (e) {}
+                    if (!p) return;
+                    var total = 0, blocks = [];
+                    (p.blocks || []).forEach(function (b) {
+                        if (!b || b.enabled === false || b.marker) return;
+                        var tk = estimateTokens(tokenTextFrom(b.content || ''));
+                        if (tk > 0) { total += tk; blocks.push({ name: b.name || b.identifier || '未命名块', tokens: tk }); }
+                    });
+                    blocks.sort(function (a, b) { return b.tokens - a.tokens; });
+                    if (mode === 'online') stats.presetOnline = total; else stats.presetOffline = total;
+                    if (total > 0) details.push({ group: mode === 'online' ? '线上预设' : '线下预设', presetName: p.name || '', total: total, blocks: blocks.slice(0, 6), more: Math.max(0, blocks.length - 6) });
+                });
+            }
+        } catch (e) {}
+        try {
+            var ruleRows = await idbReadStore('MeetSettingsDB', 'rules', function (v) { return v && v.id === 'main_rules'; });
+            var ruleText = '';
+            ruleRows.forEach(function (row) {
+                var val = row.value;
+                var groups = val && val.groups;
+                if (!Array.isArray(groups)) return;
+                groups.forEach(function (g) {
+                    if (!g || g.enabled === false) return;
+                    (g.rules || []).forEach(function (r) {
+                        if (r && r.enabled !== false && typeof r.content === 'string' && r.content) ruleText += r.content + '\n';
+                    });
+                });
+            });
+            stats.offlineRules = estimateTokens(ruleText);
+        } catch (e) {}
+        try {
             var socialText = '';
-            // 朋友圈
             try {
                 var mo = JSON.parse(localStorage.getItem('nano_moments_data') || '[]');
                 if (Array.isArray(mo)) socialText += tokenTextFrom(mo.filter(matchCharText));
             } catch (e) {}
-            // Halo（按角色名匹配聊天记录）
             try {
                 var halo = await idbReadStore('nano_halo_db', 'halo_state', null);
                 halo.forEach(function (row) {
@@ -2295,7 +2350,6 @@
                     if (log) socialText += tokenTextFrom(log);
                 });
             } catch (e) {}
-            // Instagram（匹配到角色的会话）
             try {
                 var insRows = await idbReadStore('nano_ins_db', 'state', function (v, k) { return typeof k === 'string' && k.indexOf('nano_ins_chat_') === 0; });
                 insRows.forEach(function (row) {
@@ -2310,18 +2364,39 @@
             } catch (e) {}
             stats.social = estimateTokens(socialText);
         } catch (e) {}
+        stats._details = details;
         return stats;
     }
     function renderTokenChart(stats) {
-        var labels = { online: '线上记录', offline: '线下记录', memory: '记忆库', worldbook: '世界书', social: '社交软件' };
-        var colors = { online: '#007aff', offline: '#34c759', memory: '#ff9500', worldbook: '#af52de', social: '#ff2d55' };
+        var labels = {
+            character: '角色卡设定', presetOnline: '线上预设', presetOffline: '线下预设',
+            offlineRules: '线下规则 / 基调 / 文风', memory: '记忆库', worldbook: '世界书',
+            online: '线上聊天记录', offline: '线下聊天记录', social: '社交软件'
+        };
+        var colors = {
+            character: '#5856d6', presetOnline: '#007aff', presetOffline: '#5ac8fa',
+            offlineRules: '#ff9f0a', memory: '#ff9500', worldbook: '#af52de',
+            online: '#34c759', offline: '#30b0c7', social: '#ff2d55'
+        };
+        var tips = {
+            character: '在角色编辑里精简设定 / 人设',
+            presetOnline: '在「对话预设」里关闭不用的线上预设块',
+            presetOffline: '在「对话预设 → 线下预设」里精简启用块',
+            offlineRules: '在线下设置 → 规则里关闭不用的基调 / 禁止条目 / 文风',
+            memory: '在记忆管理里清理旧记忆',
+            worldbook: '在世界书里关闭或精简绑定条目',
+            online: '精简或清空线上聊天记录',
+            offline: '精简或清空线下聊天记录',
+            social: '朋友圈 / Ins / Halo 里的历史记录'
+        };
         var entries = Object.keys(labels).map(function (k) {
-            return { k: k, label: labels[k], v: stats[k] || 0, color: colors[k] };
+            return { k: k, label: labels[k], v: Number(stats[k]) || 0, color: colors[k], tip: tips[k] || '' };
         }).filter(function (e) { return e.v > 0; }).sort(function (a, b) { return b.v - a.v; });
         var total = entries.reduce(function (a, e) { return a + e.v; }, 0);
         var totalEl = document.getElementById('tokenTotal');
         var ring = document.getElementById('tokenRing');
         var legend = document.getElementById('tokenLegend');
+        var sub = document.getElementById('tokenSubDetails');
         if (totalEl) totalEl.textContent = total ? ('≈' + total.toLocaleString() + ' tokens') : '暂无数据';
         if (ring) {
             var C = 2 * Math.PI * 40;
@@ -2335,19 +2410,39 @@
                         + ' stroke-dashoffset="' + (-off).toFixed(3) + '" transform="rotate(-90 50 50)"></circle>';
                     off += len;
                 });
-                html += '<text x="50" y="47" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1e">' + Math.round(total / 1000) + 'k</text>';
+                html += '<text x="50" y="47" text-anchor="middle" font-size="13" font-weight="600" fill="#1c1c1e">' + (total >= 1000 ? (total / 1000).toFixed(1) + 'k' : total) + '</text>';
                 html += '<text x="50" y="60" text-anchor="middle" font-size="7" fill="#8e8e93">tokens</text>';
             }
             ring.innerHTML = html;
         }
         if (legend) {
             legend.innerHTML = total ? entries.map(function (e) {
-                return '<div style="display:flex;align-items:center;gap:6px;margin:3px 0;">'
-                    + '<span style="width:8px;height:8px;border-radius:50%;flex:none;background:' + e.color + ';"></span>'
-                    + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + e.label + '</span>'
-                    + '<span style="color:#8e8e93;flex:none;">' + e.v.toLocaleString() + ' · ' + Math.round(e.v / total * 100) + '%</span>'
+                return '<div style="display:flex;align-items:flex-start;gap:6px;margin:4px 0;">'
+                    + '<span style="width:8px;height:8px;border-radius:50%;flex:none;background:' + e.color + ';margin-top:4px;"></span>'
+                    + '<span style="flex:1;min-width:0;">'
+                    + '<span style="display:flex;align-items:center;gap:4px;">'
+                    + '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;">' + escTokenHtml(e.label) + '</span>'
+                    + '<span style="color:#8e8e93;flex:none;font-size:11px;">' + e.v.toLocaleString() + ' · ' + Math.round(e.v / total * 100) + '%</span>'
+                    + '</span>'
+                    + '<span style="display:block;font-size:10px;color:#aeaeb2;line-height:1.35;margin-top:1px;">' + escTokenHtml(e.tip) + '</span>'
+                    + '</span></div>';
+            }).join('') : '<div style="color:#8e8e93;font-size:12px;">暂无数据</div>';
+        }
+        if (sub) {
+            var dh = '';
+            (stats._details || []).forEach(function (d) {
+                if (!d || !d.blocks || !d.blocks.length || !d.total) return;
+                dh += '<div style="margin-top:7px;padding-top:7px;border-top:1px solid rgba(60,60,67,.08);">'
+                    + '<div style="color:#3c3c43;font-weight:600;font-size:11px;">' + escTokenHtml(d.group) + (d.presetName ? (' · ' + escTokenHtml(d.presetName)) : '') + '：约 ' + d.total.toLocaleString() + ' tokens</div>'
+                    + d.blocks.map(function (b) {
+                        return '<div style="display:flex;gap:6px;justify-content:space-between;font-size:10px;color:#8e8e93;line-height:1.55;">'
+                            + '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">· ' + escTokenHtml(b.name) + '</span>'
+                            + '<span style="flex:none;">' + b.tokens.toLocaleString() + '</span></div>';
+                    }).join('')
+                    + (d.more ? ('<div style="font-size:10px;color:#aeaeb2;">…还有 ' + d.more + ' 个启用块</div>') : '')
                     + '</div>';
-            }).join('') : '<div style="color:#8e8e93;">暂无数据</div>';
+            });
+            sub.innerHTML = dh;
         }
     }
     function loadTokenChart() {

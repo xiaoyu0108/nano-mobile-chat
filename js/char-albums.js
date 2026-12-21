@@ -253,12 +253,31 @@
       return '<div class="album-thumb album-thumb-empty">' + (it.type === 'video' ? '视频' : (it.type === 'live' ? '实况' : '图片')) + '</div>';
     }
     if ((it.type === 'live' || it.type === 'video') && it.videoUrl) {
-      return '<video class="album-thumb" src="' + esc(it.videoUrl) + '"'
-        + (it.url ? (' poster="' + esc(it.url) + '"') : '')
-        + ' muted loop autoplay playsinline preload="metadata"></video>';
+      return '<video class="album-thumb" muted loop autoplay playsinline preload="auto"'
+        + ' src="' + esc(it.videoUrl) + '"'
+        + (it.url ? (' poster="' + esc(it.url) + '"') : '') + '></video>';
     }
     if (!it.url) return '<div class="album-thumb album-thumb-empty">视频</div>';
     return '<img class="album-thumb" src="' + esc(it.url || '') + '" alt="">';
+  }
+
+  function kickAlbumVideos(root) {
+    if (!root) return;
+    root.querySelectorAll('video').forEach(function (v) {
+      try {
+        v.muted = true; v.defaultMuted = true; v.loop = true;
+        v.playsInline = true;
+        v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+      } catch (e) {}
+      var tryPlay = function () {
+        try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+      };
+      v.addEventListener('canplay', tryPlay);
+      v.addEventListener('loadeddata', tryPlay);
+      tryPlay();
+      setTimeout(tryPlay, 120);
+      setTimeout(tryPlay, 420);
+    });
   }
 
   function folderCardHTML(group, list) {
@@ -268,7 +287,7 @@
     const scope = scopeLabelOfList(list);
     const icon = '<svg class="album-folder-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg>';
     const coverVideo = cover && (cover.type === 'live' || cover.type === 'video') && cover.videoUrl
-      ? '<video src="' + esc(cover.videoUrl) + '"' + (cover.url ? (' poster="' + esc(cover.url) + '"') : '') + ' muted loop autoplay playsinline preload="metadata"></video>'
+      ? '<video muted loop autoplay playsinline preload="auto" src="' + esc(cover.videoUrl) + '"' + (cover.url ? (' poster="' + esc(cover.url) + '"') : '') + '></video>'
       : '';
     return '<div class="album-card album-folder" data-folder="' + esc(String(group || '')) + '">'
       + '<div class="album-folder-cover">'
@@ -296,6 +315,7 @@
         return;
       }
       box.innerHTML = groups.map(function (g) { return folderCardHTML(g, groupItemsOf(base, g)); }).join('');
+      kickAlbumVideos(box);
       box.querySelectorAll('[data-folder]').forEach(function (card) {
         card.onclick = function () {
           viewMode = 'items';
@@ -329,6 +349,7 @@
         + '<button class="album-mini-btn danger" data-del="' + esc(it.id) + '" title="删除">×</button>'
         + '</div></div>';
     }).join('');
+    kickAlbumVideos(box);
     box.querySelectorAll('.album-card').forEach(function (card) {
       card.onclick = function (e) {
         if (e.target.closest('[data-edit]') || e.target.closest('[data-del]')) return;
@@ -428,6 +449,7 @@
       if (live) { vid.onloadeddata = replay; vid.oncanplay = replay; }
       try { vid.load(); } catch (e) {}
       replay();
+      if (live) { setTimeout(replay, 120); setTimeout(replay, 420); setTimeout(replay, 1000); }
     } else {
       img.src = it.url;
     }
@@ -530,6 +552,29 @@
 
   async function handleMainFile(file) {
     if (!file) return;
+    if (window.NanoLivePhoto && NanoLivePhoto.isLivp(file)) {
+      if (file.size > Math.max(MAX_VIDEO_BYTES * 2, 60 * 1024 * 1024)) { toast('实况文件太大，请控制在 25MB 左右'); return; }
+      toast('正在读取实况照片…');
+      try {
+        const ex = await NanoLivePhoto.extract(file);
+        if (ex.videoFile && ex.videoFile.size > MAX_VIDEO_BYTES) { toast('实况动态视频超过 25MB，请压缩后再试'); return; }
+        const data = await readAsDataURL(ex.videoFile);
+        const meta = await readVideoMeta(ex.videoFile);
+        draft.videoUrl = data;
+        draft.url = meta.poster || '';
+        if (ex.imageFile) {
+          const raw = await readAsDataURL(ex.imageFile);
+          if (/^data:image\/gif/i.test(raw)) draft.url = raw;
+          else draft.url = await shrinkImageData(raw, 1600, 0.88);
+        }
+        draft.duration = meta.duration || 0;
+        draft.type = 'live';
+        $('albumType').value = 'live';
+        $('albumLiveVideoField').hidden = true;
+        showPreview();
+      } catch (e) { toast(e.message || '读取实况照片失败'); }
+      return;
+    }
     if (isVideoFile(file)) {
       if (file.size > MAX_VIDEO_BYTES) { toast('视频超过 25MB，请换小一点'); return; }
       toast('正在读取视频…');
@@ -556,6 +601,9 @@
       }
       if ($('albumType').value === 'video') $('albumType').value = 'image';
       draft.type = $('albumType').value === 'live' ? 'live' : 'image';
+      if (draft.type === 'live' && !draft.videoUrl && !isGifFile(file)) {
+        toast('已选封面图；实况还需要在下方选「实况动态」视频，或直接选 .livp 文件');
+      }
     } else {
       toast('只能选择图片或视频'); return;
     }
@@ -564,6 +612,22 @@
 
   async function handleLiveVideo(file) {
     if (!file) return;
+    if (window.NanoLivePhoto && NanoLivePhoto.isLivp(file)) {
+      try {
+        const ex = await NanoLivePhoto.extract(file);
+        if (ex.videoFile && ex.videoFile.size > MAX_VIDEO_BYTES) { toast('实况动态视频超过 25MB，请压缩后再试'); return; }
+        toast('正在读取实况视频…');
+        const data = await readAsDataURL(ex.videoFile);
+        const meta = await readVideoMeta(ex.videoFile);
+        draft.videoUrl = data;
+        if (!draft.url) draft.url = meta.poster || '';
+        draft.duration = meta.duration || 0;
+        draft.type = 'live';
+        $('albumType').value = 'live';
+        showPreview();
+      } catch (e) { toast(e.message || '读取实况照片失败'); }
+      return;
+    }
     if (!isVideoFile(file)) { toast('请选择视频文件'); return; }
     if (file.size > MAX_VIDEO_BYTES) { toast('视频超过 25MB，请换小一点'); return; }
     toast('正在读取实况视频…');

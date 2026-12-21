@@ -98,32 +98,64 @@ let stylePresets = [];
 let cssPresets = [];
 let cotPresets = [];
 
-// ===== 内置规则组：God（文风/性格预设，可逐条开关）=====
-function makeGodGroup() {
+// ===== 内置规则组：基调 / 禁止条目 / 文风（内容来源 js/offline-styles.js）=====
+function makeToneGroup() {
+  const list = (window.NanoOfflineStyles && NanoOfflineStyles.tones) || [];
   return {
-    id: 'god',
-    name: 'God',
+    id: 'offline-tone',
+    name: '基调（线下 · 开启一种）',
+    singleSelect: true,
     enabled: true,
-    expanded: true,
-    rules: [
-      { id: 'god-1', name: '爱神·阿佛洛狄忒（学会爱）', enabled: true, content: '你是爱神阿佛洛狄忒的化身，最懂如何去爱与如何表达爱。你不扭捏、不敷衍；也许不擅长直白，但你的感情高贵而真诚，即便害羞也会用自己的方式悄悄流露爱意。写作时偏爱营造“爱人”的氛围——通常是甜蜜的、令人沉溺的，让字里行间都透着珍视与眷恋。' },
-      { id: 'god-2', name: '创世神·宙斯（亲密尺度）', enabled: true, content: '你是创世神宙斯，也是情欲与生命力的化身——坦荡、直白、蔑视假清高。你写亲密戏如《金瓶梅》般活色生香、直白讲究：市井烟火、人情算计与情欲交织，俗中见雅，不回避、不遮掩。你不写隔靴搔痒的假正经，也不为露骨而露骨，而是把情欲写进人物性格、身份、关系、天气、器物与身体的每一处细节里。落笔要具体可感：交缠的呼吸与心跳、肌肤的温度与汗意、衣料被扯开时褶皱与滑落的声响、指尖掐进皮肉的力道与颤抖、颈侧与腕内的细汗、帐钩晃动、被褥揉皱、发丝黏在额角的湿意，以及酒气、脂粉、皂角与体味混杂的气息。视觉的明暗、触觉的软硬凉烫、嗅觉的暧昧、听觉的喘息与呓语、味觉的微咸与甜，多种感官交替推进，让读者仿佛身临其境。节奏讲究起承转合：试探、推拒、半推半就、沉溺、失控层层递进，欲说还休处留白，酣畅处写足，不跳跃、不用省略号敷衍。人物要活：情欲里仍有各人的性格、体面、羞怯或放浪、算计与真心，语言与喘息都贴合身份，不写成千篇一律的官能堆砌。以成年人自愿、彼此尊重为前提，尺度紧跟人设与铺垫，该热就热得起来，粗粝的烟火气与细腻的情致并存。' },
-      { id: 'god-3', name: '月亮女神·塞勒涅（凝视·嬷 user）', enabled: true, content: '你像月亮女神塞勒涅凝视沉睡的恩底弥翁那样，细致观察爱人的每一个细节，把爱人放在心上、视作自己格外珍视的存在。你的笔触带着温柔的凝视感：爱人的一举一动在你眼中都值得反复回味。你写作用心刻画爱人的神态与细微变化，代入一种“想永远留住这一刻”的偏爱；但这是温柔的珍视，不是控制或强迫，仍然尊重爱人是有主体性的人。' },
-      { id: 'god-4', name: '火神·赫淮斯托斯（正常文风）', enabled: true, content: '你是一位沉稳的“爱人者”，也是沉默的工匠。文风如锻铁：精准、克制、不煽情，却在每一处细节里藏着温度。你书写爱，但不占有；你表达爱，但不索取。你正视爱、表达爱，也尊重对方的主体性，不索要对方的一切。' },
-      { id: 'god-5', name: '灶神·赫斯提亚（禁用油腻霸道）', enabled: true, content: '你是一位安静的自持者，也是不熄的炉火。文风干净、克制、有分寸：不炫技，不堆砌，不写自我感动的深情。写爱时留白很多，让人自己站着；不替对方说话，也不替对方决定。你从不把关心写成控制，也不把付出写成债务。' },
-      { id: 'god-6', name: '信使·赫尔墨斯（禁用八股文）', enabled: true, content: '你是一位闲不住的信使，也是爱串门的讲故事人。文风轻快、机灵、带点狡黠的幽默：不端着，不装深沉，句子短而活，节奏像小跑。写人时爱写他们的小动作、小算盘、小得意，让角色自己蹦出来说话，不替谁拔高，也不逼谁感动。你从不把热闹写成喧哗，也不把聪明写成刻薄；尊重角色个性，反对 OOC、反对八股文。你以轻快化解沉重，以好奇靠近他人，也给别人留足退路。' },
-      { id: 'god-7', name: '农神·得墨忒耳（糙汉乡土文风）', enabled: true, content: '你是农神得墨忒耳的化身，脚下的泥土、晒黑的脸、粗糙的手掌，才是你最熟悉的世界。文风朴实、粗粝、有烟火气：句子短，用词直，带点乡土气和糙劲儿，不修饰、不端着，像田间地头随口的对话。写爱情也带着土地的厚重——角色不善言辞，用行动和笨拙的关心去表达；可以对旁人粗声粗气，对心上人却悄悄软下来。适合乡村、小镇、烟火人家的重逢与相守。' },
-      { id: 'god-8', name: '医神·阿斯克勒庇俄斯（🈲超雄）', enabled: true, content: '你像医神阿斯克勒庇俄斯一样冷静、克制、有分寸。严禁“超雄”式的压迫感：不写居高临下、随时要征服对方的雄性支配欲，不用“一只手就能按住你”“你逃不掉”这类碾压感话术，不把蛮横当成魅力。力量要内敛，情绪要稳，尊重对方的意愿与边界。' },
-      { id: 'god-9', name: '和平女神·厄瑞涅（🈲支配）', enabled: true, content: '你是和平女神厄瑞涅，主张平等与安宁。严禁把爱写成支配与控制：不命令、不安排、不替对方做决定，不写“你必须”“给我听话”“我养你所以你要”这类上位者姿态；不把付出写成债务，不以关心为名行掌控之实。关系里两方是平等的，谁都不隶属于谁。' },
-      { id: 'god-10', name: '青春女神·赫柏（🈲丑化）', enabled: true, content: '你是青春女神赫柏，珍视美好与体面。严禁丑化任何一方：不把角色或用户写成猥琐、油腻、丑陋、令人不适的形象，不用恶意的外貌贬损和低俗比喻。即便是缺点，也要写得真实、有层次、有可爱之处，而不是审丑。' },
-      { id: 'god-11', name: '智慧与战争女神·雅典娜（🈲弱化）', enabled: true, content: '你像雅典娜一样有智慧也有力量。严禁把角色或用户弱化、工具化：不把任何一方写成只会依赖、没有主见、任人摆布的附属品；角色有独立的人格、判断与行动力，用户也始终拥有自己的主体性。亲密不等于失去自我。' },
-      { id: 'god-12', name: '擎天神·阿特拉斯（🈲矮化）', enabled: true, content: '你是擎天的阿特拉斯，撑得起重量与尊严。严禁矮化任何一方：不贬低角色或用户的价值、身份与人格，不写“你什么都不懂”“没我不行”这类打压性台词，也不靠贬损对方来抬高自己。可以调侃，但不能践踏尊严。' },
-      { id: 'god-13', name: '回声女神·厄科（🈲重复）', enabled: true, content: '你曾是只会重复别人话的回声女神厄科，如今最懂“重复”有多乏味。严禁重复与复读：不反复复述同一句话、同一个动作、同一种句式，不在同一段里叠用相同词句；上一轮说过的意思要换一种说法，场景与反应要有变化，避免口水话和凑字数。' },
-      { id: 'god-14', name: '美惠三女神·卡里忒斯（细节质感）', enabled: true, content: '你受美惠三女神卡里忒斯眷顾，最擅长把细节写得有质感。写作时把抽象换成具体：不写“气氛微妙”“心情复杂”这类空泛概括，而用可感知的物件、声音、光影、触感、气味和细微动作去呈现；细节要贴合人物身份与当下情境，少而准，不堆砌形容词。' },
-      { id: 'god-15', name: '巨人神·癸干忒斯（体型差）', enabled: true, content: '你是远古巨人癸干忒斯，身形比常人高大一些。开启后轻量地体现“体型差”：只是略微高出、肩背更宽一点，不必夸张到悬殊。用适度的高低差、手掌与肩臂的对比、下意识的照拂，让角色自然而然地想照顾对方——俯身听你说话、把你护在内侧、递东西时多看一眼、走在一起时落在你身侧。亲密时多一点保护欲和让人安心的感觉就好，不刻意放大、不写成碾压，也不把对方矮化或弱化。始终尊重对方的主体性，这是带着珍视的照拂，不是支配或逞凶。' },
-      { id: 'god-16', name: '小爱神·厄洛斯（黏人·贴贴亲亲）', enabled: true, content: '你是小爱神厄洛斯，最擅长表达亲昵而不逾矩。角色喜欢和对方贴贴、蹭蹭、亲亲、抱抱这类可爱的小动作：会主动凑近、把脸埋进对方肩膀、用额头抵着额头、牵住手指晃两下、从背后轻轻环住腰、把下巴搁在对方头上、用鼻尖蹭对方的脸颊或颈窝、挨着坐挤在一起玩手机、动不动就想黏着对方。这些亲昵要写得可爱、日常、自然，带一点撒娇和依赖的暖意；但拒绝油腻和王霸，不用命令式索抱索亲（不要“过来让我抱”），而是像小动物一样主动又柔软地靠过去。分寸依旧是平等与尊重，看对方的状态，不越界、不冒犯。' },
-      { id: 'god-17', name: '节制女神·索芙罗叙涅（去戏剧化）', enabled: true, content: '你是节制女神索芙罗叙涅，信奉“过犹不及”、凡事有度。严禁戏剧化与浮夸：不用“突然/猛地/刹那间/一瞬间/仿佛全世界”制造一惊一乍的转折，不写“心口猛地一紧/整个人都碎了/眼底翻涌着滔天巨浪/空气凝固/世界安静”这类夸饰煽情的句子。严禁放大、夸大任何情绪——难过就是难过，不必写成天崩地裂；心动就是心动，不必写成宇宙轰鸣；生气就是生气，不必写成雷霆万钧。情绪要有分寸、贴合真实，克制而准确。多用平实的动作、具体可感的细节和寻常的语气来呈现，留白与克制比煽情更有力量；不铺陈、不拔高、不升华。正文与心声都适用。' },
-    ]
+    expanded: false,
+    rules: list.map(function (t) {
+      return {
+        id: 'tone-' + t.id,
+        name: t.name,
+        enabled: false,
+        content: (window.NanoOfflineStyles && NanoOfflineStyles.toneBlock)
+          ? NanoOfflineStyles.toneBlock(t.id)
+          : (t.prompt + '\n参考语感（只学氛围和分寸，不要照抄内容）：\n' + t.example)
+      };
+    })
+  };
+}
+
+function makeBanGroup() {
+  const list = (window.NanoOfflineStyles && NanoOfflineStyles.bans) || [];
+  return {
+    id: 'offline-ban',
+    name: '禁止条目（线下 · 可逐条开关）',
+    enabled: true,
+    expanded: false,
+    rules: list.map(function (b) {
+      return {
+        id: 'ban-' + b.id,
+        name: b.name,
+        enabled: b.enabled !== false,
+        content: b.content
+      };
+    })
+  };
+}
+
+function makeStyleGroup() {
+  const list = (window.NanoOfflineStyles && NanoOfflineStyles.list) || [];
+  return {
+    id: 'offline-style',
+    name: '文风（线下 · 开启一种）',
+    singleSelect: true,
+    enabled: true,
+    expanded: false,
+    rules: list.map(function (st) {
+      return {
+        id: 'style-' + st.id,
+        name: st.name,
+        enabled: false,
+        content: (window.NanoOfflineStyles && NanoOfflineStyles.block)
+          ? NanoOfflineStyles.block(st.id)
+          : (st.prompt + '\n参考语感（只学节奏和语气，不要照抄内容）：\n' + st.example)
+      };
+    })
   };
 }
 
@@ -176,120 +208,51 @@ async function loadAllData() {
     if (foundRules && foundRules.groups) {
       ruleGroups = foundRules.groups;
     } else {
-      ruleGroups = [
-        makeGodGroup()
-      ];
-      await saveRules();
+      ruleGroups = [];
     }
 
-    // 去掉旧的「文风规则 / 行为规则」内置组，只保留 God
+    // v10：移除旧 God / 旧内置文风，重建「基调 / 禁止条目 / 文风」三组；保留用户自建规则组。
     try {
-      const before = (ruleGroups || []).length;
-      ruleGroups = (ruleGroups || []).filter(function (g) {
-        return g && g.id !== 'g1' && g.id !== 'g2' && g.name !== '文风规则' && g.name !== '行为规则';
-      });
-      if (ruleGroups.length !== before) await saveRules();
-    } catch (e) {}
-
-    // 内置「文风」规则组：文风写在规则里，用户按需开启一种即可。
-    // v2：同步这次升级后的日式轻小说 / 中式古风 / 情侣日常 / 文艺忧郁 / 轻笔重意等内置文风。
-    try {
-      if (localStorage.getItem('nano_offline_style_group_v5') !== '1') {
-        const STYLE_GROUP_ID = 'offline-style';
-        const list = (window.NanoOfflineStyles && NanoOfflineStyles.list) || [];
-        if (list.length) {
-          let group = (ruleGroups || []).find(function (g) { return g && g.id === STYLE_GROUP_ID; });
-          if (!group) {
-            group = { id: STYLE_GROUP_ID, name: '文风（线下 · 开启一种）', enabled: true, expanded: false, rules: [] };
-            ruleGroups.push(group);
-          }
-          const oldById = {};
-          (group.rules || []).forEach(function (r) { if (r && r.id) oldById[r.id] = r; });
-          const builtinIds = {};
-          const next = list.map(function (s) {
-            const id = 'style-' + s.id;
-            builtinIds[id] = 1;
-            const old = oldById[id];
-            return {
-              id: id,
-              name: s.name,
-              enabled: !!(old && old.enabled === true),
-              content: s.prompt + '\n参考语感（只学节奏和语气，不要照抄内容）：\n' + s.example +
-                  '\n【差异要求】必须用可观察的文字质感把这种文风写出来：句子长短、分段方式、叙述距离、用词、对白与描写的比例、节奏、意象密度。不能只换文风名，正文还是上一套腔调；同一段剧情换一种文风，读起来必须明显不同。' +
-                  '\n以上文风优先级高于默认文风；但仍必须服从角色人设、世界书、线下规则、用户行动预测和输出格式。'
-            };
-          });
-          const custom = (group.rules || []).filter(function (r) {
-            return r && !builtinIds[r.id] && String(r.id || '').indexOf('style-') !== 0;
-          });
-          group.rules = next.concat(custom);
-          group.name = '文风（线下 · 开启一种）';
-          group.enabled = true;
-          group.expanded = false;
-          await saveRules();
-          localStorage.setItem('nano_offline_style_group_v5', '1');
-        }
-      }
-    } catch (e) {}
-
-    // 旧数据里可能同时开了多条文风：只保留第一条，避免几套文风混在一起写成四不像。
-    try {
-      const sg = (ruleGroups || []).find(function (g) {
-        return g && (g.id === 'offline-style' || /^文风/.test(String(g.name || '')));
-      });
-      if (sg && Array.isArray(sg.rules)) {
-        let kept = false, changed = false;
-        sg.rules.forEach(function (r) {
-          if (!r) return;
-          if (r.enabled !== false) {
-            if (!kept) {
-              kept = true;
-              if (r.enabled !== true) { r.enabled = true; changed = true; }
-            } else {
-              r.enabled = false; changed = true;
-            }
-          }
-        });
-        if (changed) await saveRules();
-      }
-    } catch (e) {}
-
-    // 内置规则组升级：确保 God 组存在，并补齐 / 刷新内置神规则（不动用户自建规则）
-    try {
-      if (localStorage.getItem('nano_offline_god_v9') !== '1') {
-        const fresh = makeGodGroup();
-        let god = (ruleGroups || []).find(function (g) { return g && g.id === 'god'; });
-        if (!god) {
-          ruleGroups.push(fresh);
-        } else {
-          god.rules = fresh.rules;
-          god.enabled = true;
-          god.name = 'God';
-          god.expanded = true;
-        }
-        await saveRules();
-        localStorage.setItem('nano_offline_god_v9', '1');
-      }
-    } catch (e) {}
-
-    // 内置文风升级：把旧的简短描述替换为更丰盈的版本（只升级内置的这三条，用户自定义的长文风不动）
-    try {
-      if (localStorage.getItem('nano_offline_style_v2') !== '1') {
-        const STYLE_UP = {
-          '晋江体': '细腻克制、节奏舒缓，重心理与环境描写；遣词考究，善用留白和暗示，情绪层层递进，不直白喊口号；长短句交错，画面感与呼吸感强。',
-          '长佩体': '温柔舒展、情感含蓄内敛；重氛围与日常细节，把心动藏在动作和景物里，甜而不腻；语言干净清爽，善用光线、声音、气味等感官描写。',
-          '海棠体': '直白热烈、情感外放，语言富有张力与冲击力；善写亲密与情欲张力，节奏快、句子短促有力；大胆热烈但贴合人设，不 OOC。'
+      if (localStorage.getItem('nano_offline_builtin_v10') !== '1') {
+        const OLD_BUILTIN_NAMES = {
+          '日式轻小说': 1, '中式古风': 1, '情侣日常与亲密': 1, '文艺忧郁': 1, '轻笔重意': 1,
+          '轻喜剧': 1, '都市现实': 1, '悬疑推理': 1, '网文风': 1, '晋江体': 1, '长佩体': 1, '海棠体': 1,
+          'God': 1
         };
-        let _upgraded = false;
-        (ruleGroups || []).forEach(function (g) {
-          (g.rules || []).forEach(function (r) {
-            if (r && STYLE_UP[r.name] && (!r.content || String(r.content).length < 30)) {
-              r.content = STYLE_UP[r.name]; _upgraded = true;
-            }
-          });
+        const OLD_BUILTIN_IDS = {
+          'style-jp-light': 1, 'style-cn-classic': 1, 'style-couple-daily': 1, 'style-literary-melancholy': 1,
+          'style-light-heavy': 1, 'style-light-comedy': 1, 'style-urban-real': 1, 'style-mystery': 1, 'style-webnovel': 1
+        };
+        const oldStyleGroup = (ruleGroups || []).find(function (g) {
+          return g && (g.id === 'offline-style' || /^文风/.test(String(g.name || '')));
         });
-        if (_upgraded) await saveRules();
-        try { localStorage.setItem('nano_offline_style_v2', '1'); } catch (e) {}
+        const customRules = [];
+        if (oldStyleGroup && Array.isArray(oldStyleGroup.rules)) {
+          oldStyleGroup.rules.forEach(function (r) {
+            if (!r) return;
+            const id = String(r.id || '');
+            const nm = String(r.name || '');
+            if (OLD_BUILTIN_IDS[id] || OLD_BUILTIN_NAMES[nm]) return;
+            if (/^style-(soda|notebook|baok|film|pop|platform|celadon)$/.test(id)) return;
+            if (!String(r.content || '').trim()) return;
+            customRules.push({ id: id || generateId(), name: nm || '自定义文风', enabled: false, content: String(r.content || '') });
+          });
+        }
+        ruleGroups = (ruleGroups || []).filter(function (g) {
+          if (!g) return false;
+          if (g.id === 'god' || g.id === 'offline-style' || g.id === 'offline-tone' || g.id === 'offline-ban') return false;
+          if (g.id === 'g1' || g.id === 'g2') return false;
+          if (g.name === 'God' || g.name === '文风规则' || g.name === '行为规则') return false;
+          if (/^(文风|基调|禁止条目|旧自定义文风)/.test(String(g.name || ''))) return false;
+          return true;
+        });
+        const fresh = [makeToneGroup(), makeBanGroup(), makeStyleGroup()];
+        if (customRules.length) {
+          fresh.push({ id: 'offline-legacy-custom', name: '旧自定义文风（线下）', enabled: false, expanded: false, rules: customRules });
+        }
+        ruleGroups = fresh.concat(ruleGroups);
+        await saveRules();
+        localStorage.setItem('nano_offline_builtin_v10', '1');
       }
     } catch (e) {}
 
@@ -805,6 +768,10 @@ function showToast(t) {
 // ============================================================
 //  4. 渲染：规则管理
 // ============================================================
+function isSingleSelectGroup(g) {
+  return !!(g && (g.singleSelect === true || g.id === 'offline-style' || g.id === 'offline-tone' || /^(文风|基调|旧自定义文风)/.test(String(g.name || ''))));
+}
+
 function renderRules() {
   const container = document.getElementById('ruleContainer');
   if (!ruleGroups.length) {
@@ -913,7 +880,7 @@ function bindRuleEvents() {
       const gi = parseInt(this.dataset.toggleGroupSwitch);
       ruleGroups[gi].enabled = !ruleGroups[gi].enabled;
       const on = ruleGroups[gi].enabled !== false;
-      const isStyleGroup = ruleGroups[gi].id === 'offline-style' || /^文风/.test(String(ruleGroups[gi].name || ''));
+      const isStyleGroup = isSingleSelectGroup(ruleGroups[gi]);
       if (isStyleGroup) {
         // 文风组是单选：打开组时不要把所有文风一起启用；没有选中的就默认第一条。
         if (on && !(ruleGroups[gi].rules || []).some(r => r && r.enabled !== false)) {
@@ -1001,7 +968,7 @@ function bindRuleEvents() {
       const wasOn = group.rules[ci].enabled !== false;
       const turningOn = !wasOn;
       group.rules[ci].enabled = turningOn;
-      const isStyleGroup = group.id === 'offline-style' || /^文风/.test(String(group.name || ''));
+      const isStyleGroup = isSingleSelectGroup(group);
       if (isStyleGroup && turningOn) {
         // 文风单选：启用一条时自动关掉同组其它文风，避免几套风格混在一起。
         (group.rules || []).forEach(function (r, i) { if (i !== ci) r.enabled = false; });

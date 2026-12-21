@@ -167,7 +167,7 @@ self.addEventListener('fetch', function (event) {
         event.respondWith(
             caches.open(CACHE).then(function (cache) {
                 return cache.match(htmlKey).then(function (c) { return c || cache.match(req); }).then(function (cached) {
-                    if (cached && versioned && !isEntry && !isPrewarm) return cached;
+                    // 以前 versioned 的缓存 HTML 会直接返回且永不后台更新，发版后 chat_inner/offline 等页面一直拿不到新结构；统一走后缓存秒开 + 后台更新。
 
                     var network = fetch(req, { cache: 'no-store' }).then(function (res) {
                         try { if (res && res.status === 200) cachePut(cache, htmlKey, res); } catch (e) {}

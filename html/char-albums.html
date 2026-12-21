@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script defer src="../js/nano-runtime.js?v=20261222g"></script>
+<script defer src="../js/nano-runtime.js?v=20261222h"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>相册</title>
@@ -85,9 +85,9 @@
       </label>
 
       <label class="album-file" id="albumFileLabel">
-        <input type="file" id="albumFile" accept="image/*,video/*" hidden>
+        <input type="file" id="albumFile" accept="image/*,video/*,.livp" hidden>
         <span class="album-file-icon">＋</span>
-        <span class="album-file-text">选择图片 / GIF 动图 / 视频</span>
+        <span class="album-file-text">选择图片 / GIF / 视频 / 实况 .livp</span>
       </label>
       <div class="album-preview" id="albumPreview" hidden>
         <img id="albumPreviewImg" alt="预览">
@@ -96,8 +96,8 @@
 
       <label class="album-field" id="albumLiveVideoField" hidden>
         <span>实况动态（可选）</span>
-        <input type="file" id="albumLiveVideo" accept="video/*">
-        <small>选一段短视频作为实况的动态部分；直接在上方选 GIF 动图也可以，会保留动画。</small>
+        <input type="file" id="albumLiveVideo" accept="video/*,.livp">
+        <small>选一段短视频作为实况的动态部分，或直接选择 .livp 实况文件；iPhone 相册里的实况照片在网页里通常只会带出封面图，需要先导出成 .livp 文件，或分别选择封面图和动态视频。</small>
       </label>
 
       <label class="album-field">
@@ -192,6 +192,8 @@
 <input type="file" id="albumImportFile" accept="application/json,.json" hidden>
 <div class="album-toast" id="albumToast"></div>
 
-<script defer src="../js/char-albums.js?v=20261216a"></script>
+<script defer src="../js/jszip.min.js?v=20261204a"></script>
+<script defer src="../js/live-photo.js?v=20261221a"></script>
+<script defer src="../js/char-albums.js?v=20261221a"></script>
 </body>
 </html>

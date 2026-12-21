@@ -4,6 +4,11 @@
     const imageFileInput = document.getElementById('imageFileInput');
     const imagePreview = document.getElementById('imagePreview');
     const imagePreviewBox = document.getElementById('imagePreviewBox');
+    const imgTabFlash = document.getElementById('imgTabFlash');
+    const imgPaneFlash = document.getElementById('imgPaneFlash');
+    const flashFileInput = document.getElementById('flashFileInput');
+    const flashPreviewBox = document.getElementById('flashPreviewBox');
+    const flashPreview = document.getElementById('flashPreview');
     const imageTextInput = document.getElementById('imageTextInput');
     const imageCancel = document.getElementById('imageCancel');
     const imageConfirm = document.getElementById('imageConfirm');
@@ -128,6 +133,11 @@
             imagePreviewBox.classList.remove('is-video');
         }
         if (imagePreview) imagePreview.src = '';
+        var _ft = document.getElementById('flashPhotoToggle'); if (_ft) _ft.checked = false;
+        var _fa = document.getElementById('flashPhotoAlbumToggle'); if (_fa) _fa.checked = false;
+        if (flashFileInput) flashFileInput.value = '';
+        if (flashPreviewBox) flashPreviewBox.style.display = 'none';
+        if (flashPreview) flashPreview.src = '';
         renderThumbs();
     }
 
@@ -136,15 +146,41 @@
         if (imgTabText) imgTabText.classList.toggle('active', t === 'text');
         if (imgTabFile) imgTabFile.classList.toggle('active', t === 'file');
         if (imgTabAlbum) imgTabAlbum.classList.toggle('active', t === 'album');
+        if (imgTabFlash) imgTabFlash.classList.toggle('active', t === 'flash');
         if (imgPaneText) imgPaneText.style.display = (t === 'text') ? '' : 'none';
         if (imgPaneFile) imgPaneFile.style.display = (t === 'file') ? '' : 'none';
         if (imgPaneAlbum) imgPaneAlbum.style.display = (t === 'album') ? '' : 'none';
+        if (imgPaneFlash) imgPaneFlash.style.display = (t === 'flash') ? '' : 'none';
         if (t === 'album') renderAlbumTab();
+        if (t === 'flash') renderFlashPreview();
     }
     if (imgTabText) imgTabText.addEventListener('click', function () { setImgTab('text'); });
     if (imgTabFile) imgTabFile.addEventListener('click', function () { setImgTab('file'); });
     if (imgTabAlbum) imgTabAlbum.addEventListener('click', function () { setImgTab('album'); });
+    if (imgTabFlash) imgTabFlash.addEventListener('click', function () { setImgTab('flash'); });
     setImgTab('text');
+
+    function renderFlashPreview() {
+        const first = selectedMedia.find(function (x) { return x.kind === 'image'; });
+        if (flashPreviewBox) flashPreviewBox.style.display = first ? 'block' : 'none';
+        if (flashPreview) flashPreview.src = first ? first.url : '';
+    }
+    if (flashFileInput) {
+        flashFileInput.addEventListener('change', async function () {
+            const file = flashFileInput.files && flashFileInput.files[0];
+            if (!file) return;
+            try {
+                if (!isImageFile(file)) { window.__chat.showAlert('提示', '闪照只能选择一张普通图片'); return; }
+                if (file.size > 20 * 1024 * 1024) { window.__chat.showAlert('图片太大', '单张图片请控制在 20MB 以内。'); return; }
+                const url = await readAsDataURL(file);
+                selectedMedia = [{ kind: 'image', url: url }];
+                renderFlashPreview();
+                renderThumbs();
+            } catch (err) {
+                console.warn('[闪照] 读取失败', err);
+            }
+        });
+    }
 
     imageFileInput.addEventListener('change', async function(e) {
         const files = Array.prototype.slice.call(e.target.files || []);
@@ -153,7 +189,24 @@
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
             try {
-                if (isVideoFile(file)) {
+                if (window.NanoLivePhoto && NanoLivePhoto.isLivp(file)) {
+                    if (file.size > MAX_VIDEO_BYTES * 2) {
+                        window.__chat.showAlert('实况文件太大', '.livp 文件请控制在 25MB 左右。');
+                        continue;
+                    }
+                    const ex = await NanoLivePhoto.extract(file);
+                    if (ex.videoFile && ex.videoFile.size > MAX_VIDEO_BYTES) {
+                        window.__chat.showAlert('视频太大', '实况动态视频请控制在 25MB 以内。');
+                        continue;
+                    }
+                    const meta = await readVideoMeta(ex.videoFile);
+                    if (meta.duration > MAX_VIDEO_SECONDS + 1) {
+                        window.__chat.showAlert('视频太长', '实况动态视频请控制在 ' + MAX_VIDEO_SECONDS + ' 秒以内。');
+                        continue;
+                    }
+                    const url = await readAsDataURL(ex.videoFile);
+                    picked.push({ kind: 'video', url: url, poster: meta.poster || '', duration: meta.duration || 0, live: true });
+                } else if (isVideoFile(file)) {
                     if (file.size > MAX_VIDEO_BYTES) {
                         window.__chat.showAlert('视频太大', '单个视频请控制在 25MB 以内，可以先裁剪或压缩后再发。');
                         continue;
@@ -189,8 +242,8 @@
 
     imageConfirm.addEventListener('click', function() {
         const textContent = imageTextInput.value.trim();
-        if (imgTab === 'file' || imgTab === 'album') {
-            if (!selectedMedia.length) { window.__chat.showAlert('提示', '请选择照片、视频或相册图片'); return; }
+        if (imgTab === 'file' || imgTab === 'album' || imgTab === 'flash') {
+            if (!selectedMedia.length) { window.__chat.showAlert('提示', imgTab === 'flash' ? '请先选择一张要发送的闪照图片' : '请选择照片、视频或相册图片'); return; }
         } else if (!textContent) {
             window.__chat.showAlert('提示', '请输入要生成的文字');
             return;
@@ -200,9 +253,37 @@
         const m = String(now.getMinutes()).padStart(2, '0');
         const timeStr = h + ':' + m;
 
+        if (imgTab === 'flash') {
+            const imgs = selectedMedia.filter(function (x) { return x.kind === 'image'; });
+            if (imgs.length !== 1 || selectedMedia.length !== 1) {
+                window.__chat.showAlert('无法发送闪照', '闪照一次只能发送一张普通图片，不能包含视频或实况。');
+                return;
+            }
+            window.__chat.addMessage('right', '', timeStr, null, false, false, null, null, null,
+                null, false, null, true, { url: imgs[0].url, desc: '闪照', flash: true, flashBurned: false });
+            window.__chat.saveMessages();
+            resetMedia();
+            imagePopup.classList.remove('active');
+            return;
+        }
         if (imgTab === 'file' || imgTab === 'album') {
             const images = selectedMedia.filter(function (x) { return x.kind === 'image'; });
             const videos = selectedMedia.filter(function (x) { return x.kind === 'video'; });
+            const _f1 = document.getElementById('flashPhotoToggle');
+            const _f2 = document.getElementById('flashPhotoAlbumToggle');
+            const flashOn = !!((imgTab === 'file' && _f1 && _f1.checked) || (imgTab === 'album' && _f2 && _f2.checked));
+            if (flashOn) {
+                if (videos.length || images.length !== 1) {
+                    window.__chat.showAlert('无法发送闪照', '闪照一次只能发送一张普通图片，不能包含视频或实况。');
+                    return;
+                }
+                window.__chat.addMessage('right', '', timeStr, null, false, false, null, null, null,
+                    null, false, null, true, { url: images[0].url, desc: '闪照', flash: true, flashBurned: false });
+                window.__chat.saveMessages();
+                resetMedia();
+                imagePopup.classList.remove('active');
+                return;
+            }
             if (images.length > 1) {
                 // 多张一起发：一条消息里横向滑动查看（类似微信），点「展开」逐张放大
                 window.__chat.addMessage('right', '', timeStr, null, false, false, null, null, null,

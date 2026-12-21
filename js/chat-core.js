@@ -2796,6 +2796,8 @@
                             isEmoji: msg.imageData.isEmoji || false,
                             video: msg.imageData.video || false,
                             live: msg.imageData.live || false,
+                            flash: msg.imageData.flash || false,
+                            flashBurned: msg.imageData.flashBurned || false,
                             duration: msg.imageData.duration || 0,
                             avatarOffer: msg.imageData.avatarOffer ? {
                                 status: msg.imageData.avatarOffer.status || 'pending',
@@ -2838,7 +2840,7 @@
                             transcript: msg.transcript || null,
                             translation: msg.translation || null,
                             // 兜底副本也要保留「表情包」标记，否则 localStorage 满时聊天列表里表情包会变成「图片」
-                            imageData: msg.imageData ? { textImage: msg.imageData.textImage, desc: msg.imageData.desc, emojiName: msg.imageData.emojiName, isEmoji: msg.imageData.isEmoji || false, video: msg.imageData.video || false, live: msg.imageData.live || false, duration: msg.imageData.duration || 0 } : null,
+                            imageData: msg.imageData ? { textImage: msg.imageData.textImage, desc: msg.imageData.desc, emojiName: msg.imageData.emojiName, isEmoji: msg.imageData.isEmoji || false, video: msg.imageData.video || false, live: msg.imageData.live || false, flash: msg.imageData.flash || false, flashBurned: msg.imageData.flashBurned || false, duration: msg.imageData.duration || 0 } : null,
                             linkPreview: msg.linkPreview ? { url: msg.linkPreview.url, site: msg.linkPreview.site, title: msg.linkPreview.title, desc: msg.linkPreview.desc, image: msg.linkPreview.image, imageMsgId: msg.linkPreview.imageMsgId || '', price: msg.linkPreview.price } : null,
                             think: msg.think || null,
                         tools: (msg.tools && msg.tools.length) ? msg.tools : null,
@@ -3673,7 +3675,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     else if (cd.cardType === 'call') content = '[通话] ' + (cd.missed ? '未接来电' : cd.duration || '');
                     else if (cd.cardType === 'insPost') content = '[论坛帖子] ' + (cd.title || '') + '：' + String(cd.body || '').slice(0, 200) + '（' + ((cd.comments || []).length) + ' 条评论）';
                 }
-                if (m.isImage) content = (m.imageData && m.imageData.video ? '[视频] ' : '[图片] ') + ((m.imageData && m.imageData.desc) || '');
+                if (m.isImage) content = (m.imageData && m.imageData.flash ? ((m.imageData.flashBurned ? '[闪照已销毁] ' : '[闪照] ')) : (m.imageData && m.imageData.video ? '[视频] ' : '[图片] ')) + ((m.imageData && m.imageData.desc) || '');
                 if (m.isVoice) content = '[语音] ' + ((m.voiceData && m.voiceData.duration) || 3) + '秒';
                 return (m.type === 'right' ? currentUser : charName) + '：' + content;
             }).join('\n');
@@ -4990,6 +4992,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     // ===== 创建消息行 =====
     function buildRecallContent(text, isCard, cardData, isVoice, transcript, isImage, imageData) {
         if (isImage) {
+            if (imageData && imageData.flash) return imageData.flashBurned ? '一张已销毁的闪照' : '一张闪照（只能看一次）';
             if (imageData && imageData.video) return '一段视频';
             const desc = (imageData && (imageData.desc || (imageData.textImage ? '文字图片' : ''))) || '';
             return desc || '一张照片';
@@ -5469,7 +5472,20 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 content.appendChild(transEl);
             }
         } else if (isImage) {
-            if (imageData && imageData.textImage) {
+            if (imageData && imageData.flash) {
+                const fb = document.createElement('div');
+                fb.className = 'image-bubble flash-photo ' + type + (imageData.flashBurned ? ' burned' : ' unopened');
+                if (!imageData.flashBurned && imageData.url) {
+                    fb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="flash-photo-label">闪照 · 点击查看</span>';
+                    fb.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        openImageViewer(imageData.url, rowId, { flash: true });
+                    });
+                } else {
+                    fb.innerHTML = '<span>图片已销毁</span>';
+                }
+                content.appendChild(fb);
+            } else if (imageData && imageData.textImage) {
                 const tib = document.createElement('div');
                 tib.className = 'text-image-bubble ' + type;
                 const tiText = document.createElement('div');
@@ -6176,6 +6192,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     // ===== 图片查看器（支持单图 / 多图左右翻看 / 文字图）=====
     let ivCurrentSrc = '';
     let ivCurrentMsgId = null;
+    let ivFlashMsgId = null;
     let ivCurrentPrompt = '';
     let ivList = [];
     let ivIndex = 0;
@@ -6203,6 +6220,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         const img = document.getElementById('ivImg');
         if (!viewer || !img) return;
         opts = opts || {};
+        ivFlashMsgId = opts.flash ? (msgId || null) : null;
         ivCurrentMsgId = msgId || null;
         const textEl = document.getElementById('ivText');
         // 文字图模式：显示文字、隐藏图片与导航
@@ -6230,13 +6248,14 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         }
         const rerollBtn = document.getElementById('ivReroll');
         // 只有「单图（或文字图）且能拿到生图提示词」时才显示重roll（多图整体重roll无意义）
-        if (rerollBtn) rerollBtn.style.display = (ivCurrentPrompt && ivList.length <= 1) ? 'flex' : 'none';
+        if (rerollBtn) rerollBtn.style.display = (!opts.flash && ivCurrentPrompt && ivList.length <= 1) ? 'flex' : 'none';
         const viewBtn = document.getElementById('ivView');
-        // 没有消息 ID（例如分享卡片图）时没有可查看/编辑的提示词。
-        if (viewBtn) viewBtn.style.display = ivCurrentMsgId ? 'flex' : 'none';
+        // 没有消息 ID（例如分享卡片图）时没有可查看/编辑的提示词；闪照不提供任何保存/查看入口。
+        if (viewBtn) viewBtn.style.display = (!opts.flash && ivCurrentMsgId) ? 'flex' : 'none';
         const dlBtn = document.getElementById('ivDownload');
-        if (dlBtn) dlBtn.style.display = 'flex';
+        if (dlBtn) dlBtn.style.display = opts.flash ? 'none' : 'flex';
         let cap = document.getElementById('ivCaption');
+        if (opts.flash) opts = Object.assign({}, opts, { caption: opts.caption || '闪照 · 关闭后即销毁' });
         if (opts.caption) {
             if (!cap) {
                 cap = document.createElement('div');
@@ -6254,6 +6273,21 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     function closeImageViewer() {
         const viewer = document.getElementById('imageViewer');
         if (viewer) viewer.classList.remove('active');
+        if (ivFlashMsgId) {
+            const fid = ivFlashMsgId;
+            ivFlashMsgId = null;
+            const fm = findMessageById(fid);
+            if (fm && fm.imageData && fm.imageData.flash && !fm.imageData.flashBurned) {
+                fm.imageData.flashBurned = true;
+                fm.imageData.url = '';
+                fm.imageData.urls = [];
+                fm.imageData.destroyedAt = Date.now();
+                try { saveMessages(true); } catch (e) { try { saveMessages(); } catch (e2) {} }
+                try { refreshMessageRow(fid); } catch (e) {}
+            }
+            try { const fi = document.getElementById('ivImg'); if (fi) fi.removeAttribute('src'); } catch (e) {}
+            try { const fc = document.getElementById('ivCaption'); if (fc) fc.style.display = 'none'; } catch (e) {}
+        }
     }
     function openIvSheet(id) { const el = document.getElementById(id); if (el) el.classList.add('active'); }
     function closeIvSheet(id) { const el = document.getElementById(id); if (el) el.classList.remove('active'); }
@@ -6380,6 +6414,14 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     const ivRerollBtn = document.getElementById('ivReroll');
     const ivViewBtn = document.getElementById('ivView');
     if (ivClose) ivClose.addEventListener('click', closeImageViewer);
+    (function bindFlashViewerClose() {
+        const viewer = document.getElementById('imageViewer');
+        if (!viewer) return;
+        viewer.addEventListener('click', function (e) { if (e.target === viewer) closeImageViewer(); });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && viewer.classList.contains('active')) closeImageViewer();
+        });
+    })();
     if (ivDownloadBtn) ivDownloadBtn.addEventListener('click', downloadImage);
     if (ivRerollBtn) ivRerollBtn.addEventListener('click', rerollCurrentImage);
     if (ivViewBtn) ivViewBtn.addEventListener('click', viewCurrentPrompt);
@@ -6717,7 +6759,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         }
         // 记录用户最近发来的图片，供纳米助手 set_avatar 使用（iOS 上模型拿不到图片字节，只能靠这里）
         try {
-            if (isImage && type === 'right' && imageData && imageData.url && !imageData.video) window.__nanoLastImage = imageData.url;
+            if (isImage && type === 'right' && imageData && imageData.url && !imageData.video && !imageData.flash) window.__nanoLastImage = imageData.url;
         } catch (e) {}
         // 卡片消息永不合并：连续两次通话/转账/外卖等要各自成卡，不能被“同侧合并”吃掉
         const grouped = !isCard && !recalled && messages.length > 0 && messages[messages.length - 1].type === type;
@@ -8536,7 +8578,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         for (let i = messages.length - 1; i >= 0; i--) {
             const m = messages[i];
             if (!m || m.recalled) continue;
-            if (m.type === 'right' && m.isImage && m.imageData && m.imageData.url && !m.imageData.video) return m.imageData.url;
+            if (m.type === 'right' && m.isImage && m.imageData && m.imageData.url && !m.imageData.video && !m.imageData.flash) return m.imageData.url;
         }
         return '';
     }
@@ -11995,6 +12037,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             return '';
         }
         if (m.isImage) {
+            if (m.imageData && m.imageData.flash) {
+                if (m.imageData.flashBurned) {
+                    return (m.type === 'right' ? '用户之前' : '你之前') + '发来一张闪照，但已经查看并销毁了，现在无法再看到画面内容；只知道那是一条只能看一次的闪照。';
+                }
+                return (m.type === 'right' ? '用户发来' : '你发来') + '一张闪照（只能看一次，点开后退出即销毁，这一轮之后不能再看到内容）。你这一次可以看清内容，请自然回应，不要要求对方再发，也不要假装之后还能反复查看。';
+            }
             // 表情包：只当很轻的情绪符号，不解读、不追问、不当真
             if (m.imageData && m.imageData.isEmoji) {
                 const who = (m.type === 'right') ? '用户' : '角色';
@@ -13606,8 +13654,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             // 收集用户消息：带图片的消息保留 data URL，稍后以多模态 content 数组发给模型，
             // 否则模型只能看到「用户发送了一张图片」这类文字，识别不了图片内容。
             // 一张消息可能带多张图（多选发送），全部收集，保证模型能识别每张图
-            function pickImageUrls(m) {
+            function pickImageUrls(m, allowFlash) {
                 if (!m || !m.isImage || !m.imageData) return [];
+                if (m.imageData.flash) {
+                    if (!allowFlash || m.imageData.flashBurned || !m.imageData.url) return [];
+                    return [m.imageData.url];
+                }
                 if (m.imageData.video) {
                     return (typeof m.imageData.poster === 'string' && m.imageData.poster.indexOf('data:image') === 0)
                         ? [m.imageData.poster] : [];
@@ -13632,6 +13684,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 return text;
             };
             let userMessages = [];
+            let __seenLatestUser = false;
             for (let i = messages.length - 1; i >= 0; i--) {
                 const m = messages[i];
                 if (nanoIsErrorMsg(m)) continue;
@@ -13642,7 +13695,9 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     const desc = isNarratorMsg(m)
                         ? String((m.cardData && m.cardData.narratorText) || m.text || '').trim()
                         : __stampMsgTime(m, describeMsgForAI(m));
-                    const imgs = pickImageUrls(m);
+                    const __allowFlash = !__seenLatestUser;
+                    __seenLatestUser = true;
+                    const imgs = pickImageUrls(m, __allowFlash);
                     if (desc || imgs.length) userMessages.unshift({ text: desc || '（用户发来一条卡片消息，不是照片）', image: imgs[0] || null, images: imgs, narrator: isNarratorMsg(m) });
                 }
             }
@@ -13655,7 +13710,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     const desc = isNarratorMsg(lastMsg)
                         ? String((lastMsg.cardData && lastMsg.cardData.narratorText) || lastMsg.text || '').trim()
                         : __stampMsgTime(lastMsg, describeMsgForAI(lastMsg));
-                    const imgs = pickImageUrls(lastMsg);
+                    const imgs = pickImageUrls(lastMsg, true);
                     userMessages = [{ text: desc || (userMessage && String(userMessage).trim()) || '（用户发来一条卡片消息，不是照片）', image: imgs[0] || null, images: imgs, narrator: isNarratorMsg(lastMsg) }];
                 } else {
                     userMessages = [{ text: (userMessage && String(userMessage).trim()) ? userMessage : '（请继续）', image: null, images: [] }];
@@ -18678,7 +18733,7 @@ if (callCard) {
         const picked = messages.filter(function (m) { return m && selectedMessages.has(m.id); });
         const items = picked.map(function (m) {
             let text = String(m.text || '').trim();
-            if (m.isImage) text = '[图片] ' + String((m.imageData && m.imageData.desc) || '');
+            if (m.isImage) text = (m.imageData && m.imageData.flash ? (m.imageData.flashBurned ? '[闪照已销毁] ' : '[闪照] ') : '[图片] ') + String((m.imageData && m.imageData.desc) || '');
             else if (m.isVoice) text = '[语音] ' + String(m.transcript || '');
             else if (m.isCard) text = '[卡片] ' + String((m.cardData && (m.cardData.title || m.cardData.sub)) || '');
             return {
@@ -20189,7 +20244,7 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
                     var mm = messages[mi];
                     if (!mm || mm.recalled) continue;
                     var who = mm.type === 'right' ? (currentUserName || '用户') : (displayName || '我');
-                    var txt = String(mm.text || (mm.isImage ? (mm.imageData && mm.imageData.video ? '[视频]' : '[图片]') : (mm.isCard ? '[卡片]' : ''))).trim();
+                    var txt = String(mm.text || (mm.isImage ? (mm.imageData && mm.imageData.flash ? (mm.imageData.flashBurned ? '[闪照已销毁]' : '[闪照]') : (mm.imageData && mm.imageData.video ? '[视频]' : '[图片]')) : (mm.isCard ? '[卡片]' : ''))).trim();
                     if (txt) rec.unshift(who + '：' + txt);
                 }
                 out.recent = rec.join('\n');

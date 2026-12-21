@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
     <meta charset="UTF-8">
-    <script src="js/nano-runtime.js?v=20261222g"></script>
+    <script src="js/nano-runtime.js?v=20261222h"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <script>
     // 全站构建号：只作为版本标记记录，不再据此清空缓存或强制整页 reload。
@@ -2610,7 +2610,7 @@ setTimeout(function () {
                 // 只有聊天页和线下页需要强制拿最新结构；其它页面不再拼版本号，
                 // 否则每次发版所有 iframe 都换 URL，进入每个页面都要重新加载。
                 if (/^(?:html\/)?(?:chat_inner\.html|offline\.html|worldbook\.html|settings\.html|character\.html)(?:\?|$)/.test(u)) {
-                    if (!/[?&]v=/.test(u)) u += (u.indexOf('?') > -1 ? '&' : '?') + 'v=20261217c';
+                    if (!/[?&]v=/.test(u)) u += (u.indexOf('?') > -1 ? '&' : '?') + 'v=20261221b';
                 } else {
                     u = u.replace(/([?&])v=[^&]*(&|$)/g, function (m, p, tail) { return tail ? p : ''; });
                     u = u.replace(/[?&]$/, '').replace(/\?&/, '?');
@@ -2924,7 +2924,7 @@ setTimeout(function () {
                     if (!chatInfo) { try { chatInfo = JSON.parse(sessionStorage.getItem('last_chat_info') || 'null'); } catch(e){} }
                     const chatId = chatInfo && chatInfo.chatId ? chatInfo.chatId : 'default';
                     const chatName = chatInfo && chatInfo.chatName ? chatInfo.chatName : '聊天';
-                    let url = 'chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
+                    let url = 'chat_inner.html?v=20261221b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName);
                     url += '&jump=' + encodeURIComponent(pendingJumpMsgId);
                     url = withBuild(url);
                     pendingJumpMsgId = null;
@@ -3620,7 +3620,7 @@ setTimeout(function () {
         }
         function __tkSay(chatId, name, text) {
             try {
-                var url = 'chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '');
+                var url = 'chat_inner.html?v=20261221b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '');
                 openFullscreen(url, '', false, 'main');
                 setTimeout(function () {
                     try { postToChatFrame(String(chatId), { type: 'NANO_CHAR_SAY', chatId: String(chatId), text: String(text || '') }); } catch (e) {}
@@ -3857,7 +3857,7 @@ setTimeout(function () {
                         chatAvatar: same ? (info.chatAvatar || '') : ''
                     }));
                 } catch (e) {}
-                openFullscreen('chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '聊天'), '', false, 'main');
+                openFullscreen('chat_inner.html?v=20261221b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(name || '聊天'), '', false, 'main');
             }
             if (target.indexOf('group:') === 0) {
                 const gid = target.slice(6);
@@ -3897,7 +3897,7 @@ setTimeout(function () {
             } catch (e) {}
             try {
                 if (window.__nanoShell && __nanoShell.open) {
-                    window.__nanoShell.open('chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent('聊天'), '', 'main');
+                    window.__nanoShell.open('chat_inner.html?v=20261221b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent('聊天'), '', 'main');
                     setTimeout(function () { try { window.__nanoShell.postToChat({ type: 'NANO_USER_SAY', chatId: String(chatId), text: text }); } catch (e) {} }, 1100);
                 }
             } catch (e) {}
@@ -4326,7 +4326,7 @@ setTimeout(function () {
             } catch(e) {}
             const chatId = chatInfo && chatInfo.chatId ? chatInfo.chatId : 'default';
             const chatName = chatInfo && chatInfo.chatName ? chatInfo.chatName : '聊天';
-            const url = 'chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) +
+            const url = 'chat_inner.html?v=20261221b&chat=' + encodeURIComponent(chatId) +
                         '&name=' + encodeURIComponent(chatName);
             isChatInnerActive = true;
             currentOverlaySource = 'main';
@@ -4803,7 +4803,7 @@ setTimeout(function () {
                             ts: Date.now()
                         }));
                     } catch (e) {}
-                    const url = 'chat_inner.html?v=202620a&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname);
+                    const url = 'chat_inner.html?v=20261221b&chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname);
                     openFullscreen(url, cname, false, 'main');
                     setTimeout(function () {
                         try {
@@ -5138,7 +5138,7 @@ setTimeout(function () {
                     let chatInfo = null;
                     try { chatInfo = JSON.parse(sessionStorage.getItem('last_chat_info') || 'null'); } catch (e) {}
                     const name = (chatInfo && chatInfo.chatId === chatId && chatInfo.chatName) || data.name || '聊天';
-                    const url = 'chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId || 'default') + '&name=' + encodeURIComponent(name);
+                    const url = 'chat_inner.html?v=20261221b&chat=' + encodeURIComponent(chatId || 'default') + '&name=' + encodeURIComponent(name);
                     // 新聊天帧由 chat_inner 启动时消费 nano_pending_offline_return_<chatId>，
                     // 不再用 readyState 猜时机（会投递到 about:blank 丢掉）。
                     openFullscreen(url, '', false, 'main');
@@ -5315,7 +5315,7 @@ setTimeout(function () {
                     openFullscreen('offline.html?chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName) + '&v=20261219a', '线下聊天', false, 'main');
                     return;
                 }
-                const url = 'chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName) + (data.aliasId ? ('&alias=' + encodeURIComponent(data.aliasId)) : '');
+                const url = 'chat_inner.html?v=20261221b&chat=' + encodeURIComponent(chatId) + '&name=' + encodeURIComponent(chatName) + (data.aliasId ? ('&alias=' + encodeURIComponent(data.aliasId)) : '');
                 isChatInnerActive = true;
                 currentOverlaySource = 'main';
                 openFullscreen(url, '', false, 'main');
@@ -5452,7 +5452,7 @@ setTimeout(function () {
                 const name = data.name || '对方';
                 const isVideo = !!data.video;
                 console.log('[Index] 群聊转私聊来电:', chatId, name);
-                openFullscreen('chat_inner.html?v=202620a&chat=' + encodeURIComponent(chatId) +
+                openFullscreen('chat_inner.html?v=20261221b&chat=' + encodeURIComponent(chatId) +
                                '&name=' + encodeURIComponent(name), '', false, 'main');
                 const callPage = isVideo ? 'video-call.html' : 'voice-call.html';
                 const callUrl = callPage + '?chat=' + encodeURIComponent(chatId) +
@@ -5505,7 +5505,7 @@ setTimeout(function () {
                 if (_callFrame && frameBase(_callFrame) === 'chat_inner.html') {
                     activateChatFrame(_callFrame);
                 } else {
-                    openChatFrame(withBuild('chat_inner.html?v=202620a&chat=' + encodeURIComponent(_callCid) + '&name=' + encodeURIComponent(_callName)));
+                    openChatFrame(withBuild('chat_inner.html?v=20261221b&chat=' + encodeURIComponent(_callCid) + '&name=' + encodeURIComponent(_callName)));
                 }
                 showChatInnerFrame();
                 overlay.classList.add('no-header');
@@ -6141,6 +6141,6 @@ body.dark #nanoCardWin .ncw-close{background:#3a3a3c;color:#d1d1d6;}
   });
 })();
 </script>
-<script src="js/nano-update.js?v=20261220i"></script>
+<script src="js/nano-update.js?v=20261220k"></script>
 </body>
 </html>

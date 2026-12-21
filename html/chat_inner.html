@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<script defer src="../js/nano-runtime.js?v=20261222g"></script>
+<script defer src="../js/nano-runtime.js?v=20261222h"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>聊天</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" media="print" onload="this.media='all'">
-    <link rel="stylesheet" href="../css/chat-inner.css?v=20261222a">
+    <link rel="stylesheet" href="../css/chat-inner.css?v=20261222b">
     <link rel="stylesheet" href="../css/heart.css?v=20261204a">
 
     <link rel="dns-prefetch" href="https://unpkg.com">
@@ -15,7 +15,7 @@
     <script src="../js/nano-char-state.js?v=20261218c"></script>
     <script src="../js/nano-character-prefs.js?v=20261221g"></script>
 <script src="../js/chat-alts.js?v=20261217f"></script>
-    <link rel="preload" href="../js/chat-core.js?v=20261222e" as="script">
+    <link rel="preload" href="../js/chat-core.js?v=20261222f" as="script">
     <script defer src="../js/localforage.min.js?v=20261106a"></script>
     <script defer src="../js/appearance.js?v=20261222b"></script>
 <script defer src="../js/nano-notify.js?v=20261220i"></script>
@@ -27,6 +27,7 @@
 <script defer src="../js/group-store.js?v=20261123a"></script>
     <script defer src="../js/nano-gallery.js?v=20261207a"></script>
     <script defer src="../js/jszip.min.js?v=20261204a"></script>
+    <script defer src="../js/live-photo.js?v=20261221a"></script>
     <script defer src="../js/nano-nai.js?v=20261207a"></script>
     <script defer src="../js/nano-image.js?v=20261216b"></script>
     <script>
@@ -148,6 +149,7 @@
                 <button class="vs-tab active" id="imgTabText">文字图</button>
                 <button class="vs-tab" id="imgTabFile">图片 / 视频</button>
                 <button class="vs-tab" id="imgTabAlbum">角色相册</button>
+                <button class="vs-tab" id="imgTabFlash">闪照</button>
             </div>
             <div class="ios-popup-body">
                 <div id="imgPaneText">
@@ -166,7 +168,7 @@
                                 <label for="imageFileInput" class="ios-picker-btn">
                                     <span>选择照片 / 视频...</span>
                                 </label>
-                                <input type="file" id="imageFileInput" accept="image/*,video/*" multiple style="display:none;" />
+                                <input type="file" id="imageFileInput" accept="image/*,video/*,.livp" multiple style="display:none;" />
                                 <div class="ios-img-preview-box" id="imagePreviewBox">
                                     <img id="imagePreview" src="" alt="预览">
                                     <div class="ios-img-thumbs" id="imageThumbs"></div>
@@ -174,12 +176,31 @@
                             </div>
                         </div>
                     </div>
-                    <div class="ios-picker-hint">支持照片、视频（视频≤60秒 / 25MB）；实况照片会以封面图发送</div>
+                    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:#1c1c1e;cursor:pointer;user-select:none;"><input type="checkbox" id="flashPhotoToggle" style="width:17px;height:17px;accent-color:#111;"><span>闪照（只能看一次，点开后退出即销毁）</span></label>
+                    <div class="ios-picker-hint">支持照片、视频、.livp 实况文件（视频≤60秒 / 25MB）；苹果相册里直接选实况照片通常只带出封面图，要保留动态请选导出的 .livp 文件或从角色相册发送</div>
                 </div>
                 <div id="imgPaneAlbum" style="display:none;">
                     <div class="album-group-tabs" id="imageAlbumTabs"></div>
                     <div class="album-pick-grid" id="imageAlbumGrid"></div>
+                    <label style="display:flex;align-items:center;gap:8px;margin:10px 0 4px;font-size:13px;color:#1c1c1e;cursor:pointer;user-select:none;"><input type="checkbox" id="flashPhotoAlbumToggle" style="width:17px;height:17px;accent-color:#111;"><span>闪照（仅普通图片可用，只能看一次）</span></label>
                     <div class="ios-picker-hint">点一张直接发送；实况/视频会保留动态</div>
+                </div>
+                <div id="imgPaneFlash" style="display:none;">
+                    <div class="ios-popup-input-group">
+                        <div class="ios-popup-row">
+                            <span class="ios-popup-label">闪照</span>
+                            <div class="ios-photo-picker">
+                                <label for="flashFileInput" class="ios-picker-btn">
+                                    <span>选择一张照片作为闪照...</span>
+                                </label>
+                                <input type="file" id="flashFileInput" accept="image/*" style="display:none;" />
+                                <div class="ios-img-preview-box" id="flashPreviewBox">
+                                    <img id="flashPreview" src="" alt="闪照预览">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="ios-picker-hint">闪照只能看一次：发送后显示灰色眼睛卡片，点开查看，关闭后变成黑色「图片已销毁」，角色也只能看这一次。</div>
                 </div>
             </div>
             <div class="ios-popup-actions">
@@ -530,14 +551,14 @@
 <script defer src="../js/social-graph.js?v=20261123a"></script>
     <script defer src="../js/album-store.js?v=20261217b"></script>
     <script defer src="../js/nano-translate.js?v=20261122a"></script>
-    <script defer fetchpriority="high" src="../js/chat-core.js?v=20261222e"></script>
+    <script defer fetchpriority="high" src="../js/chat-core.js?v=20261222f"></script>
     <script defer src="../js/travel-store.js?v=20261207b"></script>
     <script defer src="../js/travel-api.js?v=20261204a"></script>
     <script defer src="../js/travel-bridge.js?v=20261207b"></script>
     <script defer src="../js/roleplay-prompt.js?v=20261208b"></script>
 <script defer src="../js/chat-transfer.js?v=20261020j"></script>
 <script defer src="../js/chat-gift.js"></script>
-    <script defer src="../js/chat-image.js?v=20261221g"></script>
+    <script defer src="../js/chat-image.js?v=20261221j"></script>
     <script defer src="../js/chat-more.js?v=20261221h"></script>
 <script defer src="../js/chat-place.js"></script>
 <script defer src="../js/chat-voice.js"></script>

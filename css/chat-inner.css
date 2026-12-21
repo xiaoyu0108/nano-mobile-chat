@@ -573,6 +573,16 @@ html.nano-android.keyboard-open body.nano-chat-inner .bottom-bar {
 .image-bubble.right { align-self: flex-end; }
 .image-bubble.left { align-self: flex-start; }
 .image-bubble img { width: 100%; display: block; }
+.image-bubble.flash-photo {
+    width: 140px; height: 140px; border-radius: 16px; line-height: normal;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    cursor: pointer; user-select: none; -webkit-user-select: none; position: relative;
+}
+.image-bubble.flash-photo.unopened { background: #9a9aa0; color: #fff; }
+.image-bubble.flash-photo.unopened svg { width: 56px; height: 56px; color: #fff; stroke: #fff; }
+.image-bubble.flash-photo.unopened .flash-photo-label { font-size: 11px; color: rgba(255,255,255,.92); letter-spacing: .5px; }
+.image-bubble.flash-photo.burned { background: #000; color: #fff; cursor: default; }
+.image-bubble.flash-photo.burned span { font-size: 13px; letter-spacing: .5px; color: #fff; }
 .image-bubble.video { max-width: 220px; position: relative; background: #000; }
 /* ��ͼռλ���ȳ���ͼƬ�ڿ����첽���أ��������������� */
 .image-bubble.image-loading {

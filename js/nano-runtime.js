@@ -44,6 +44,46 @@
     } catch (e) {}
   })();
 
+  // 首帧前同步计算安全区：nano-runtime 在慢网络（如 Netlify）下如果等到 DOMContentLoaded
+  // 才设置 --safe-top，顶栏会先按 0 绘制、随后再被下推一截，表现为上下跳动。
+  // 这里不等 body 就绪，直接用 html 上的临时探针和同一套规则提前写入，后续 apply() 只会得到相同结果。
+  (function earlySafeArea() {
+    try {
+      if (window.__NANO_NATIVE_TOP_INSET__ != null) return;
+      var de = document.documentElement;
+      if (!de) return;
+      var envTop = 0, envBottom = 0;
+      try {
+        var probe = document.createElement('div');
+        probe.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;visibility:hidden;' +
+          'padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);';
+        de.appendChild(probe);
+        var cs = getComputedStyle(probe);
+        envTop = parseFloat(cs.paddingTop) || 0;
+        envBottom = parseFloat(cs.paddingBottom) || 0;
+        if (probe.parentNode) probe.parentNode.removeChild(probe);
+      } catch (e) {}
+      var custom = NaN;
+      try { custom = parseFloat(localStorage.getItem('nano_top_inset')); } catch (e) {}
+      var isStandalone = standalone();
+      var top = 0;
+      if (!isStandalone) top = 0;
+      else if (enabled() && isFinite(custom) && custom >= 0) top = custom;
+      else if (envTop > 0) top = Math.min(envTop, 54);
+      else if (enabled() && /iPhone|iPad|iPod/i.test(navigator.userAgent || '')) top = 48;
+      else top = 0;
+      var bottom = envBottom > 0 ? envBottom : 0;
+      top = Math.round(top); bottom = Math.round(bottom);
+      de.style.setProperty('--safe-top', top + 'px');
+      de.style.setProperty('--safe-t', top + 'px');
+      de.style.setProperty('--safe-inset-top', top + 'px');
+      de.style.setProperty('--safe-bottom', bottom + 'px');
+      de.style.setProperty('--safe-b', bottom + 'px');
+      de.style.setProperty('--nano-safe-bottom', bottom + 'px');
+      window.__NANO_EARLY_SAFE__ = true;
+    } catch (e) {}
+  })();
+
   // 旧测试 Worker（nano-test-ceshi / peek-test）仍在运行 Bark 推送和旧 KV 配额。
   // 一旦本机还保存着它们的地址，这里自动切回正式 Worker，避免继续往旧服务发请求。
   try {
