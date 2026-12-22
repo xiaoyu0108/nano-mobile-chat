@@ -1420,7 +1420,7 @@
             try {
                 var ffd = new FormData();
                 ffd.append('model', model);
-                ffd.append('prompt', ([positivePrompt, promptText, subject, faceNote, negativePrompt ? ('避免：' + negativePrompt) : ''].filter(Boolean)).join('，'));
+                ffd.append('prompt', ([positivePrompt, promptText, subject, faceNote].filter(Boolean)).join('，'));
                 ffd.append('n', '1');
                 ffd.append('size', imgSize);
                 dataRefs.forEach(function (ref, idx) {
@@ -1449,9 +1449,8 @@
         if (positivePrompt) fullPrompt = positivePrompt + '，' + fullPrompt;
         if (subject) fullPrompt = subject + '，' + fullPrompt;
         if (faceNote) fullPrompt = fullPrompt + '\n' + faceNote;
-        if (negativePrompt) fullPrompt = fullPrompt + '，避免：' + negativePrompt;
-
         var genBody = { model: model, prompt: fullPrompt, n: 1, size: imgSize };
+        if (negativePrompt) genBody.negative_prompt = negativePrompt;
         var refPayload = faceRefs.filter(Boolean);
         if (refPayload.length) {
             var singleRef = faceRef || refPayload[0];

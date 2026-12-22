@@ -655,7 +655,7 @@
                     ? ('你是 Danbooru / NovelAI 人物外貌 tag 工程师。把下面的中文人物外貌设定改写成一行英文 tag，用英文逗号分隔。\n'
                         + '必须逐项保留所有外貌细节：性别、发色、发型、发长、瞳色、肤色、脸型、耳钉/耳环/穿刺/项链/戒指/纹身/眼镜、体型、服装与配饰。\n'
                         + '不能漏掉耳钉、首饰、发色等任何一项；不能把「棕色头发」改成红色，颜色必须准确。\n'
-                        + '服装与身体必须克制：默认衣着完整、扣好/拉好；除非原文明确写到敞开、脱下或裸露，禁止擅自添加 shirtless、topless、open shirt、open jacket、open clothes、unbuttoned、abs、muscular、bare chest、exposed chest、midriff 等暴露或肌肉 tag；也不要主动编造腹肌/肌肉描写。\n'
+                        + '只写外貌设定里已有的内容；设定没写服装、体型或配饰就省略，不要自行补充原文没有的外貌或身体细节。\n'
                         + '不要写场景、地点、动作、镜头、表情、光线；不要输出画师串、质量词、模型名或参数；不要输出中文、解释、引号、换行、字幕、水印、logo。')
                     : (opts.hasCastCaptions
                         ? ('你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 base tag，用英文逗号分隔。\n'
@@ -663,7 +663,7 @@
                             + '不要在 base tag 里重复或改写发色、发型、瞳色、肤色、耳钉、首饰、服装等外貌细节；画面里没有的人不要写。\n'
                             + '必须是可拍摄的具体画面：保留原描述里的地点、物件、动作和互动；不要只写心情、氛围或抽象形容。\n'
                             + '方括号【】里是拍摄约束，只用来决定取舍，不要把它们本身复述成 tag。\n'
-                            + '服装只按原文写：原文没有写敞开、脱下或裸露时，保持完整着装；禁止擅自添加 open shirt、open jacket、open clothes、unbuttoned、shirtless、topless、abs、muscular、bare chest、exposed chest、midriff 等 tag，也不要主动加腹肌/肌肉描写。\n'
+                            + '只写画面描述里已有的内容；描述没写服装、动作或身体细节就省略，不要自行补充或发挥。\n'
                             + '不要输出画师串、质量词、模型名或参数（这些由代码单独拼接）。\n'
                             + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。')
                         : ('你是 Danbooru / NovelAI 生图 tag 工程师。把下面的中文画面描述改写成一行英文 tag，用英文逗号分隔。\n'
@@ -671,7 +671,7 @@
                             + '纯场景（例如窗边茶几、咖啡杯、海湾夜景）不要硬加人物；画面里没有的人不要写。人物性别、发色、服装禁止互换。\n'
                             + '必须是可拍摄的具体画面：原描述里写了地点、物件、动作时必须在 tag 里出现；不要只写心情、氛围或抽象形容。\n'
                             + '方括号【】里是拍摄约束，只用来决定取舍，不要把它们本身复述成 tag。\n'
-                            + '服装只按原文写：原文没有写敞开、脱下或裸露时，保持完整着装；禁止擅自添加 open shirt、open jacket、open clothes、unbuttoned、shirtless、topless、abs、muscular、bare chest、exposed chest、midriff 等 tag，也不要主动加腹肌/肌肉描写。\n'
+                            + '只写画面描述里已有的内容；描述没写服装、动作或身体细节就省略，不要自行补充或发挥。\n'
                             + '不要输出画师串、质量词、模型名或参数（这些由代码单独拼接）。\n'
                             + '不要只输出 1girl/solo/upper body 这种空模板；不要输出中文、解释、引号、换行、字幕、水印、logo。'));
                 var usr = opts.characterOnly
@@ -996,8 +996,7 @@
             if (!w || !h || Math.abs(Math.log(w / h)) < 0.08) return '1024x1024';
             return w > h ? '1536x1024' : '1024x1536';
         };
-        // NAI 的负面词是独立参数，不能像普通模型那样并进正面提示词。
-        if (negative && !isNai && finalPrompt.indexOf(negative) < 0) finalPrompt += '\n避免：' + negative;
+        // 反面词不能拼进正面提示词（否则“shirtless/abs”等词会被模型当成正面 tag）。
         try {
             if (window.NanoImage) {
                 window.NanoImage.lastPrompt = finalPrompt;

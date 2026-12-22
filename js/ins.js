@@ -514,7 +514,7 @@ async function generateInsImage(prompt, opts) {
     try {
       const ffd = new FormData();
       ffd.append('model', imgModel);
-      ffd.append('prompt', [pos, prompt, subject, faceNote].filter(Boolean).join('，') + (neg ? ('，避免：' + neg) : ''));
+      ffd.append('prompt', [pos, prompt, subject, faceNote].filter(Boolean).join('，'));
       ffd.append('n', '1');
       ffd.append('size', imgSize);
       dataRefs.forEach(function (ref, idx) {
@@ -541,8 +541,9 @@ async function generateInsImage(prompt, opts) {
     } catch (e) { console.warn('[INS生图] 锁脸图生图失败，改用普通生图:', e && e.message); }
   }
 
-  const full = (pos ? pos + '，' : '') + (subject ? subject + '，' : '') + prompt + (faceNote ? ('\n' + faceNote) : '') + (neg ? ('，避免：' + neg) : '');
+  const full = (pos ? pos + '，' : '') + (subject ? subject + '，' : '') + prompt + (faceNote ? ('\n' + faceNote) : '');
   const body = { model: imgModel, prompt: full, n: 1, size: imgSize };
+  if (neg) body.negative_prompt = neg;
   const refPayload = faceRefs.filter(Boolean);
   if (refPayload.length) {
     const singleRef = faceRef || refPayload[0];

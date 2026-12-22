@@ -8129,7 +8129,7 @@ async function buildOfflineImageTags(focusText, charName, opts) {
       + '优先画着墨最多、最有张力的部分，但不要漏掉当前场景的关键人物、地点和动作。\n'
       + '只写画面里实际出现的人、动作、表情、地点、光线、镜头和氛围；不要复述剧情，不要写心理总结。\n'
       + '人物必须严格对应：char 用 char 的外貌设定，user 用 user 的外貌设定；性别、发色、发型、瞳色和服装禁止互换；不在画面里的人不要写。\n'
-      + '服装与身体必须克制：默认所有角色衣着完整闭合（衬衫扣好、外套/拉链拉好）；只有「本轮画面」正文里明确写到敞开、脱下或裸露时，才允许写 shirtless/topless/open shirt/open jacket/unbuttoned/abs/muscular/bare chest/exposed chest/midriff；否则一律禁止擅自添加这些 tag，禁止主动画腹肌和肌肉，正文没写服装就省略服装描写。\n'
+      + '只写「本轮画面」正文里已有的内容；正文没写服装、身体或动作细节就省略，不要自行补充或发挥。\n'
       + '除非用户明确要求漫画 / 多格 / 分镜，否则绝对不要输出 comic、manga、2koma、4koma、multiple views、split screen、storyboard、collage、filmstrip、panels 或多格构图。\n'
       + (opts.sceneOnly
         ? '本条明确要求纯场景 / 空镜：画面以场景为主，不要强行加入人物正脸。\n'
@@ -8140,8 +8140,8 @@ async function buildOfflineImageTags(focusText, charName, opts) {
         : '输出一段简洁的英文自然语言画面描述，只描述一个瞬间，不超过 90 词；不要中文、不要解释、不要换行。\n')
       + '不要出现文字、字幕、水印、logo、边框。\n'
       + (nsfw
-        ? '即使开启成人向，也只有「本轮画面」明确写到裸露、脱衣或敞开衣襟时才加入贴合当下的 NSFW 描述；没有明确写就保持完整着装，不要擅自加腹肌/裸露/敞开衣服，也不要低俗堆砌。'
-        : '禁止任何裸露、敞开衣服或性暗示。');
+        ? '特殊模式下也只按「本轮画面」原文内容写，不要自行补充原文没有的元素。'
+        : '只按「本轮画面」原文内容写，不要自行添加原文没有的元素。');
     const usr = 'char 名字：' + charName + '\n人物设定：\n' + (castLines || '（未提供）') + '\n本轮画面：\n' + String(focusText || '两人安静地待在一起');
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 20000) : null;
@@ -8194,15 +8194,15 @@ async function buildOfflineImagePlan(focusText, ctx) {
       + '2. 从「本轮正文」里只选一个最适合画成一张图的具体瞬间，输出 anchor：anchor 必须是原文里连续出现的一段话（20~60字），用于把图插在它后面；不要选抽象心情、总结、时间跳跃，选有动作/互动/场景细节的一瞬。候选瞬间仅供参考，可以改选。\n'
       + '3. base 只写：人数与性别、场景、构图、光线、共同关系；绝对不要写任何角色外貌（发色/发型/瞳色/肤色/体型/服装/首饰）。\n'
       + '4. characters 只写这一帧画面里真正可见的人；只是被提到、不在画面里的人不要写。\n'
-      + '5. role=char/user 的名字必须分别使用给定的 charName / userName；tag 先逐字照抄固定外貌库里对应角色的 tags，再补当前服装、动作、表情。如果固定外貌库没有这个可见角色的外貌，必须按角色卡 / 人设 / 正文补出稳定的发色、发型、瞳色、体型和服装，同一角色不要随机换色。服装必须严格遵守正文和固定外貌库：正文没写敞开、脱下或裸露时，默认所有角色完整着装、衬衫扣好、外套和拉链拉好；禁止擅自添加 shirtless、topless、open shirt、open jacket、open clothes、unbuttoned、abs、muscular、bare chest、exposed chest、midriff 等暴露/肌肉 tag，不要主动画腹肌/肌肉；固定外貌库没有服装就省略服装 tag，不要臆造暴露服装。\n'
+      + '5. role=char/user 的名字必须分别使用给定的 charName / userName；tag 先逐字照抄固定外貌库里对应角色的 tags，再补当前服装、动作、表情。如果固定外貌库没有这个可见角色的外貌，必须按角色卡 / 人设 / 正文补出稳定的发色、发型、瞳色、体型和服装，同一角色不要随机换色。只写正文和固定外貌库里已有的内容，不要自行补充或发挥；固定外貌库没有服装就省略服装 tag。\n'
       + '6. NPC 只能从固定外貌库里的 role=npc 候选中选；不在画面里就不要写。一次性无名路人可以用 role=temp，name 用剧情里的称呼，tag 写临时外貌；匿名人群留在 base。\n'
       + '7. 只有一个人就只输出一个角色；不确定时优先单人，禁止为了凑双人凭空加人。\n'
       + '8. tag 用英文 Danbooru 短 tag，逗号分隔；每个角色 tag 必须以 girl 或 boy 开头（按设定判断），不要用 1girl/1boy；不要质量词、负面词、参数。\n'
       + '9. negative 只写本图需要排除的冲突内容，可为空；不要写通用画质词或否定画面里已经成立的事实。\n'
       + '10. orientation 默认 portrait；只有明显宽场景才填 landscape。\n'
       + (ctx.nsfw
-        ? '11. 即使开启成人向，也只有「本轮正文」明确写到裸露、脱衣或敞开衣襟时才写贴合当下的 NSFW 内容；没有明确写就保持完整闭合着装，禁止擅自加腹肌/肌肉/敞开衣服/裸露，不要低俗堆砌。\n'
-        : '11. 禁止裸露、敞开衣服和性暗示。\n')
+        ? '11. 特殊模式下也只按「本轮正文」原文内容写，不要自行补充原文没有的元素。\n'
+        : '11. 只按「本轮正文」原文内容写，不要自行添加原文没有的元素。\n')
       + '12. 不要出现文字、字幕、水印、logo、边框。';
     const fullText = String(ctx.fullText || focusText || '').slice(0, ctx.maxText || 2200);
     const usr = 'charName=' + String(ctx.charName || '角色') + '\n'
@@ -8699,9 +8699,6 @@ async function generateSceneImage(opts) {
   const localTagFn = (window.NanoImage && NanoImage.localTags) ? NanoImage.localTags : offlineLocalImageTags;
   const roundPrompt = '【本轮画面】\n' + momentText + '\n\n【要求】只画这一幕里的一个瞬间，人物、地点和动作以这一段为准；'
     + (wantSceneOnly ? '按描述画纯场景。' : '聚焦单人或双人互动，人物必须是画面主体，不要只画场景。')
-    + (offlineTextAsksExposure([momentText, roundDesc, String(opts.promptOverride || '')].join('\n'))
-      ? ''
-      : '所有角色衣着完整，衬衫扣子扣好、外套和拉链拉好，保持自然克制的日常着装；不要无故敞开衣服或裸露。')
     + '不要多格、分镜、拼图或同时画多个动作。不要出现文字、字幕、水印。';
   const scenePrompt = hasOverride ? String(opts.promptOverride || '').trim() : roundPrompt;
   let faceRef = '';
@@ -8909,7 +8906,6 @@ async function generateSceneImage(opts) {
     prompt = aiPrompt || scenePrompt;
     if (!wantSceneOnly && lock && lock.note) prompt += '\n' + lock.note;
     if (!wantSceneOnly && lock && lock.appearance && !lockChars.length) prompt += '\n' + lock.appearance;
-    if (!__allowExposure && !wantSceneOnly) prompt += '\n【着装】所有角色衣着完整，衬衫扣子扣好、外套和拉链拉好，保持自然得体的日常着装。';
   }
   if (__dedImg && __dedImg.prompt && prompt.indexOf(__dedImg.prompt) < 0) {
     prompt = prompt ? (prompt + '\n' + __dedImg.prompt) : __dedImg.prompt;

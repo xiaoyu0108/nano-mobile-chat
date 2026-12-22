@@ -894,11 +894,8 @@
       var negative = promptJoinValue(p && p.negative);
       var out = String(prompt == null ? '' : prompt).trim();
       if (positive && out.indexOf(positive) < 0) out = positive + (opts.separator || ', ') + out;
-      // 普通生图模型大多没有 negative_prompt 参数；把反面词写进正面提示词里才真的生效。
-      if (negative && opts.appendNegative) {
-        var marker = opts.negativeLabel || '避免：';
-        if (out.indexOf(negative) < 0 && out.indexOf(marker) < 0) out += '\n' + marker + negative;
-      }
+      // 绝不把反面词拼进正面提示词：很多模型会把“避免：”后面的英文 tag 当成正面内容，
+      // 反而导致画面出现反面词里的元素。反面词只通过独立的 negative_prompt 参数传。
       return { prompt: out, positive: positive, negative: negative };
     }).catch(function () {
       return { prompt: String(prompt == null ? '' : prompt), positive: '', negative: '' };
