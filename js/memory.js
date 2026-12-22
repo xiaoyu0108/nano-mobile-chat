@@ -24,9 +24,13 @@
     const autoSummaryToggle = document.getElementById('autoSummaryToggle');
     const autoThreshold = document.getElementById('autoThreshold');
     const autoThresholdRow = document.getElementById('autoThresholdRow');
+    const autoBigThreshold = document.getElementById('autoBigThreshold');
+    const autoBigThresholdRow = document.getElementById('autoBigThresholdRow');
     const currentUnsummed = document.getElementById('currentUnsummed');
+    const currentBigUnsummed = document.getElementById('currentBigUnsummed');
     const totalMemories = document.getElementById('totalMemories');
     const manualSummaryBtn = document.getElementById('manualSummaryBtn');
+    const manualBigSummaryBtn = document.getElementById('manualBigSummaryBtn');
     const memoryListContainer = document.getElementById('memoryListContainer');
 
     // 弹窗
@@ -46,6 +50,7 @@
     let isProcessing = false;
     let unsummedCount = 0;
     let memoryListExpanded = false;
+    let bigRetryAfter = 0;
 
     // 后台生成：通知主框架本次总结仍在进行，返回时保活该页面（不中断生成）
     try { if (window.NanoRefresh) window.NanoRefresh.define({ id: 'memory', name: '记忆', url: 'memory.html', title: '记忆' }); } catch (e) {}
@@ -403,9 +408,9 @@
 
     async function loadSettings() {
         const keys = ['llmUrl', 'llmKey', 'llmModel', 'embUrl', 'embKey', 'embModel',
-            'contextLimit', 'autoSummary', 'autoThreshold', 'unsummedCount'];
+            'contextLimit', 'autoSummary', 'autoThreshold', 'autoBigThreshold', 'unsummedCount'];
         const vals = await Promise.all(keys.map(k => getConfig(k)));
-        const [u1, k1, m1, u2, k2, m2, limit, auto, thresh, unsummed] = vals;
+        const [u1, k1, m1, u2, k2, m2, limit, auto, thresh, bigThresh, unsummed] = vals;
 
         if (u1) llmUrl.value = u1;
         if (k1) llmKey.value = k1;
@@ -416,6 +421,7 @@
         if (limit) contextLimit.value = limit;
         if (auto !== null) autoSummaryToggle.checked = auto;
         if (thresh) autoThreshold.value = thresh;
+        if (bigThresh && autoBigThreshold) autoBigThreshold.value = bigThresh;
         if (unsummed !== null) unsummedCount = unsummed;
 
         updateAutoUI();
@@ -433,19 +439,22 @@
             setConfig('contextLimit', parseInt(contextLimit.value) || 30),
             setConfig('autoSummary', autoSummaryToggle.checked),
             setConfig('autoThreshold', parseInt(autoThreshold.value) || 20),
+            setConfig('autoBigThreshold', parseInt(autoBigThreshold && autoBigThreshold.value) || 200),
             setConfig('unsummedCount', unsummedCount)
         ]);
     }
 
     [llmUrl, llmKey, llmModelSelect, embUrl, embKey, embModelSelect,
-        contextLimit, autoSummaryToggle, autoThreshold]
+        contextLimit, autoSummaryToggle, autoThreshold, autoBigThreshold]
         .forEach(el => {
+            if (!el) return;
             el.addEventListener('change', saveSettings);
             el.addEventListener('input', saveSettings);
         });
 
     function updateAutoUI() {
         autoThresholdRow.style.display = autoSummaryToggle.checked ? 'flex' : 'none';
+        if (autoBigThresholdRow) autoBigThresholdRow.style.display = autoSummaryToggle.checked ? 'flex' : 'none';
     }
     autoSummaryToggle.addEventListener('change', updateAutoUI);
 
@@ -458,6 +467,12 @@
             unsummedCount = Math.max(0, messages.length - summarized);
             await setConfig('unsummedCount', unsummedCount);
             currentUnsummed.textContent = unsummedCount + ' 条';
+            if (currentBigUnsummed) {
+                const bigStart = Math.min(Number(state.bigSummarizedCount) || 0, messages.length);
+                const bigPending = Math.max(0, messages.length - bigStart);
+                const bigLimit = parseInt(autoBigThreshold && autoBigThreshold.value) || 200;
+                currentBigUnsummed.textContent = bigPending + ' / ' + bigLimit + ' 条';
+            }
             const all = await getAllMemories(chatId);
             totalMemories.textContent = all.length + ' 条';
         } catch (e) {
@@ -818,6 +833,8 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
 
 注意：绝大多数日常聊天与普通互动都应标为 2~3 星，不要为了“拉开差距”把日常内容标成 4~5 星。4~5 星会每轮常驻上下文，只留给阶段总结、重大成长和重大事件；2~3 星平时不占上下文，之后聊到相关关键词时会被检索带出。
 
+【数量铁律】本次只输出 3~5 条卡片（最多 5 条，其中必须包含 1 条【阶段总结|5】，其余 2~4 条按重要度挑选并合并同类信息）。不要拆得很碎，也不要把 8 个分类每个都单独写一条；宁可少而完整，也不要多而零散。
+
 要求：
 - 每条必须写够 60~160 字，至少包含：当时的具体场景或对话细节 + 我当时的感受/反应 + 这件事对我和TA意味着什么。
 - 是事后回想的提炼，不是逐句复述聊天；不要把整段对话照抄进记忆，也不要只写一句空结论。
@@ -926,6 +943,7 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
             await renderMemoryList();
             notifyMemoryUpdated();
             isProcessing = false;
+            if (autoSummaryToggle.checked) setTimeout(checkAutoBigSummary, 700);
 
         } catch (err) {
             console.error('[Memory]', err);
@@ -937,6 +955,193 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
                 if (isPageVisible()) alert('总结失败: ' + err.message);
             }
             isProcessing = false;
+        }
+    }
+
+    // ============================================================
+    // 大总结：把一整段（例如前 99 + 后 101 = 200 条）合并成 1 张阶段重要总结卡
+    // ============================================================
+    function summaryLineOf(m, charName, currentUser) {
+        let content = m.text || '';
+        if (m.isCard && m.cardData) {
+            const cd = m.cardData;
+            if (cd.cardType === 'transfer') content = '[转账: ' + (cd.amount || '') + ']';
+            else if (cd.cardType === 'gift') content = '[礼物: ' + (cd.title || '') + ']';
+            else if (cd.cardType === 'call') content = '[通话] ' + (cd.missed ? '未接通' : cd.duration || '');
+        }
+        if (m.isImage) content = '[图片] ' + (m.imageData && m.imageData.desc ? m.imageData.desc : '');
+        if (m.isVoice) content = '[语音] ' + ((m.voiceData && m.voiceData.duration) || 3) + '秒';
+        return (m.type === 'right' ? currentUser : charName) + '：' + content;
+    }
+
+    function buildBigSummaryText(segment, charName, currentUser) {
+        const caps = [500, 300, 180, 110, 70, 40];
+        let cap = caps[0];
+        let out = '';
+        for (let i = 0; i < caps.length; i++) {
+            cap = caps[i];
+            out = segment.map(function (m) {
+                const line = summaryLineOf(m, charName, currentUser).replace(/\s+/g, ' ').trim();
+                return line.length > cap ? line.slice(0, cap) + '…' : line;
+            }).join('\n');
+            if (out.length <= 30000) break;
+        }
+        if (out.length > 36000) out = out.slice(0, 18000) + '\n……（中间略）……\n' + out.slice(-18000);
+        return out;
+    }
+
+    function acquireBigSummaryLock() {
+        try {
+            const last = Number(localStorage.getItem('nano_big_summary_lock') || 0) || 0;
+            if (Date.now() - last < 90000) return false;
+            localStorage.setItem('nano_big_summary_lock', String(Date.now()));
+            return true;
+        } catch (e) { return true; }
+    }
+    function releaseBigSummaryLock() {
+        try { localStorage.removeItem('nano_big_summary_lock'); } catch (e) {}
+    }
+
+    async function performBigSummary(isAuto) {
+        if (isProcessing) return;
+        if (IS_GROUP) {
+            if (!isAuto) alert('群聊暂不支持大总结，请到单人私聊里使用');
+            return;
+        }
+        const chatId = getChatId();
+        const messages = await getChatMessages(chatId);
+        const state = await getChatState(chatId);
+        const totalLen = Array.isArray(messages) ? messages.length : 0;
+        const bigThreshold = parseInt(autoBigThreshold && autoBigThreshold.value) || 200;
+        const bigStart = Math.max(0, Math.min(Number(state.bigSummarizedCount) || 0, totalLen));
+        let end = isAuto ? Math.min(totalLen, bigStart + bigThreshold) : totalLen;
+        if (isAuto) {
+            if (totalLen - bigStart < bigThreshold) return;
+        } else if (end <= bigStart) {
+            alert('没有可大总结的新消息');
+            return;
+        }
+        const segment = messages.slice(bigStart, end);
+        if (!segment.length) {
+            if (!isAuto) alert('没有可大总结的新消息');
+            return;
+        }
+        if (!acquireBigSummaryLock()) {
+            if (!isAuto) alert('大总结正在进行中，请稍候');
+            return;
+        }
+        isProcessing = true;
+        if (!isAuto) {
+            manualBigSummaryBtn.classList.add('loading');
+            manualBigSummaryBtn.disabled = true;
+            notifyRefresh('start');
+        }
+        showToast('正在大总结（共 ' + segment.length + ' 条）...', 20);
+        try {
+            const { charName, currentUser } = getCharacterInfo();
+            const chatText = buildBigSummaryText(segment, charName, currentUser);
+            if (!chatText.trim()) throw new Error('没有可总结的内容');
+
+            let charStateText = '';
+            try {
+                const scopeKey = getCharStateScope(chatId);
+                if (window.NanoCharState && NanoCharState.buildSummaryContext) charStateText = NanoCharState.buildSummaryContext(scopeKey);
+            } catch (e) {}
+
+            updateToastProgress('AI 正在合并阶段重点...', 45);
+            const raw = await callLlm([
+                { role: 'system', content: `你就是「${charName}」本人，不是在写第三方报告。下面是我和「${currentUser}」这一整段聊天（从第 ${bigStart + 1} 条到第 ${end} 条，共 ${segment.length} 条）。请以「我」的第一人称，写一段「阶段性重要大总结」，把我这一阶段真正会牢牢记住的事整合成一张总结卡。
+
+【当前角色动态状态账本（用来对齐当前时段 / 关系定位 / 人物成长；与聊天记录冲突时以这里的最新状态为准）】
+${charStateText || '（暂无动态账本记录，请根据聊天内容自行判断）'}
+
+必须覆盖：
+1. 关系定位与变化：我和${currentUser}从这一段开始到现在的关系阶段、称呼、亲密/疏离程度、信任与边界是怎么变化的；
+2. 关键事件与转折：这一段里发生的重大事件、冲突、和好、表白、约定、承诺、秘密、重要见面等；
+3. ${currentUser}的重要偏好与习惯：饮食、作息、雷区、口头禅、在意的事；
+4. 人物成长：我自己的变化与成长、${currentUser}的变化与成长；
+5. 当前时段：现在的时间/季节、年龄身份、所在地、正在经历的人生阶段；
+6. 悬而未决的约定、矛盾或接下来要走的方向。
+
+【输出铁律】
+- 只输出 1 段连贯的正文卡片，约 350~700 字；不要分条、不要列表、不要标题、不要 markdown、不要【】标签、不要输出角色状态 JSON。
+- 用「我」的第一人称写，不要写「${charName}和${currentUser}」「两人」这种第三人称总结。
+- 整合而不是逐条复述聊天；只写有依据的事，不编造。
+- 必须用简体中文写。` },
+                { role: 'user', content: chatText }
+            ]);
+            let content = String(raw || '').trim();
+            content = content.replace(/^```[a-zA-Z]*\s*/i, '').replace(/\s*```$/i, '').trim();
+            content = content.replace(/^【[^】]{0,20}】\s*/, '').trim();
+            if (!content) throw new Error('AI 未返回内容');
+
+            const hasVector = !!(embUrl.value.trim() && embKey.value.trim() && embModelSelect.value);
+            let embedding = null;
+            if (hasVector) {
+                try { embedding = await getEmbedding(content); } catch (e) { console.warn('[Memory] 大总结向量化失败:', e.message); }
+            }
+            updateToastProgress('写入大总结卡片...', 80);
+            const now = new Date();
+            const item = {
+                id: 'mem_big_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+                type: '阶段总结',
+                content: content,
+                importance: 5,
+                embedding: embedding || null,
+                hasVector: !!embedding,
+                date: now.toISOString(),
+                ts: now.getTime(),
+                relatedChar: charName,
+                chatId: chatId,
+                source: isAuto ? 'auto' : 'manual',
+                isBigSummary: true,
+                stageRange: { from: bigStart, to: end },
+                tags: ['阶段大总结']
+            };
+            await storeMemory(item);
+            const latestState = await getChatState(chatId);
+            latestState.bigSummarizedCount = end;
+            await setChatState(chatId, latestState);
+
+            hideToast();
+            if (!isAuto) {
+                manualBigSummaryBtn.classList.remove('loading');
+                manualBigSummaryBtn.disabled = false;
+                notifyRefresh('success', '已生成 1 张阶段大总结卡');
+                if (isPageVisible()) alert('大总结完成：已把第 ' + (bigStart + 1) + '~' + end + ' 条（共 ' + segment.length + ' 条）整理成 1 张阶段大总结卡');
+            }
+            await updateUnsummedUI();
+            await renderMemoryList();
+            notifyMemoryUpdated();
+            isProcessing = false;
+            releaseBigSummaryLock();
+        } catch (err) {
+            console.error('[Memory] 大总结失败', err);
+            hideToast();
+            releaseBigSummaryLock();
+            if (isAuto) bigRetryAfter = Date.now() + 10 * 60 * 1000;
+            if (!isAuto) {
+                manualBigSummaryBtn.classList.remove('loading');
+                manualBigSummaryBtn.disabled = false;
+                notifyRefresh('fail', err);
+                if (isPageVisible()) alert('大总结失败: ' + err.message);
+            }
+            isProcessing = false;
+        }
+    }
+
+    async function checkAutoBigSummary() {
+        if (!autoSummaryToggle.checked || isProcessing) return;
+        if (Date.now() < bigRetryAfter) return;
+        if (IS_GROUP) return;
+        const chatId = getChatId();
+        const messages = await getChatMessages(chatId);
+        const totalLen = Array.isArray(messages) ? messages.length : 0;
+        const state = await getChatState(chatId);
+        const bigThreshold = parseInt(autoBigThreshold && autoBigThreshold.value) || 200;
+        const bigStart = Math.max(0, Math.min(Number(state.bigSummarizedCount) || 0, totalLen));
+        if (totalLen - bigStart >= bigThreshold) {
+            await performBigSummary(true);
         }
     }
 
@@ -1171,6 +1376,12 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
         if (isProcessing) return;
         performSummary([], false);
     });
+    if (manualBigSummaryBtn) {
+        manualBigSummaryBtn.addEventListener('click', () => {
+            if (isProcessing) return;
+            performBigSummary(false);
+        });
+    }
 
     // ============================================================
     // 顶栏：返回 / 保存配置（含本页 API 配置） / 记忆检索
@@ -1305,6 +1516,13 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
 
                 tags.appendChild(typeTag);
                 tags.appendChild(impTag);
+                if (item.isBigSummary) {
+                    const bigBadge = document.createElement('span');
+                    bigBadge.className = 'memory-type-tag';
+                    bigBadge.textContent = '大总结';
+                    bigBadge.style.color = '#ff9500';
+                    tags.appendChild(bigBadge);
+                }
                 tags.appendChild(vecBadge);
                 header.appendChild(date);
                 header.appendChild(tags);
@@ -1462,12 +1680,14 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
         renderMemoryList();
         // 群聊页不会主动推送消息，这里定时检测自动总结
         if (IS_GROUP && autoSummaryToggle.checked) checkAutoSummary();
+        if (autoSummaryToggle.checked) checkAutoBigSummary();
     }, 15000);
 
     // 回到本页时立即刷新未总结条数与记忆列表
     window.addEventListener('focus', function() {
         updateUnsummedUI();
         renderMemoryList();
+        if (autoSummaryToggle.checked) checkAutoBigSummary();
     });
 
     // 后台自动总结完成（由 chat-inner 触发）后刷新本页展示
@@ -1498,7 +1718,7 @@ ${charStateText || '（暂无动态账本记录，请根据聊天内容自行判
         getAllMemories, getMemory, storeMemory, deleteMemoryFromDB,
         getChatMessages, setChatMessages, syncChatMessages,
         getChatState, setChatState,
-        performSummary, checkAutoSummary, getEmbedding, callLlm,
+        performSummary, checkAutoSummary, performBigSummary, checkAutoBigSummary, getEmbedding, callLlm,
         renderMemoryList, updateUnsummedUI,
         getConfig, setConfig, saveSettings, loadSettings,
         getChatId, getCharacterInfo

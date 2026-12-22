@@ -162,11 +162,17 @@
   function download(file) {
     if (!file) return;
     var type = MIME[String(file.ext || '').toLowerCase()] || 'text/plain;charset=utf-8';
-    var blob = new Blob([String(file.content || '')], { type: type });
+    var text = String(file.content || '');
+    var name = file.name || 'nano-file.txt';
+    if (window.NanoExport && NanoExport.file) {
+      window.NanoExport.file({ name: name, text: text, blob: new Blob([text], { type: type }), preferShare: true });
+      return;
+    }
+    var blob = new Blob([text], { type: type });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = file.name || 'nano-file.txt';
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();

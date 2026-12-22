@@ -139,7 +139,7 @@
             if (!navigator.share) return false;
             var file = new File([blob], name, { type: blob.type || 'image/png' });
             if (navigator.canShare && !navigator.canShare({ files: [file] })) return false;
-            navigator.share({ files: [file], title: name }).catch(function () {});
+            navigator.share({ files: [file] }).catch(function () {});
             return true;
         } catch (e) { return false; }
     }

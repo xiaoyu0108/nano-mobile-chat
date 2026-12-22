@@ -95,13 +95,25 @@
                 </label>
             </div>
             <div class="ios-item" id="autoThresholdRow">
-                <span class="item-label">触发阈值</span>
+                <span class="item-label">小总结阈值</span>
                 <input type="number" id="autoThreshold" class="ios-input" value="20" style="width:70px;">
                 <span style="color:#8e8e93;font-size:13px;margin-left:6px;">条</span>
+            </div>
+            <div class="ios-item" id="autoBigThresholdRow">
+                <span class="item-label">大总结阈值</span>
+                <input type="number" id="autoBigThreshold" class="ios-input" value="200" style="width:70px;">
+                <span style="color:#8e8e93;font-size:13px;margin-left:6px;">条</span>
+            </div>
+            <div class="ios-item" style="padding-top:0;">
+                <span style="font-size:12px;color:#8e8e93;line-height:1.5;">达到小总结阈值会生成 3~5 条日常记忆卡；达到大总结阈值会把这一整段聊天合并成 1 张阶段大总结卡（各调用一次 API）。</span>
             </div>
             <div class="ios-item">
                 <span class="item-label">未总结条数</span>
                 <span id="currentUnsummed" style="color:#007aff;font-size:16px;font-weight:500;">0 条</span>
+            </div>
+            <div class="ios-item">
+                <span class="item-label">本阶段未大总结</span>
+                <span id="currentBigUnsummed" style="color:#ff9500;font-size:16px;font-weight:500;">0 条</span>
             </div>
             <div class="ios-item">
                 <span class="item-label">记忆库总数</span>
@@ -111,7 +123,11 @@
 
         <!-- ===== 操作按钮 ===== -->
         <button class="ios-btn" id="manualSummaryBtn">
-            <span class="btn-text">手动执行总结</span>
+            <span class="btn-text">手动执行小总结</span>
+            <div class="spinner"></div>
+        </button>
+        <button class="ios-btn" id="manualBigSummaryBtn" style="margin-top:-8px;">
+            <span class="btn-text">手动大总结（阶段重要总结）</span>
             <div class="spinner"></div>
         </button>
 
@@ -169,7 +185,7 @@
 <script defer src="../js/mem-link.js?v=20261220c"></script>
 <script defer src="../js/nano-char-state.js?v=20261218c"></script>
 <script defer src="../js/refresh-notify.js?v=20261006a"></script>
-<script defer src="../js/memory.js?v=20261220b"></script>
+<script defer src="../js/memory.js?v=20261222a"></script>
 
 <script defer src="../js/api-float.js?v=20261219a"></script>
 </body>

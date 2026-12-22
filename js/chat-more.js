@@ -704,7 +704,7 @@
                     } catch (e) {}
                     window.parent.postMessage({
                         type: 'openFullscreen',
-                        url: 'memory.html' + (qs ? '?' + qs : ''),
+                        url: 'memory.html' + (qs ? ('?v=20261222a&' + qs) : '?v=20261222a'),
                         title: '记忆',
                         source: 'chat_inner'
                     }, '*');

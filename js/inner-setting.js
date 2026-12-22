@@ -1096,6 +1096,53 @@
         }
     }
 
+    // 同步记忆库里的聊天快照（nano_vector_memory_db.chat_messages）：
+    // 记忆页/后台总结读的是这份副本，清空/删聊天后必须一起更新，否则会继续拿旧记录统计或总结。
+    function syncMemoryChatCopy(arr, resetProgress) {
+        arr = Array.isArray(arr) ? arr : [];
+        return new Promise(function (resolve) {
+            try {
+                var req = indexedDB.open('nano_vector_memory_db', 5);
+                req.onupgradeneeded = function (e) {
+                    try {
+                        var d = e.target.result;
+                        if (!d.objectStoreNames.contains('memories')) d.createObjectStore('memories', { keyPath: 'id' });
+                        if (!d.objectStoreNames.contains('config')) d.createObjectStore('config', { keyPath: 'key' });
+                        if (!d.objectStoreNames.contains('chat_state')) d.createObjectStore('chat_state', { keyPath: 'chatId' });
+                        if (!d.objectStoreNames.contains('chat_messages')) d.createObjectStore('chat_messages', { keyPath: 'chatId' });
+                    } catch (e) {}
+                };
+                req.onsuccess = function () {
+                    try {
+                        var db = req.result;
+                        var tx = db.transaction(['chat_messages', 'chat_state'], 'readwrite');
+                        tx.objectStore('chat_messages').put({ chatId: chatId, messages: arr, updatedAt: Date.now() });
+                        if (resetProgress) {
+                            tx.objectStore('chat_state').put({ chatId: chatId, summarizedCount: 0, bigSummarizedCount: 0 });
+                        } else {
+                            var stReq = tx.objectStore('chat_state').get(chatId);
+                            stReq.onsuccess = function () {
+                                var st = stReq.result;
+                                if (!st) return;
+                                var next = Object.assign({}, st);
+                                if (next.summarizedCount != null) next.summarizedCount = Math.min(Number(next.summarizedCount) || 0, arr.length);
+                                if (next.bigSummarizedCount != null) next.bigSummarizedCount = Math.min(Number(next.bigSummarizedCount) || 0, arr.length);
+                                tx.objectStore('chat_state').put(next);
+                            };
+                        }
+                        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+                        tx.onerror = function () { try { db.close(); } catch (e) {} resolve(); };
+                    } catch (e) { resolve(); }
+                };
+                req.onerror = function () { resolve(); };
+            } catch (e) { resolve(); }
+        });
+    }
+
+    function refreshTokenChartSoon() {
+        try { setTimeout(function () { loadTokenChart(); }, 60); } catch (e) {}
+    }
+
     function collectPrivateImageTasks(arr) {
         var tasks = [];
         function add(container, key) {
@@ -1150,8 +1197,10 @@
         var afterSize = JSON.stringify(arr).length;
         if (images || messages) {
             await writeAllChatMessages(arr);
+            await syncMemoryChatCopy(arr, false);
             // 让后台开着的聊天也换成压缩后的数据，避免它下次保存时把旧内容又写回来
             notifyMessagesChanged(false, arr);
+            refreshTokenChartSoon();
         }
         return { images: images, messages: messages, before: beforeSize, after: afterSize };
     }
@@ -1160,18 +1209,22 @@
         var arr = await readAllChatMessages();
         var removed = arr.splice(start - 1, end - start + 1);
         await writeAllChatMessages(arr);
+        await syncMemoryChatCopy(arr, arr.length === 0);
         try {
             if (arr.length) localStorage.removeItem('chat_cleared_' + chatId);
             else localStorage.setItem('chat_cleared_' + chatId, '1');
         } catch (e) {}
         notifyMessagesChanged(arr.length === 0, arr);
+        refreshTokenChartSoon();
         return { deleted: removed.length, remaining: arr.length };
     }
 
     async function deleteAllPrivateMessages() {
         await writeAllChatMessages([]);
+        await syncMemoryChatCopy([], true);
         try { localStorage.setItem('chat_cleared_' + chatId, '1'); } catch (e) {}
         notifyMessagesChanged(true);
+        refreshTokenChartSoon();
         return { ok: true };
     }
 
@@ -2176,7 +2229,7 @@
     function tokenTextFrom(obj, depth) {
         depth = depth || 0;
         if (obj == null || depth > 8) return '';
-        if (typeof obj === 'string') return (obj.length < 4000 && obj.indexOf('data:') !== 0) ? obj + '\n' : '';
+        if (typeof obj === 'string') return (obj && obj.indexOf('data:') !== 0) ? obj + '\n' : '';
         var out = '';
         if (Array.isArray(obj)) {
             for (var i = 0; i < obj.length && i < 4000; i++) out += tokenTextFrom(obj[i], depth + 1);
@@ -2186,7 +2239,7 @@
             for (var k in obj) {
                 var v = obj[k];
                 if (typeof v === 'string') {
-                    if (TOKEN_KEYS[k] && v && v.length < 4000 && v.indexOf('data:') !== 0) out += v + '\n';
+                    if (TOKEN_KEYS[k] && v && v.indexOf('data:') !== 0) out += v + '\n';
                 } else if (v && typeof v === 'object') {
                     out += tokenTextFrom(v, depth + 1);
                 }
@@ -2262,21 +2315,45 @@
             stats.offline = estimateTokens(tokenTextFrom(off));
         } catch (e) {}
         try {
+            // 只统计真正的记忆卡片（memlist_ / auxchat_）。
+            // nano_vector_memory_db.chat_messages 是聊天记录的快照副本，删聊天后可能残留旧数据，
+            // 以前把它也算进记忆库会导致「删了聊天 token 还是爆炸」+ 重复计算。
             var mem = await idbReadStore('nano_vector_memory_db', 'config', function (v, k) { return k === 'memlist_' + chatId || k === 'auxchat_' + chatId; });
-            var mem2 = await idbReadStore('nano_vector_memory_db', 'chat_messages', function (v, k) { return k === chatId || (v && v.chatId === chatId); });
-            stats.memory = estimateTokens(tokenTextFrom(mem) + tokenTextFrom(mem2));
+            stats.memory = estimateTokens(tokenTextFrom(mem));
         } catch (e) {}
         try {
             var wbRows = await idbReadStore('nano_worldbook_db', 'worldbook_data', null);
             var files = [];
+            var seenWb = {};
+            var wbKeys = [String(chatId || ''), String(chatName || '')].filter(Boolean);
             wbRows.forEach(function (row) {
                 var val = row.value;
                 if (val && val.value && Array.isArray(val.value.files)) val = val.value;
                 if (val && Array.isArray(val.files)) {
                     val.files.forEach(function (f) {
                         if (!f) return;
+                        var fid = String(f.id || f.name || '');
+                        if (fid && seenWb[fid]) return;
+                        if (fid) seenWb[fid] = 1;
+                        // 与聊天真正读取规则一致：世界书总开关关闭的不算
+                        if (f.enabled === false) return;
+                        var scope = f.scope || 'global';
                         var bound = Array.isArray(f.boundCharacters) ? f.boundCharacters : [];
-                        if (bound.length === 0 || bound.indexOf(chatId) !== -1) files.push(f);
+                        var hit = bound.some(function (b) {
+                            var bid = (b && typeof b === 'object') ? b.id : b;
+                            return bid != null && wbKeys.indexOf(String(bid)) !== -1;
+                        });
+                        if (scope === 'local' && !hit) return;
+                        if (scope === 'online' && bound.length && !hit) return;
+                        // 只统计启用中的条目（关闭的条目不进上下文）
+                        var entries = Array.isArray(f.entries) ? f.entries.filter(function (e) {
+                            return e && e.enabled !== false && e.disable !== true;
+                        }) : [];
+                        files.push({
+                            name: f.name || '',
+                            scope: scope,
+                            entries: entries
+                        });
                     });
                 }
             });
@@ -2445,8 +2522,15 @@
             sub.innerHTML = dh;
         }
     }
+    var __tokenSeq = 0;
     function loadTokenChart() {
-        gatherTokenStats().then(renderTokenChart).catch(function () { });
+        var seq = ++__tokenSeq;
+        gatherTokenStats().then(function (stats) {
+            if (seq !== __tokenSeq) return;
+            renderTokenChart(stats);
+            var totalEl = document.getElementById('tokenTotal');
+            if (totalEl) totalEl.title = '更新于 ' + new Date().toLocaleTimeString('zh-CN');
+        }).catch(function () { });
     }
 
     // 自己的返回按钮：收起本页，回到聊天详情页（由主框架恢复 chat_inner）
@@ -2465,18 +2549,40 @@
     loadInfo();
     loadFloorCounts();
     loadTokenChart();
-    // Token 占用：默认收起，点击展开小卡片
+    // Token 占用：默认收起，点击展开小卡片；展开/回到本页/数据变化时自动刷新
     (function bindTokenToggle() {
         var item = document.getElementById('tokenItem');
         var details = document.getElementById('tokenDetails');
         var chevron = document.getElementById('tokenChevron');
-        if (!item || !details) return;
-        item.addEventListener('click', function () {
-            var open = details.style.display !== 'none';
-            details.style.display = open ? 'none' : 'block';
-            if (chevron) chevron.style.transform = open ? '' : 'rotate(90deg)';
-            if (!open) loadTokenChart();
+        if (item && details) {
+            item.addEventListener('click', function () {
+                var open = details.style.display !== 'none';
+                details.style.display = open ? 'none' : 'block';
+                if (chevron) chevron.style.transform = open ? '' : 'rotate(90deg)';
+                if (!open) loadTokenChart();
+            });
+        }
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) loadTokenChart();
         });
+        window.addEventListener('focus', loadTokenChart);
+        window.addEventListener('pageshow', loadTokenChart);
+        window.addEventListener('storage', function (e) {
+            if (!e || !e.key) return;
+            if (/^(chat_messages_|chat_hot_|nano_worldbook|nano_offline_msgs_rev|offline_mem_count_|nano_moments|nano_imessage|chat_state)/.test(e.key)) loadTokenChart();
+        });
+        window.addEventListener('message', function (e) {
+            var d = e && e.data;
+            if (!d) return;
+            if (d.type === 'worldbookUpdated' || d.type === 'NANO_MEMORY_UPDATED' || d.type === 'messagesCleared' || d.type === 'messagesReload') {
+                loadTokenChart();
+            }
+        });
+        window.addEventListener('nano-worldbook-updated', loadTokenChart);
+        setInterval(function () {
+            if (document.hidden) return;
+            if (details && details.style.display !== 'none') loadTokenChart();
+        }, 3000);
     })();
     console.log('[Setting] 聊天设置页面已加载，chatId:', chatId);
 })();

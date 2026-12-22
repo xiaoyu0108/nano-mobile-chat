@@ -734,7 +734,7 @@
       if (navigator.canShare && navigator.share) {
         var file = new File([blob], filename, { type: 'image/png' });
         if (navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: filename });
+          await navigator.share({ files: [file] });
           toast('票根已保存 / 分享');
           return true;
         }

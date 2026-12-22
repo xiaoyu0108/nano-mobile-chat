@@ -139,7 +139,7 @@ function showSaveFileSheet(blob, filename) {
             if (file && navigator.canShare && navigator.share) {
                 try {
                     if (navigator.canShare({ files: [file] })) {
-                        navigator.share({ files: [file], title: p.filename }).then(function () {
+                        navigator.share({ files: [file] }).then(function () {
                             ov.classList.remove('active');
                             __pendingSaveBlob = null;
                         }).catch(function (err) {

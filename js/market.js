@@ -503,7 +503,12 @@
   }
   function exportMarketBackup() {
     var data = { type: 'nano-market-backup', version: 1, exportedAt: Date.now(), recoveryCode: ensureRecoveryCode(), owned: owned };
-    var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    var text = JSON.stringify(data, null, 2);
+    if (window.NanoExport && NanoExport.file) {
+      window.NanoExport.file({ name: 'nano-market-backup.json', text: text, preferShare: true });
+      return;
+    }
+    var blob = new Blob([text], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = 'nano-market-backup.json';

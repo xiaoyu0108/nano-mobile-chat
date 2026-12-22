@@ -185,7 +185,7 @@
     halo:    { url: 'halo.html', title: 'Halo' },
     books:   { url: 'books.html?v=20261204a', title: 'Books' },
     music:   { url: 'music.html', title: 'Music' },
-    memorypalace: { url: 'memory palace.html', title: 'Memory Palace', showBack: true },
+    memorypalace: { url: 'memory palace.html?v=20261222a', title: 'Memory Palace', showBack: true },
     imessage: { url: 'imessage.html', title: 'iMessage', showBack: true },
     market:   { url: 'market.html?v=20261126i', title: '共享集市', showBack: true },
     mcp:      { url: 'mcp.html', title: 'MCP', showBack: true },

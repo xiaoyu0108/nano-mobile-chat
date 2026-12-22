@@ -814,7 +814,7 @@
 <script defer src="../js/nano-character-prefs.js?v=20261221g"></script>
 <script defer src="../js/offline-themes.js?v=20261204a"></script>
 <script defer src="../js/chat-presets.js?v=20261220f"></script>
-<script defer src="../js/inner-setting.js?v=20261221a"></script>
+<script defer src="../js/inner-setting.js?v=20261222a"></script>
 
 <script defer src="../js/api-float.js?v=20261219a"></script>
 
@@ -1050,51 +1050,58 @@
           var active=(files||[]).filter(isRelevant).length;
           el.textContent = active>0 ? ('生效 '+active+' 本') : '未绑定';
         }
+        function notifyWbChanged(){
+          try{ window.dispatchEvent(new CustomEvent('nano-worldbook-updated')); }catch(e){}
+          try{ if(window.parent!==window) window.parent.postMessage({type:'worldbookUpdated'},'*'); }catch(e){}
+        }
         function openModal(){
-          loadFiles().then(function(files){
+          resolveChar().then(function(c){ _char=c||_char; return loadFiles(); }).then(function(files){
             var old=document.getElementById('wbManageModal'); if(old) old.remove();
-            var ks=keys();
             var ov=document.createElement('div'); ov.id='wbManageModal';
             ov.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(20,18,22,.45);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box';
             function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
             function render(){
-              var rows=files.map(function(w,i){
-                if(!w) return '';
+              var ks=keys();
+              var prevScroll=0; try{ var pl=ov.querySelector('#wbModalList'); if(pl) prevScroll=pl.scrollTop; }catch(e){}
+              var shown=[];
+              files.forEach(function(w,i){ if(!w) return; if((w.scope||'global')==='global' || boundHit(w)) shown.push({w:w,i:i}); });
+              var rows=shown.map(function(x){
+                var w=x.w, i=x.i;
                 var sc=w.scope||'global';
                 var scLabel=sc==='global'?'全局':(sc==='online'?'线上':'单人');
                 var isG=sc==='global';
-                var bound=boundHit(w);
-                return '<div style="padding:10px 10px;border-bottom:1px solid #f0f0f2">'
+                return '<div style="padding:10px 10px;border-bottom:1px solid #f0f0f2" data-wb-row="'+i+'">'
                   +'<div style="display:flex;align-items:center;gap:8px">'
                   +'<label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#1c1c1e;flex:1;min-width:0"><input type="checkbox" data-wb-en="'+i+'"'+(w.enabled!==false?' checked':'')+'> <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(w.name||'未命名世界书')+'</span></label>'
                   +'<span style="font-size:10px;color:#8e8e93;background:#f2f2f4;border-radius:6px;padding:2px 6px">'+scLabel+'</span>'
                   +'</div>'
-                  +'<div style="display:flex;align-items:center;gap:12px;margin-top:6px;padding-left:22px">'
+                  +'<div style="display:flex;align-items:center;gap:10px;margin-top:6px;padding-left:22px">'
                   +'<span style="font-size:11px;color:#9a9aa2">'+((w.entries||[]).length)+' 条</span>'
                   +(isG?'<span style="font-size:11px;color:#9a9aa2">全局世界书自动对所有角色生效</span>'
-                      :'<label style="display:flex;align-items:center;gap:5px;font-size:11.5px;color:#555"><input type="checkbox" data-wb-bind="'+i+'"'+(bound?' checked':'')+'> 绑定到当前角色</label>')
+                      :'<span style="font-size:11px;color:#34c759;font-weight:600">已绑定当前角色</span><button type="button" data-wb-unbind="'+i+'" style="margin-left:auto;border:0;background:#fff1f2;color:#ff3b30;border-radius:8px;padding:4px 9px;font-size:11px;font-weight:600">解绑</button>')
                   +'</div></div>';
-              }).join('') || '<div style="padding:18px;text-align:center;color:#9a9aa2;font-size:12px">还没有世界书</div>';
+              }).join('') || '<div style="padding:22px 14px;text-align:center;color:#9a9aa2;font-size:12px;line-height:1.7">当前角色还没有绑定世界书<br>在下方下拉列表里选择一本绑定</div>';
               var unbound=files.map(function(w,i){return {w:w,i:i};}).filter(function(x){ return x.w && (x.w.scope||'global')!=='global' && !boundHit(x.w); });
-              var bindOpts='<option value="">选择要绑定的世界书</option>'+unbound.map(function(x){return '<option value="'+x.i+'">'+esc(x.w.name||'未命名世界书')+'</option>';}).join('');
+              var bindOpts='<option value="">'+(unbound.length?'选择未绑定的世界书':'暂无可绑定的世界书')+'</option>'+unbound.map(function(x){return '<option value="'+x.i+'">'+esc(x.w.name||'未命名世界书')+'</option>';}).join('');
               ov.innerHTML='<div style="width:min(560px,100%);max-height:86vh;display:flex;flex-direction:column;background:#fff;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,sans-serif">'
                 +'<div style="padding:16px 16px 10px;display:flex;align-items:center;justify-content:space-between"><div style="font-size:17px;font-weight:700;color:#1c1c1e">世界书管理</div><button type="button" id="wbClose" style="border:0;background:#f2f2f4;color:#555;border-radius:9px;padding:6px 12px;font-size:12px;font-weight:600">完成</button></div>'
-                +'<div style="overflow:auto;flex:1;padding:0 8px 6px">'+rows+'</div>'
+                +'<div id="wbModalList" style="overflow:auto;flex:1;padding:0 8px 6px">'+rows+'</div>'
                 +'<div style="padding:10px 12px;border-top:1px solid #f0f0f2;background:#fff">'
+                +'<div style="font-size:11px;color:#9a9aa2;margin-bottom:6px">已绑定 / 全局生效的世界书显示在上方；下方只列出当前角色未绑定的世界书。</div>'
                 +'<div style="display:flex;gap:6px;margin-bottom:8px"><select id="wbBindSel" style="flex:1;min-width:0;height:36px;border:1px solid #e2e2e6;border-radius:10px;padding:0 8px;font-size:12px">'+bindOpts+'</select><button type="button" id="wbBindBtn" style="height:36px;border:0;border-radius:10px;background:#1c1c1e;color:#fff;padding:0 12px;font-size:12px;font-weight:600">绑定</button></div>'
                 +'<div style="display:flex;gap:6px"><input id="wbNewName" placeholder="新建世界书名称" style="flex:1;min-width:0;height:36px;box-sizing:border-box;border:1px solid #e2e2e6;border-radius:10px;padding:0 9px;font-size:12px;outline:none"><button type="button" id="wbNewBtn" style="height:36px;border:0;border-radius:10px;background:#f2f2f4;color:#1c1c1e;padding:0 12px;font-size:12px;font-weight:600">新建并绑定</button></div>'
                 +'</div></div>';
+              var listEl=ov.querySelector('#wbModalList'); if(listEl) listEl.scrollTop=prevScroll;
               ov.querySelector('#wbClose').onclick=function(){ov.remove();};
-              ov.querySelectorAll('[data-wb-en]').forEach(function(box){ box.onchange=function(){ var i=parseInt(box.getAttribute('data-wb-en'),10); if(files[i]){ files[i].enabled=!!box.checked; saveFiles(files); updatePreview(files); } }; });
-              ov.querySelectorAll('[data-wb-bind]').forEach(function(box){ box.onchange=function(){ var i=parseInt(box.getAttribute('data-wb-bind'),10); var w=files[i]; if(!w) return; w.boundCharacters=Array.isArray(w.boundCharacters)?w.boundCharacters.slice():[]; ks.forEach(function(k){ var idx=w.boundCharacters.indexOf(k); if(box.checked){ if(idx<0) w.boundCharacters.push(k); } else if(idx>=0) w.boundCharacters.splice(idx,1); }); saveFiles(files); updatePreview(files); render(); }; });
-              ov.querySelector('#wbBindBtn').onclick=function(){ var sel=ov.querySelector('#wbBindSel'); var i=parseInt(sel.value,10); if(isNaN(i)||!files[i]) return; var w=files[i]; w.boundCharacters=Array.isArray(w.boundCharacters)?w.boundCharacters.slice():[]; ks.forEach(function(k){ if(w.boundCharacters.indexOf(k)<0) w.boundCharacters.push(k); }); if(w.enabled===false) w.enabled=true; saveFiles(files); updatePreview(files); render(); };
-              ov.querySelector('#wbNewBtn').onclick=function(){ var inp=ov.querySelector('#wbNewName'); var nm=String(inp.value||'').trim(); if(!nm){ inp.focus(); return; } var nw={id:'wb_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),name:nm,scope:'local',enabled:true,boundCharacters:ks.slice(),entries:[],content:''}; files.push(nw); saveFiles(files); updatePreview(files); render(); };
+              ov.querySelectorAll('[data-wb-en]').forEach(function(box){ box.onchange=function(){ var i=parseInt(box.getAttribute('data-wb-en'),10); if(files[i]){ files[i].enabled=!!box.checked; saveFiles(files); updatePreview(files); notifyWbChanged(); } }; });
+              ov.querySelectorAll('[data-wb-unbind]').forEach(function(btn){ btn.onclick=function(){ var i=parseInt(btn.getAttribute('data-wb-unbind'),10); var w=files[i]; if(!w) return; var ks2=keys(); w.boundCharacters=Array.isArray(w.boundCharacters)?w.boundCharacters.slice():[]; ks2.forEach(function(k){ var idx=w.boundCharacters.indexOf(k); if(idx>=0) w.boundCharacters.splice(idx,1); }); saveFiles(files); updatePreview(files); notifyWbChanged(); render(); }; });
+              ov.querySelector('#wbBindBtn').onclick=function(){ var sel=ov.querySelector('#wbBindSel'); var i=parseInt(sel.value,10); if(isNaN(i)||!files[i]) return; var w=files[i]; var ks2=keys(); w.boundCharacters=Array.isArray(w.boundCharacters)?w.boundCharacters.slice():[]; ks2.forEach(function(k){ if(w.boundCharacters.indexOf(k)<0) w.boundCharacters.push(k); }); if(w.enabled===false) w.enabled=true; saveFiles(files); updatePreview(files); notifyWbChanged(); render(); };
+              ov.querySelector('#wbNewBtn').onclick=function(){ var inp=ov.querySelector('#wbNewName'); var nm=String(inp.value||'').trim(); if(!nm){ inp.focus(); return; } var ks2=keys(); var nw={id:'wb_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),name:nm,scope:'local',enabled:true,boundCharacters:ks2.slice(),entries:[],content:''}; files.push(nw); saveFiles(files); updatePreview(files); notifyWbChanged(); render(); };
             }
             document.body.appendChild(ov);
             ov.addEventListener('click',function(e){ if(e.target===ov) ov.remove(); });
             render();
             updatePreview(files);
-            try{ if(window.parent!==window) window.parent.postMessage({type:'worldbookUpdated'},'*'); }catch(e){}
           });
         }
         row.onclick=function(){ openModal(); };

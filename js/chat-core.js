@@ -3012,6 +3012,7 @@
                             store.put({ chatId: chatAlias ? stateScopeId : chatId, messages: list, updatedAt: Date.now() });
                         } catch (e) {}
                         triggerMemoryAutoSummary();
+                        setTimeout(triggerMemoryBigSummary, 300);
                     };
                     req.onerror = function() {};
                 } catch (e) {}
@@ -3532,10 +3533,59 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
 - 1 = 可记可不记的细节
 注意：大多数日常聊天与普通互动都应标为 2~3 星，不要为了拉开差距把日常内容标成 4~5 星。4~5 星会每轮常驻上下文，只留给阶段总结、重大成长和重大事件；2~3 星平时不占上下文，之后聊到相关关键词时会被检索带出。
 
+【数量铁律】本次只输出 3~5 条卡片（最多 5 条，其中必须包含 1 条【阶段总结|5】，其余 2~4 条按重要度挑选并合并同类信息）。不要拆得很碎，也不要把 8 个分类每个都单独写一条。
+
 要求：
 - 每条 60~160 字，是「事后回想」的提炼，不是逐句复述聊天；不要把整段对话照抄进记忆，也不要只写一句空结论。
 - 至少包含当时的具体场景/细节 + 我当时的感受 + 这件事对我意味着什么；保留名字、地点、数字、具体物品。
 - 【语言】记忆正文必须用简体中文写。如果原对话是韩语/英语/日语等外语，用简体中文概括即可；绝对不能只输出外语。`;
+    }
+
+    function __memBuildBigPrompt(charName, currentUser, stateText) {
+        return `你就是「${charName}」本人，不是在写第三方报告。下面是我和「${currentUser}」这一整段聊天记录。请以「我」的第一人称，写一段「阶段性重要大总结」，把我这一阶段真正会牢牢记住的事整合成一张总结卡。
+
+【当前角色动态状态账本（用来对齐当前时段 / 关系定位 / 人物成长；与聊天记录冲突时以这里的最新状态为准）】
+${stateText || '（暂无动态账本记录，请根据聊天内容自行判断）'}
+
+必须覆盖：
+1. 关系定位与变化：我和${currentUser}从这一段开始到现在的关系阶段、称呼、亲密/疏离程度、信任与边界是怎么变化的；
+2. 关键事件与转折：这一段里发生的重大事件、冲突、和好、表白、约定、承诺、秘密、重要见面等；
+3. ${currentUser}的重要偏好与习惯：饮食、作息、雷区、口头禅、在意的事；
+4. 人物成长：我自己的变化与成长、${currentUser}的变化与成长；
+5. 当前时段：现在的时间/季节、年龄身份、所在地、正在经历的人生阶段；
+6. 悬而未决的约定、矛盾或接下来要走的方向。
+
+【输出铁律】
+- 只输出 1 段连贯的正文卡片，约 350~700 字；不要分条、不要列表、不要标题、不要 markdown、不要【】标签。
+- 用「我」的第一人称写，不要写「${charName}和${currentUser}」「两人」这种第三人称总结。
+- 整合而不是逐条复述聊天；只写有依据的事，不编造。
+- 必须用简体中文写。`;
+    }
+
+    function __memCallBigLlm(baseUrl, key, model, chatText, charName, currentUser, stateText) {
+        let base = toV1Base(resolveApiHost(baseUrl));
+        return fetch(base + '/chat/completions', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + key.trim(), 'Content-Type': 'application/json', 'X-Nano-Kind': 'memory' },
+            body: JSON.stringify({
+                model: model,
+                messages: [
+                    { role: 'system', content: __memBuildBigPrompt(charName, currentUser, stateText) },
+                    { role: 'user', content: chatText }
+                ],
+                max_tokens: 1800,
+                temperature: 0.5
+            })
+        }).then(function(r) {
+            if (!r.ok) {
+                return r.text().then(function(t) {
+                    throw new Error('HTTP ' + r.status + (t ? (' · ' + String(t).replace(/\s+/g, ' ').slice(0, 200)) : ''));
+                });
+            }
+            return r.json();
+        }).then(function(d) {
+            return (d.choices && d.choices[0] && d.choices[0].message) ? d.choices[0].message.content : '';
+        });
     }
 
     function __memCallLlm(baseUrl, key, model, chatText, charName, currentUser, stateText) {
@@ -3706,7 +3756,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 return Promise.all(finalItems.map(function(it) { return __memAppendMemory(it); })).then(function() {
                     return __memGet('chat_state', stateScopeId).then(function(state) {
                         const summarized = (state && state.summarizedCount) || 0;
-                        return __memPut('chat_state', { chatId: stateScopeId, summarizedCount: summarized + res2.count });
+                        return __memPut('chat_state', Object.assign({}, state || {}, { chatId: stateScopeId, summarizedCount: summarized + res2.count }));
                     });
                 });
             });
@@ -3716,10 +3766,131 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (window.parent !== window) {
                 window.parent.postMessage({ type: 'NANO_MEMORY_UPDATED', chatId: chatId }, '*');
             }
+            setTimeout(triggerMemoryBigSummary, 600);
         }).catch(function(e) {
             __autoSummaryBusy = false;
             console.error('[Memory] 后台自动总结失败', e);
             __memNotifyFailure(e);
+        });
+    }
+
+    // ===== 后台自动大总结：达到大总结阈值后把整段合并成 1 张阶段大总结卡 =====
+    let __autoBigBusy = false;
+    function triggerMemoryBigSummary() {
+        if (__autoBigBusy || __autoSummaryBusy || typeof indexedDB === 'undefined' || !chatId) return;
+        if (Date.now() < __memRetryAfter) return;
+        let lockOk = true;
+        try {
+            const last = Number(localStorage.getItem('nano_big_summary_lock') || 0) || 0;
+            if (Date.now() - last < 90000) lockOk = false;
+            if (lockOk) localStorage.setItem('nano_big_summary_lock', String(Date.now()));
+        } catch (e) {}
+        if (!lockOk) return;
+        const releaseLock = function() { try { localStorage.removeItem('nano_big_summary_lock'); } catch (e) {} };
+        __autoBigBusy = true;
+        const charName = displayName || chatName || '角色';
+        const currentUser = currentUserName || '用户';
+        let bigEnd = 0;
+        let bigStart = 0;
+
+        __memCfg('autoSummary').then(function(autoOn) {
+            if (!autoOn) { __autoBigBusy = false; releaseLock(); return; }
+            return Promise.all([
+                __memCfg('autoBigThreshold'), __memCfg('autoThreshold'), __memCfg('llmUrl'), __memCfg('llmKey'), __memCfg('llmModel')
+            ]);
+        }).then(function(vals) {
+            if (!vals) { __autoBigBusy = false; releaseLock(); return; }
+            const bigThreshold = parseInt(vals[0]) || 200;
+            const smallThreshold = parseInt(vals[1]) || 20;
+            const url = vals[2], key = vals[3], model = vals[4];
+            if (!url || !key || !model) { __autoBigBusy = false; releaseLock(); return; }
+            return __memGet('chat_state', stateScopeId).then(function(state) {
+                const summarized = (state && state.summarizedCount) || 0;
+                if (messages.length - summarized >= smallThreshold) {
+                    __autoBigBusy = false; releaseLock(); return null;
+                }
+                bigStart = Math.max(0, Math.min(Number(state && state.bigSummarizedCount) || 0, messages.length));
+                if (messages.length - bigStart < bigThreshold) {
+                    __autoBigBusy = false; releaseLock(); return null;
+                }
+                bigEnd = Math.min(messages.length, bigStart + bigThreshold);
+                const seg = messages.slice(bigStart, bigEnd);
+                if (!seg.length) { __autoBigBusy = false; releaseLock(); return null; }
+                const caps = [500, 300, 180, 110, 70, 40];
+                let chatText = '';
+                for (let c = 0; c < caps.length; c++) {
+                    const cap = caps[c];
+                    chatText = seg.map(function(m) {
+                        let content = m.text || '';
+                        if (m.isCard && m.cardData) {
+                            const cd = m.cardData;
+                            if (cd.cardType === 'transfer') content = '[转账: ' + (cd.amount || '') + ']';
+                            else if (cd.cardType === 'gift') content = '[礼物: ' + (cd.title || '') + ']';
+                            else if (cd.cardType === 'call') content = '[通话] ' + (cd.missed ? '未接来电' : cd.duration || '');
+                        }
+                        if (m.isImage) content = '[图片] ' + ((m.imageData && m.imageData.desc) || '');
+                        if (m.isVoice) content = '[语音] ' + ((m.voiceData && m.voiceData.duration) || 3) + '秒';
+                        const line = ((m.type === 'right' ? currentUser : charName) + '：' + content).replace(/\s+/g, ' ').trim();
+                        return line.length > cap ? line.slice(0, cap) + '…' : line;
+                    }).join('\n');
+                    if (chatText.length <= 30000) break;
+                }
+                if (chatText.length > 36000) chatText = chatText.slice(0, 18000) + '\n……（中间略）……\n' + chatText.slice(-18000);
+                if (!chatText.trim()) { __autoBigBusy = false; releaseLock(); return null; }
+                return __memCallBigLlm(url, key, model, chatText, charName, currentUser, __memStateContext(chatId));
+            });
+        }).then(function(raw) {
+            let content = String(raw || '').trim();
+            content = content.replace(/^```[a-zA-Z]*\s*/i, '').replace(/\s*```$/i, '').trim();
+            content = content.replace(/^【[^】]{0,20}】\s*/, '').trim();
+            if (!content) { __autoBigBusy = false; releaseLock(); return null; }
+            const now = Date.now();
+            const item = {
+                id: 'mem_big_' + now + '_' + Math.random().toString(36).substr(2, 4),
+                type: '阶段总结',
+                content: content,
+                embedding: null,
+                hasVector: false,
+                importance: 5,
+                ts: now,
+                date: new Date(now).toISOString(),
+                relatedChar: charName,
+                chatId: chatId,
+                counterpart: String(currentUserName || ''),
+                source: 'auto',
+                isBigSummary: true,
+                stageRange: { from: bigStart, to: bigEnd },
+                tags: ['阶段大总结']
+            };
+            return __memCfg('embUrl').then(function(eUrl) {
+                return __memCfg('embKey').then(function(eKey) {
+                    return __memCfg('embModel').then(function(eModel) { return [eUrl, eKey, eModel]; });
+                });
+            }).then(function(emb) {
+                if (!(emb[0] && emb[1] && emb[2])) return item;
+                return __memCallEmbedding(emb[0], emb[1], emb[2], content).then(function(vec) {
+                    if (vec) { item.embedding = vec; item.hasVector = true; }
+                    return item;
+                }).catch(function() { return item; });
+            });
+        }).then(function(item) {
+            if (!item) { __autoBigBusy = false; releaseLock(); return; }
+            return __memAppendMemory(item).then(function() {
+                return __memGet('chat_state', stateScopeId).then(function(state) {
+                    return __memPut('chat_state', Object.assign({}, state || {}, { chatId: stateScopeId, bigSummarizedCount: bigEnd }));
+                });
+            }).then(function() {
+                refreshMemoryHints();
+                console.log('[Memory] 后台大总结完成，chatId=', chatId, '范围=', bigStart + 1, '~', bigEnd);
+                if (window.parent !== window) {
+                    window.parent.postMessage({ type: 'NANO_MEMORY_UPDATED', chatId: chatId }, '*');
+                }
+            });
+        }).catch(function(e) {
+            console.error('[Memory] 后台大总结失败', e);
+        }).then(function() {
+            __autoBigBusy = false;
+            releaseLock();
         });
     }
 
@@ -4030,7 +4201,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261217d', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261222a', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 

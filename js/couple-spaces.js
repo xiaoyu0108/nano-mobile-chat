@@ -2351,8 +2351,13 @@ function settings() {
     <div class="row"><button class="btn gray" onclick="closePage()">返回</button></div>`;
 }
 function exportState() {
+  const text = JSON.stringify(state, null, 2);
+  if (window.NanoExport && NanoExport.file) {
+    window.NanoExport.file({ name: 'couple-space-indexeddb-export.json', text: text, preferShare: true });
+    return;
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   a.download = 'couple-space-indexeddb-export.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

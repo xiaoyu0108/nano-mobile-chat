@@ -1056,15 +1056,21 @@ const APP_ICONS = {
         imgs: r[1] || null,
         presets: []
       };
-      var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
+      var text = JSON.stringify(data, null, 2);
       var label = String(data.name || '桌面').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
-      a.download = '纳米桌面装饰-' + label + '-' + new Date().toISOString().slice(0, 10) + '.json';
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      var filename = '纳米桌面装饰-' + label + '-' + new Date().toISOString().slice(0, 10) + '.json';
       try { closeSheet(); } catch (e) {}
+      if (window.NanoExport && NanoExport.file) {
+        window.NanoExport.file({ name: filename, text: text, preferShare: true });
+      } else {
+        var blob = new Blob([text], { type: 'application/json' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      }
       toast(selected ? ('已导出预设「' + (selected.name || '未命名预设') + '」') : '已导出当前桌面');
     });
   }

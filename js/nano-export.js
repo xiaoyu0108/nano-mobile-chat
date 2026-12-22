@@ -204,13 +204,18 @@
     var type = blob.type || 'application/json';
 
     var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-    if (mobile && (opts.preferShare || isIOS()) && navigator.canShare && navigator.share) {
-      // 手机端系统半屏分享 / 保存面板
+    if (mobile && (opts.preferShare || isIOS()) && navigator.share) {
+      // 手机端系统半屏分享 / 保存面板：只分享源文件本身。
+      // 不能带 title / text，否则 iOS 分享面板会多出一个空的「文本」条目。
       try {
         var f = new File([blob], filename, { type: type });
-        if (navigator.canShare({ files: [f] })) {
-          navigator.share({ files: [f], title: filename })
-            .then(function () { toast('已导出'); }, function () { /* 用户取消 */ });
+        var can = !navigator.canShare || navigator.canShare({ files: [f] });
+        if (can) {
+          navigator.share({ files: [f] })
+            .then(function () { toast('已导出'); }, function (err) {
+              if (err && err.name === 'AbortError') return;
+              toast('导出失败');
+            });
           return;
         }
       } catch (e) {}

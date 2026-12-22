@@ -207,6 +207,9 @@ let dirty=false;
 let activeIndex=0;
 let listShowAll=false;
 const LIST_LIMIT=20;
+let selMode=false;
+let orgDelArmed=false;
+const selected=new Set();
 
 const cur=()=>S.chars.find(c=>c.id===curId);
 function markDirty(){dirty=true;renderSaveState();}
@@ -278,7 +281,7 @@ function showPage(name){
 
 function enter(id){
   curId=id;W=clone(cur());F={room:'',q:''};$('#q').value='';
-  dirty=false;
+  dirty=false;selMode=false;orgDelArmed=false;selected.clear();
   showPage('palace');renderPalace();
 }
 
@@ -381,17 +384,19 @@ function renderList(){
     $('#list').innerHTML='<div class="empty">没有符合条件的记忆。<br>试试清除筛选或搜索。</div>';return;
   }
   const over=list.length>LIST_LIMIT;
-  const shown=(over&&!listShowAll)?list.slice(0,LIST_LIMIT):list;
+  const shown=(over&&!listShowAll&&!selMode)?list.slice(0,LIST_LIMIT):list;
   let html=shown.map(m=>{
     const r=roomOf(m.room);
+    const on=selected.has(m.id);
     const stars=Array.from({length:5},(_,i)=>`<span class="star${i<m.imp?' on':''}" data-act="star" data-id="${m.id}" data-v="${i+1}">★</span>`).join('');
-    return `<div class="tl-item${m.imp===0?' forgot':''}" data-id="${m.id}" data-imp="${m.imp}">
+    return `<div class="tl-item${m.imp===0?' forgot':''}${on?' sel-on':''}" data-id="${m.id}" data-imp="${m.imp}">
       <div class="tl-body">
         <div class="tl-head">
           <span class="seal">${r.seal}</span>
           <span class="room-name">${r.name}</span>
           <span>${esc(m.mood)}</span>
           ${m.date?`<span class="when">${esc(fmtDate(m.date))}</span>`:''}
+          ${selMode?`<span class="sel-dot" data-act="sel-toggle" data-id="${m.id}">${on?'✓':''}</span>`:''}
         </div>
         <p class="tl-text">${esc(m.text)}</p>
         <div class="tl-tags">${m.tags.map(t=>`<span>#${esc(t)}</span>`).join('')}</div>
@@ -401,16 +406,47 @@ function renderList(){
             <button class="fade" data-act="fade" data-id="${m.id}">任其淡去</button>
             <button class="focus" data-act="focus" data-id="${m.id}">着重记忆</button>
             <button data-act="edit" data-id="${m.id}">编辑</button>
+            <button class="del" data-act="del" data-id="${m.id}">删除</button>
           </div>
         </div>
       </div>
     </div>`;
   }).join('');
-  if(over){
+  if(over && !selMode){
     html+=`<button class="list-more" type="button" data-act="toggle-more">${listShowAll?'收起（仅显示前 '+LIST_LIMIT+' 条）':'展开全部 · 共 '+list.length+' 条'}</button>`;
   }
-  $('#list').innerHTML=html;
+  const box=$('#list');
+  box.classList.toggle('sel-mode',selMode);
+  box.innerHTML=html;
+  updateOrgBar();
 }
+
+function updateOrgBar(){
+  const bar=$('#organizeBar');
+  if(!bar)return;
+  bar.hidden=!selMode;
+  const c=$('#orgSelCount');
+  if(c)c.textContent=String(selected.size);
+  const delBtn=bar.querySelector('[data-org="del"]');
+  if(delBtn){
+    if(!selected.size){ orgDelArmed=false; }
+    delBtn.classList.toggle('armed',orgDelArmed);
+    delBtn.innerHTML=orgDelArmed
+      ? ('再点一次确认删除 ('+selected.size+')')
+      : ('删除所选 (<span id="orgSelCount">'+selected.size+'</span>)');
+  }
+  const ob=$('#btnOrganize');
+  if(ob){
+    ob.classList.toggle('on',selMode);
+    ob.textContent=selMode?'完成':'整理';
+  }
+}
+function cleanupSelection(){
+  if(!W)return;
+  const ids=new Set(W.mems.map(m=>m.id));
+  Array.from(selected).forEach(id=>{if(!ids.has(id))selected.delete(id);});
+}
+function selectedIds(){ cleanupSelection(); return selected; }
 
 function renderSaveState(){
   const btn=$('#btnSave');
@@ -426,7 +462,7 @@ function renderSaveState(){
 
 function renderPalace(){
   $('#topName').textContent=W.name;
-  renderStats();renderRails();renderList();renderSaveState();
+  renderStats();renderRails();renderList();renderSaveState();updateOrgBar();
 }
 
 /* ============================================================
@@ -622,7 +658,19 @@ $('#roomRail').addEventListener('click',e=>{
 });
 
 $('#list').addEventListener('click',e=>{
-  const b=e.target.closest('[data-act]');if(!b)return;
+  const card=e.target.closest('.tl-item');
+  const b=e.target.closest('[data-act]');
+  if(selMode){
+    // 整理模式：点卡片任意位置即可勾选 / 取消（不会打开编辑）
+    const cid=(card&&card.getAttribute('data-id'))||(b&&b.getAttribute('data-id'));
+    if(cid){
+      if(selected.has(cid))selected.delete(cid);else selected.add(cid);
+      orgDelArmed=false;
+      renderList();
+    }
+    return;
+  }
+  if(!b)return;
   const act=b.getAttribute('data-act'),id=b.getAttribute('data-id');
   if(act==='toggle-more'){listShowAll=!listShowAll;renderList();return;}
   const m=W.mems.find(x=>x.id===id);if(!m)return;
@@ -640,7 +688,112 @@ $('#list').addEventListener('click',e=>{
     toast('已刻骨铭心');
   }else if(act==='edit'){
     openForm(id);
+  }else if(act==='del'){
+    openDeleteConfirm(id);
   }
+});
+
+/* ============================================================
+   整理模式：批量删除 / 改星级 / 移动房间 / 查找重复
+   ============================================================ */
+function openDeleteConfirm(id){
+  const m=W.mems.find(x=>x.id===id);if(!m)return;
+  openSheet(`
+    <div class="sheet-head"><h3>删除这段记忆？</h3><button class="close" data-act="close">×</button></div>
+    <div class="sub">删除后会立即保存，无法恢复。</div>
+    <div class="tl-body" style="box-shadow:none"><p class="tl-text" style="margin-bottom:0">${esc(m.text)}</p></div>
+    <div class="del-confirm-actions">
+      <button class="btn" style="border:1px solid var(--line);background:#fff;color:#85606c" data-act="close">取消</button>
+      <button class="btn" style="background:#c0556f;color:#fff;border:none;font-weight:600" data-act="del-confirm" data-id="${m.id}">删除</button>
+    </div>
+  `);
+}
+function openOrgRoomPicker(){
+  const ids=selectedIds();
+  if(!ids.size){toast('请先选择要整理的记忆');return;}
+  openSheet(`
+    <div class="sheet-head"><h3>移入房间</h3><button class="close" data-act="close">×</button></div>
+    <div class="sub">把选中的 ${ids.size} 条记忆放入：</div>
+    <div class="pick org-room-pick" id="orgRoomPick">${ROOMS.map(r=>`<button class="chip" type="button" data-org-room="${r.id}">${r.seal} ${r.name}</button>`).join('')}</div>
+  `);
+}
+function memNormText(t){
+  return String(t||'').toLowerCase().replace(/[\s，。,.、！？!?；;：:"'“”‘’（）()【】\[\]—\-…]/g,'');
+}
+function selectDuplicateMemories(){
+  const list=filtered();
+  const groups={};
+  list.forEach(m=>{
+    const k=memNormText(m.text);
+    if(!k||k.length<6)return;
+    (groups[k]=groups[k]||[]).push(m);
+  });
+  let added=0;
+  Object.keys(groups).forEach(k=>{
+    const arr=groups[k];
+    if(arr.length<2)return;
+    arr.sort((a,b)=>memTime(b)-memTime(a));
+    // 保留最新的一条，其余重复的勾选出来方便删除
+    arr.slice(1).forEach(m=>{ if(!selected.has(m.id)){ selected.add(m.id); added++; } });
+  });
+  if(!added){toast('当前列表里没有发现重复记忆');return;}
+  orgDelArmed=false;
+  renderList();
+  toast('已选中 '+added+' 条重复记忆（每组保留最新一条）');
+}
+function runOrgAction(act,btn){
+  const ids=selectedIds();
+  if(act==='all'){
+    filtered().forEach(m=>selected.add(m.id));
+    orgDelArmed=false;renderList();return;
+  }
+  if(act==='none'){
+    selected.clear();orgDelArmed=false;renderList();return;
+  }
+  if(act==='forgot'){
+    let n=0;
+    filtered().forEach(m=>{ if(Number(m.imp)===0 && !selected.has(m.id)){selected.add(m.id);n++;} });
+    if(!n&&!ids.size){toast('当前列表里没有被遗忘的记忆');return;}
+    orgDelArmed=false;renderList();return;
+  }
+  if(act==='dup'){ selectDuplicateMemories(); return; }
+  if(!ids.size){toast('请先选择要整理的记忆');return;}
+  if(act==='star0'||act==='star5'){
+    const v=act==='star5'?5:0;
+    W.mems.forEach(m=>{if(selected.has(m.id))m.imp=v;});
+    markDirty();renderPalace();
+    toast('已修改 '+ids.size+' 条，记得点“保存修改”');
+    return;
+  }
+  if(act==='move'){ openOrgRoomPicker(); return; }
+  if(act==='del'){
+    if(!orgDelArmed){
+      orgDelArmed=true;
+      if(btn){btn.classList.add('armed');btn.textContent='再点一次确认删除 ('+ids.size+')';}
+      return;
+    }
+    const n=ids.size;
+    W.mems=W.mems.filter(m=>!selected.has(m.id));
+    selected.clear();orgDelArmed=false;
+    markDirty();renderPalace();
+    toast('已删除 '+n+' 条记忆，正在保存…');
+    saveAll();
+  }
+}
+
+const orgBtnEl=$('#btnOrganize');
+if(orgBtnEl)orgBtnEl.addEventListener('click',()=>{
+  selMode=!selMode;
+  orgDelArmed=false;
+  if(!selMode)selected.clear();
+  renderPalace();
+  if(selMode)toast('点卡片勾选，可批量删除 / 改重要度 / 移房间');
+});
+
+const orgBarEl=$('#organizeBar');
+if(orgBarEl)orgBarEl.addEventListener('click',e=>{
+  const b=e.target.closest('[data-org]');if(!b)return;
+  runOrgAction(b.getAttribute('data-org'),b);
 });
 
 $('#btnAdd').addEventListener('click',()=>openForm(''));
@@ -680,10 +833,31 @@ sheet.addEventListener('click',e=>{
     }
     return;
   }
+  if(act==='del-confirm'){
+    const id=b.getAttribute('data-id');
+    if(id){
+      W.mems=W.mems.filter(x=>x.id!==id);
+      selected.delete(id);
+      markDirty();closeSheet();renderPalace();
+      toast('记忆已删除，正在保存…');
+      saveAll();
+    }
+    return;
+  }
   if(act==='leave-save'){saveAll().then(goSelect);return;}
   if(act==='leave-drop'){goSelect();return;}
 });
 sheet.addEventListener('click',e=>{
+  const rb=e.target.closest('[data-org-room]');
+  if(rb){
+    const room=rb.getAttribute('data-org-room');
+    const ids=selectedIds();
+    if(!ids.size){closeSheet();return;}
+    W.mems.forEach(m=>{if(selected.has(m.id))m.room=room;});
+    markDirty();closeSheet();renderPalace();
+    toast('已移动 '+ids.size+' 条记忆，记得点“保存修改”');
+    return;
+  }
   const b=e.target.closest('[data-pick]');if(!b)return;
   const key=b.getAttribute('data-pick'),v=b.getAttribute('data-v');
   sheet._draft[key]=isNaN(v)?v:+v;

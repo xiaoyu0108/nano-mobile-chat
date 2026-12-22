@@ -3945,7 +3945,7 @@
         else location.href = url;
     }
     function openMemory(){
-        var url = 'memory.html?chat=' + encodeURIComponent(chatId) + '&group=1&name=' + encodeURIComponent(group.name || '群聊');
+        var url = 'memory.html?v=20261222a&chat=' + encodeURIComponent(chatId) + '&group=1&name=' + encodeURIComponent(group.name || '群聊');
         if (window.parent !== window) window.parent.postMessage({ type:'openFullscreen', url:url, title:'记忆' }, '*');
         else location.href = url;
     }

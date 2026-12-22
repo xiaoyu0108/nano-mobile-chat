@@ -1016,16 +1016,22 @@
       exportedAt: new Date().toISOString(),
       apps: picked
     };
-    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = 'nano-appstore-' + Date.now() + '.json';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    var filename = 'nano-appstore-' + Date.now() + '.json';
+    var text = JSON.stringify(payload, null, 2);
     $exportModal.classList.remove('on');
+    if (window.NanoExport && NanoExport.file) {
+      NanoExport.file({ name: filename, text: text, preferShare: true });
+    } else {
+      var blob = new Blob([text], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
     toast('已导出 ' + picked.length + ' 个应用');
   });
 

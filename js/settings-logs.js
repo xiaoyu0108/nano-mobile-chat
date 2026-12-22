@@ -414,13 +414,18 @@
       }
       catch (e) { data = JSON.stringify({ logs: readLogs() }, null, 2); }
       try {
-        var blob = new Blob([data], { type: 'application/json' });
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'nano-api-logs-' + Date.now() + '.json';
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+        var filename = 'nano-api-logs-' + Date.now() + '.json';
+        if (window.NanoExport && NanoExport.file) {
+          window.NanoExport.file({ name: filename, text: data, preferShare: true });
+        } else {
+          var blob = new Blob([data], { type: 'application/json' });
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+        }
         toast('已导出');
       } catch (e) { toast('导出失败'); }
     });

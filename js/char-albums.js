@@ -712,7 +712,12 @@
   }
 
   function downloadJson(data, filename) {
-    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const text = JSON.stringify(data);
+    if (window.NanoExport && NanoExport.file) {
+      window.NanoExport.file({ name: filename, text: text, preferShare: true });
+      return;
+    }
+    const blob = new Blob([text], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename;

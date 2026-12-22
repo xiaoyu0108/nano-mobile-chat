@@ -887,7 +887,7 @@
                 if (navigator.canShare && navigator.share) {
                     var f = new File([text], filename, { type: 'text/plain' });
                     if (navigator.canShare({ files: [f] })) {
-                        navigator.share({ files: [f], title: filename }).then(function () { showToast('已导出'); }).catch(function () { showToast('已取消导出'); });
+                        navigator.share({ files: [f] }).then(function () { showToast('已导出'); }).catch(function () { showToast('已取消导出'); });
                         return;
                     }
                 }

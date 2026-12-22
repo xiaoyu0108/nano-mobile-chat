@@ -35,7 +35,7 @@
     <header class="top">
       <button class="back-btn" id="btnBack" aria-label="返回">‹</button>
       <div class="top-name" id="topName"></div>
-      <div class="top-right"></div>
+      <div class="top-right"><button class="organize-btn" id="btnOrganize" type="button">整理</button></div>
     </header>
 
     <section class="stats-card" id="statsCard"></section>
@@ -46,6 +46,21 @@
     </div>
 
     <div class="rail" id="roomRail"></div>
+
+    <div class="organize-bar" id="organizeBar" hidden>
+      <div class="org-row">
+        <button type="button" data-org="all">全选当前</button>
+        <button type="button" data-org="none">取消全选</button>
+        <button type="button" data-org="forgot">选中已遗忘</button>
+        <button type="button" data-org="dup">选中重复</button>
+      </div>
+      <div class="org-row">
+        <button type="button" data-org="star0">设为遗忘</button>
+        <button type="button" data-org="star5">设为牢记</button>
+        <button type="button" data-org="move">移入房间…</button>
+        <button type="button" data-org="del" class="danger">删除所选 (<span id="orgSelCount">0</span>)</button>
+      </div>
+    </div>
 
     <div class="bottom-actions">
       <button class="btn" id="btnAdd" type="button">＋ 存入记忆</button>
@@ -63,6 +78,6 @@
 <div class="toast" id="toast"></div>
 
 <script defer src="../js/mem-link.js?v=20261220c"></script>
-<script defer src="../js/memory palace.js?v=20261220b"></script>
+<script defer src="../js/memory palace.js?v=20261222a"></script>
 </body>
 </html>
