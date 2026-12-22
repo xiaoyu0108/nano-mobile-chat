@@ -8916,14 +8916,6 @@ async function generateSceneImage(opts) {
   }
   try {
     const allowComic = /(多格|分镜|漫画|四格|条漫|连环画|拼图|comic|manga|2koma|4koma|multiple views|split screen|storyboard|collage|filmstrip)/i.test(String(hasOverride ? scenePrompt : momentText));
-    const anyMale = (lockChars || []).some(function (c) {
-      return /(?:\bmale\b|\bboy\b|\bman\b|男生|男性|男人|少年)/i.test(String(c && c.prompt || ''));
-    });
-    const bodyNegative = anyMale ? '' : ', abs, muscular female, toned abs, six-pack abs, muscular woman';
-    const maleClothesNegative = (anyMale && !__allowExposure)
-      ? ', open shirt, open jacket, open clothes, unbuttoned, shirtless, topless, bare chest, exposed chest, abs, muscular, midriff'
-      : '';
-    const planNeg = planNegative ? (', ' + planNegative) : '';
     const url = await window.NanoImage.generate(prompt, {
       faceRef: faceRef,
       faceRefs: faceRefs,
@@ -8936,9 +8928,7 @@ async function generateSceneImage(opts) {
       useNaiTagApi: !!naiImage,
       // 只有用户明确要求漫画/多格时才放开；默认强制单张画面，避免 NAI 拼多格。
       allowComic: allowComic,
-      negative: naiImage ? (allowComic
-        ? 'text, watermark' + planNeg + maleClothesNegative
-        : 'text, watermark, comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence, 2koma, 4koma' + planNeg + bodyNegative + maleClothesNegative) : '',
+      negative: naiImage ? (planNegative || '') : '',
       nsfw: settings.nsfw === true
     });
     const fullPrompt = (window.NanoImage && window.NanoImage.lastPrompt) || prompt;

@@ -393,8 +393,8 @@
     labels = (labels || []).filter(Boolean);
     if (!labels.length) return '';
     var mapping = labels.map(function (n, i) { return '第' + (i + 1) + '张=' + n; }).join('，');
-    var note = '【锁脸 · 只锁五官】只锁定' + (labels.length > 1 ? '每个人的' : '') +
-      '五官、脸型、肤色、发色与发型；参考图里的姿势、头部角度、表情、服装、身材、位置、背景和构图都不要照搬，可以自由变化。';
+    var note = '【锁脸 · 只锁五官】锁脸参考始终使用设置里的锁脸图，不使用上一张生成图；只锁定' + (labels.length > 1 ? '每个人的' : '') +
+      '五官、脸型、肤色、发色与发型；视角、镜头、姿势、头部角度、表情、服装、身材、动作、位置、背景和场景都不要照搬参考图，必须按本次画面描述自由变化。';
     if (labels.length > 1) {
       note += '参考图对应：' + mapping + '；如果只提供一张左右/网格拼接图，就按从左到右、从上到下依次对应。画面里出现这些人时，每个人的脸必须分别与对应参考图一致，不能混合、互换或换成另一个人。';
     } else {
@@ -457,7 +457,7 @@
   function isSceneOnlyText(text) {
     var s = String(text || '');
     if (/(无人|空镜|只拍场景|只有风景|不要人物|没有人物|无人物)/.test(s)) return true;
-    var personCue = /(我|自己|人物|人像|脸|五官|自拍|全身|半身|特写|站|坐|躺|走|跑|笑|看镜头|穿|戴|抱|牵|回头|侧脸|男朋友|女朋友|男友|女友|老公|老婆|对象|恋人|伴侣|双人|两人|我们|一起|合照|合影|男生|女生|男孩|女孩|男人|女人|他|她)/;
+    var personCue = /(我|自己|人物|人像|脸|五官|自拍|全身|半身|特写|站|坐|躺|走|跑|笑|看镜头|穿|戴|抱|牵|回头|侧脸|男朋友|女朋友|男友|女友|老公|老婆|对象|恋人|伴侣|双人|两人|我们|一起|合照|合影|他|她)/;
     var sceneCue = /(夕阳|日落|天空|云|海|海浪|沙滩|街景|街道|咖啡|桌面|电脑|食物|美食|花|树|猫|狗|雨|雪|风景|山|湖|夜景|窗|房间|书|手机)/;
     return sceneCue.test(s) && !personCue.test(s);
   }
@@ -529,9 +529,10 @@
       if (/(无人|空镜|无人物|只拍场景|只有风景|不要人物|没有人物|不要画人)/.test(s)) return { scene: true, char: false, user: false };
       var hasUser = false, hasChar = false;
       if (persp === 'user') {
-        hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己|女生|女孩|女人|少女|美女|女方|妹子|姑娘|小姐姐/i.test(s)
+        // 不能按性别认定主体：用户可以是任何性别、角色也可以是任何性别。
+        hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己/i.test(s)
           || faceHasName(s, userNames);
-        hasChar = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她|男生|男孩|男人|少年|帅哥/i.test(s)
+        hasChar = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她/i.test(s)
           || faceHasName(s, charNames);
       } else {
         hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|对方|你|您/i.test(s) || faceHasName(s, userNames);
@@ -564,9 +565,9 @@
         if (perspective === 'user') {
           // 用户自己写的提示词：我/user/女生 = 用户；你/他/她/角色/名字 = 角色；双方同时出现才是双人。
           var uClean = text.replace(/(?:不要|禁止|别画|别出现|不能出现|不得出现|不想要|没有|排除|去掉)[^，,。；;]{0,14}/g, ' ');
-          var uCue = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己|女生|女孩|女人|少女|美女|女方|妹子|姑娘|小姐姐/i.test(uClean)
+          var uCue = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己/i.test(uClean)
             || faceHasName(uClean, userNames);
-          var cCue = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她|男生|男孩|男人|少年|帅哥/i.test(uClean)
+          var cCue = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她/i.test(uClean)
             || faceHasName(uClean, charNames);
           var uTogether = together || (uCue && cCue && /(和|与|跟|同框|一起)/.test(uClean));
           // 用户提示词里的「user」「char」也可能被当成普通单词，按主体词再兜底一次。
@@ -574,7 +575,7 @@
           else if (uCue) { userPresent = true; charPresent = false; }
           else if (cCue) { userPresent = false; charPresent = true; }
           else {
-            var personish = /(我|你|他|她|自己|人物|人像|脸|五官|男人|女人|男生|女生|男孩|女孩|单人|一人|两个人|自拍|全身|半身|特写|坐|站|躺|趴|走|跑|靠|抱|牵|吻|笑|看镜头|穿|戴|睡|醒|回头|背影)/.test(text);
+            var personish = /(我|你|他|她|自己|人物|人像|脸|五官|单人|一人|两个人|自拍|全身|半身|特写|坐|站|躺|趴|走|跑|靠|抱|牵|吻|笑|看镜头|穿|戴|睡|醒|回头|背影)/.test(text);
             if (personish) { userPresent = true; charPresent = false; }
             else { sceneOnly = true; userPresent = false; charPresent = false; }
           }

@@ -304,7 +304,7 @@
                     });
             });
         } else {
-            window.__chat.addMessage('right', textContent, timeStr, null, false, false, null, null, null, null, false, null, true, { textImage: true });
+            window.__chat.addMessage('right', textContent, timeStr, null, false, false, null, null, null, null, false, null, true, { textImage: true, desc: textContent, genPerspective: 'user' });
         }
         window.__chat.saveMessages();
         resetMedia();

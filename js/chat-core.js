@@ -1638,7 +1638,7 @@
             prompt += '- 发图必须有理由：只分享你此刻真实看到/正在做的事，先自然说清“为什么发”，再发图；不要为了发图而发图。生图不一定是自拍：也可以主动发夕阳、咖啡、电脑桌面、街角、食物、小狗小猫、窗边等日常随拍；发自拍时镜头角度要随机（仰拍/俯拍/侧拍/回头/过肩/对镜/半身/全身），不要每次都同一张正面自拍。对方在说情绪、认真话题时，绝对不要用自拍或无关照片回应；除非对方明确要，否则本轮不发图。\n';
             prompt += '- 照片里出现谁，由你的人设、关系阶段、所在位置和当下剧情决定，不要因为设置里有锁脸参考就硬画合照：异地/异国、隔着屏幕、线上聊天时，照片里不要出现用户本人（可以是你一个人，或你和当地朋友/同事/其他人的多人照）；只有你们真的在同一个地方（见面、旅行、线下相处）时，才可以出现你+用户的双人或多人同框。\n';
             prompt += '- [image:...] 的图片描述开头必须写清出场人物，格式固定为 `人物：...`，例如“人物：我一人”“人物：我和你”“人物：我和朋友A、朋友B”“人物：无人（只拍场景）”。只写这一刻真的会在画面里的人；后面再写画面、动作、镜头。\n';
-            prompt += '- 【人物主体铁律】每一张图必须单独重新确认主体，严禁沿用上一张/上一条提示词的人物：① 你发自己的照片（自拍/你的照片）写 `人物：我一人`，画面只能有你自己，必须参考你的锁脸图，禁止出现用户；② 对方要“我的照片/我/user/女生”或对方指定只拍 TA 时写 `人物：用户一人`，画面只能有用户本人，必须参考用户的锁脸图，禁止出现你或其他人；③ 对方要合照/我们/双方名字/他和我时写 `人物：我和你`，画面只能有你们两个，同时参考双方锁脸图/文字设定；④ 场景照写 `人物：无人`。写谁就只能画谁，绝不能把用户的脸画成你的脸或反过来，也不能主体错乱。\n';
+            prompt += '- 【人物主体铁律】每一张图必须单独重新确认主体，严禁沿用上一张/上一条提示词的人物：① 你发自己的照片（自拍/你的照片）写 `人物：我一人`，画面只能有你自己，必须参考你的锁脸图，禁止出现用户；② 对方要“我的照片/我/user/用户的名字”或对方指定只拍 TA 时写 `人物：用户一人`，画面只能有用户本人，必须参考用户的锁脸图，禁止出现你或其他人；③ 对方要合照/我们/双方名字/他和我时写 `人物：我和你`，画面只能有你们两个，同时参考双方锁脸图/文字设定；④ 场景照写 `人物：无人`。写谁就只能画谁，绝不能把用户的脸画成你的脸或反过来，也不能主体错乱。注意：用户和角色都可能是任何性别，禁止默认用户是女生、角色是男生，也不要擅自给人物加肌肉/暴露装扮。\n';
             prompt += '- 对方明确要带具体画面的照片（合照/合影/同框/指定穿搭、动作、场景/指定拍“我”或“你/他”的照片）时，必须输出一个和请求对应的 [image:...] 标签走生图，不能用 [album:] 相册里不相干的照片代替；只有你主动报备日常、或对方只是泛泛要照片时才可用相册。\n';
             prompt += '- 对方明确要照片/自拍/看看你时，本轮必须输出一个和请求相关的 [image:...] 标签，不能只口头说“发了/给你看/发过去了”。\n';
         }
@@ -2053,12 +2053,12 @@
         prompt += '放在整条回复的最后（正文、卡片、心愫、特殊格式全部写完之后），单独输出一行，格式固定为 [heart:此刻印象||心声独白]（若下面还有「附加板块」要求，则在这一行之后继续输出板块）：\n';
         prompt += '- 此刻印象：0-30字，第三人称电影感画面，写你此刻在哪、穿什么、在做什么动作。' +
             (gender && gender !== '未知' ? ('（你性别' + gender + '，但文字里不要写出性别字）') : '') +
-            '。【严禁】以“男/女/他/她/男人/女人/男的/女的”等性别或人称词开头或作前缀（例如绝不能写“男靠在窗边”“女穿着衬衫”），必须直接以画面开头，例如“坐在窗边，白衬衫微敞，指尖轻叩桌面”。不要用关联词。【严禁】霸总/AI 网文腔的生理特写：低吼、揉碎、掐腰、红着眼、哑声、眸色一沉、危险地眯眼、喉结滚动等，也不要写身体部位特写或性暗示。\n';
+            '。【严禁】以“男/女/他/她/男人/女人/男的/女的”等性别或人称词开头或作前缀（例如绝不能写“男靠在窗边”“女穿着衬衫”），必须直接以画面开头，例如“坐在窗边，白衬衫扣得整齐，指尖轻叩桌面”。不要用关联词。【严禁】霸总/AI 网文腔的生理特写：低吼、揉碎、掐腰、红着眼、哑声、眸色一沉、危险地眯眼、喉结滚动等，也不要写身体部位特写或性暗示。\n';
         prompt += '- 心声独白：用第一人称"我"写，必须写 60 字以上，写你发出上面这轮消息时真实的心理活动，像随手记的私人日记：平实、口语化，可以有跳跃、迟疑、反问、自嘲。禁止出现AI、模型、助手、系统等词；不要追求文采，越像普通人心里随口想的话越好。\n';
         prompt += '- 【心声独白 · 禁止咯噔文学】不要用“突然/忽然/猛地/刹那间”制造戏剧化转折，不要写“心里一下子就空了/凉了/明白了”“全世界都安静了”“空气突然安静”“心口一紧”“原来……”“那一刻我懂了”这类一惊一乍、故作深情的句子。就用平实的话把真实的念头讲清楚，不煽情、不升华、不总结。\n';
         prompt += '- 【心声独白 · 去油腻、去 AI 八股】遵守前面的全局红线：不写霸总/占有欲/命令式索抱索亲，不写“别怕、有我在、我听见了、我记住了、我接住你、我接着你、我都听着呢、刺我”这类套话，不写露骨或性暗示；心声是普通人真实的私下念头，不是霸总独白，也不是讨好型舔狗。\n';
         prompt += '- 示例（只说明格式与结构，内容必须结合本轮对话和你的设定重新写，绝不能照抄，每轮此刻印象都要不同）：\n';
-        prompt += '  [heart:坐在窗边，白衬衫微敞，指尖轻叩桌面||字打了又删，最后还是发出去了。发完有点后悔，怕显得太黏人，又觉得算了，反正我想说的就是这个。也不知道对方会怎么回，先这样吧。]\n';
+        prompt += '  [heart:坐在窗边，白衬衫扣得整齐，指尖轻叩桌面||字打了又删，最后还是发出去了。发完有点后悔，怕显得太黏人，又觉得算了，反正我想说的就是这个。也不知道对方会怎么回，先这样吧。]\n';
         prompt += '- 注意：无论你是哪个国家的人，心声手记（此刻印象与心声独白）**一律用中文**输出。\n';
         prompt += '- 文风：清爽自然、平实口语。拒绝无病呻吟，拒绝堆砌形容词，拒绝“咯噔”式的戏剧化抒情。像真实的私人日记，偶尔跳跃或迟疑，不要总结性发言。\n';
         prompt += '- 心声自查：①有没有出现上面的禁词/霸总腔？②有没有替对方说话或脑补对方的反应？③是不是在无病呻吟、堆形容词或做总结？只要有一条就删掉重写。\n';
@@ -2322,6 +2322,8 @@
     let messageIdCounter = 0;
     let isProcessingApi = false;
     const bgImageInFlight = new Set();   // 正在后台生成的图片占位消息 id
+    const bgImageAbort = new Map();      // 每个后台生图的中止控制器 / 重roll 前快照
+    let currentDirectImageAbort = null;  // 用户直接“画一张…”时的生图中止控制
     let quoteTargetId = null;
     let currentTurn = 0;
     let pendingTurnThink = '';
@@ -5828,6 +5830,18 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 const lb = document.createElement('div');
                 lb.className = 'image-bubble image-loading ' + type;
                 lb.innerHTML = '<div class="img-spinner"></div><span>正在生成图片…</span>';
+                const abortBtn = document.createElement('button');
+                abortBtn.type = 'button';
+                abortBtn.className = 'img-abort-btn';
+                abortBtn.textContent = '中止';
+                abortBtn.style.cssText = 'margin-top:2px;padding:4px 14px;border-radius:999px;border:1px solid rgba(0,0,0,.12);background:rgba(255,255,255,.78);color:#555;font-size:11px;font-weight:600;cursor:pointer;';
+                abortBtn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    abortBtn.disabled = true;
+                    abortBtn.textContent = '正在中止…';
+                    abortBackgroundImage(rowId);
+                });
+                lb.appendChild(abortBtn);
                 content.appendChild(lb);
             } else if (imageData && ((imageData.urls && imageData.urls.length) || imageData.url)) {
                 const urls = (imageData.urls && imageData.urls.length)
@@ -6475,14 +6489,24 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             try { if (window.NanoSaveImage) { NanoSaveImage.warm(ivCurrentSrc); ivList.forEach(function (u) { NanoSaveImage.warm(u); }); } } catch (e) {}
             setIvNav(ivList.length > 1);
             const msg = ivCurrentMsgId ? messages.find(x => x.id === ivCurrentMsgId) : null;
-            ivCurrentPrompt = (msg && msg.imageData && (msg.imageData.genPrompt || msg.imageData.desc)) || '';
+            const mdata = msg && msg.imageData ? msg.imageData : null;
+            if (mdata) {
+                const rawDesc = String(mdata.desc || '').trim();
+                // 上传的普通图片只有占位描述“图片/照片”，不是生图提示词，不能拿来重roll。
+                const placeholderDesc = !rawDesc || /^(?:图片|照片|相册|闪照|实况|视频|表情包)$/.test(rawDesc);
+                ivCurrentPrompt = mdata.genPrompt
+                    || (!mdata.album && !placeholderDesc && msg.type === 'left' ? rawDesc : '')
+                    || '';
+            } else {
+                ivCurrentPrompt = '';
+            }
         }
         const rerollBtn = document.getElementById('ivReroll');
         // 只有「单图（或文字图）且能拿到生图提示词」时才显示重roll（多图整体重roll无意义）
         if (rerollBtn) rerollBtn.style.display = (!opts.flash && ivCurrentPrompt && ivList.length <= 1) ? 'flex' : 'none';
         const viewBtn = document.getElementById('ivView');
-        // 没有消息 ID（例如分享卡片图）时没有可查看/编辑的提示词；闪照不提供任何保存/查看入口。
-        if (viewBtn) viewBtn.style.display = (!opts.flash && ivCurrentMsgId) ? 'flex' : 'none';
+        // 没有消息 ID 或没有可用提示词（例如用户上传的原图）时，不显示查看提示词。
+        if (viewBtn) viewBtn.style.display = (!opts.flash && ivCurrentMsgId && ivCurrentPrompt) ? 'flex' : 'none';
         const dlBtn = document.getElementById('ivDownload');
         if (dlBtn) dlBtn.style.display = opts.flash ? 'none' : 'flex';
         let cap = document.getElementById('ivCaption');
@@ -6626,7 +6650,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             desc.textContent = (mode === 'view'
                 ? '可以查看并修改提示词；点「重roll」按新提示词重新生成，点「取消」退出编辑。'
                 : '可以修改提示词后再重roll，也可以不改直接重roll。')
-                + ' 主体规则：写「我/user/女生」= 只画你本人并参考你的锁脸图；写「角色的名字/他/你」= 只画角色；写「我们/合照/双方名字/他和我」= 双人合照并参考双方锁脸图。';
+                + ' 主体规则：写「我/user/你的名字」= 只画你本人并参考你的锁脸图；写「角色的名字/他/她/你」= 只画角色；写「我们/合照/双方名字/他和我」= 双人合照并参考双方锁脸图。用户和角色不限定性别。';
         }
         openIvSheet('ivRerollSheet');
     }
@@ -6904,6 +6928,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         try { window.dispatchEvent(new Event('nanoAbortGeneration')); } catch (e) {}
         try { if (currentChatAbort) currentChatAbort.abort(); } catch (e) {}
         currentChatAbort = null;
+        try { if (currentDirectImageAbort) currentDirectImageAbort.abort(); } catch (e) {}
+        currentDirectImageAbort = null;
         if (currentChatAbortTimer) { clearTimeout(currentChatAbortTimer); currentChatAbortTimer = null; }
         try { clearChatRequest(); } catch (e) {}
         try { chatPendingSet(false); } catch (e) {}
@@ -7071,12 +7097,25 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     async function regenerateChatImage(msgId, overridePrompt) {
         const msg = messages.find(m => m.id === msgId);
         if (!msg) return;
-        const prevPersp = (msg.imageData && msg.imageData.genPerspective === 'user') ? 'user' : 'char';
+        const prevPersp = (msg.imageData && msg.imageData.genPerspective === 'user') ? 'user'
+            : ((msg.imageData && msg.imageData.textImage && msg.type === 'right') ? 'user' : 'char');
         // 用户在重roll里改写了提示词：这段提示词是用户视角（我=user，你/他/她=char）。
         const perspective = overridePrompt ? 'user' : prevPersp;
         const prevOverride = msg.imageData && msg.imageData.genSubjectOverride ? msg.imageData.genSubjectOverride : null;
         const subjectOverride = overridePrompt ? null : prevOverride;
-        const raw = overridePrompt || (msg.imageData && (msg.imageData.genPrompt || msg.imageData.desc)) || '图片';
+        const raw = overridePrompt
+            || (msg.imageData && (msg.imageData.genPrompt || msg.imageData.desc))
+            || ((msg.imageData && msg.imageData.textImage) ? (msg.text || '') : '')
+            || '图片';
+        // 重roll 前保存旧画面/文字图，点中止时原样恢复，不会把原来的图弄丢。
+        const hasRealPrev = !!(msg.imageData && !msg.imageData.loading && (msg.imageData.url || msg.imageData.textImage || (msg.imageData.urls && msg.imageData.urls.length)));
+        const snapshot = hasRealPrev ? {
+            isImage: !!msg.isImage,
+            text: msg.text || '',
+            imageData: Object.assign({}, msg.imageData)
+        } : null;
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        bgImageAbort.set(String(msgId), { ctrl: ctrl, snapshot: snapshot, removeOnAbort: !snapshot });
         // 重roll不走 generateImage（会弹底部“正在输入”并阻塞聊天）：
         // 直接在原相框里显示加载动画，后台调用生图 API，生成完原地替换。
         msg.isImage = true;
@@ -7085,7 +7124,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         if (subjectOverride) msg.imageData.genSubjectOverride = subjectOverride;
         renderMessages('keep');
         saveMessages();
-        startBackgroundImage(msgId, raw, raw, { perspective: perspective, subjectOverride: subjectOverride });
+        startBackgroundImage(msgId, raw, raw, { perspective: perspective, subjectOverride: subjectOverride, controller: ctrl });
     }
 
     // 只替换一行的 DOM，用于图片占位完成后原地更新，避免整页重绘导致滚动位置跳动。
@@ -7113,19 +7152,41 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         }
     }
 
+    function makeImageAbortError() {
+        try { return new DOMException('已中止生图', 'AbortError'); }
+        catch (e) { const er = new Error('已中止生图'); er.name = 'AbortError'; return er; }
+    }
+    function abortBackgroundImage(msgId) {
+        const key = String(msgId);
+        const meta = bgImageAbort.get(key);
+        if (meta && meta.ctrl) {
+            try { meta.ctrl.abort(); } catch (e) {}
+        }
+    }
     // 后台生图：先插入占位气泡，图片生成完再原地替换；不占用 isProcessingApi，
-    // 所以生图慢的时候用户仍然可以继续发消息。
+    // 所以生图慢的时候用户仍然可以继续发消息，也可以点「中止」取消本次生图。
     async function startBackgroundImage(msgId, desc, genPrompt, imgOpts) {
-        if (bgImageInFlight.has(String(msgId))) return;
+        const key = String(msgId);
+        if (bgImageInFlight.has(key)) return;
         imgOpts = imgOpts || {};
         const perspective = imgOpts.perspective === 'user' ? 'user' : 'char';
-        bgImageInFlight.add(String(msgId));
+        let meta = bgImageAbort.get(key);
+        if (!meta) {
+            meta = { ctrl: (typeof AbortController !== 'undefined') ? new AbortController() : null, snapshot: null, removeOnAbort: true };
+            bgImageAbort.set(key, meta);
+        }
+        if (imgOpts.controller && !meta.ctrl) meta.ctrl = imgOpts.controller;
+        const controller = meta.ctrl;
+        const signal = controller ? controller.signal : null;
+        bgImageInFlight.add(key);
         try {
             const promptText = buildImagePrompt(genPrompt || desc, {
                 perspective: perspective,
                 subjectOverride: imgOpts.subjectOverride || null
             });
-            const url = await generateImageRaw(promptText);
+            if (signal && signal.aborted) throw makeImageAbortError();
+            const url = await generateImageRaw(promptText, { signal: signal });
+            if (signal && signal.aborted) throw makeImageAbortError();
             if (!url) throw new Error('生图接口未返回图片');
             const msg = findMessageById(msgId);
             if (!msg) return;
@@ -7136,6 +7197,29 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             saveMessages();
             refreshMessageRow(msgId);
         } catch (e) {
+            const aborted = (e && e.name === 'AbortError') || (signal && signal.aborted);
+            if (aborted) {
+                const msg = findMessageById(msgId);
+                if (msg) {
+                    if (meta.snapshot) {
+                        msg.isImage = meta.snapshot.isImage;
+                        msg.text = meta.snapshot.text;
+                        msg.imageData = meta.snapshot.imageData;
+                        saveMessages();
+                        refreshMessageRow(msgId);
+                    } else {
+                        const idx = messages.findIndex(function (x) { return String(x && x.id) === key; });
+                        if (idx >= 0) messages.splice(idx, 1);
+                        try {
+                            const row = messageContainer.querySelector('.message-row[data-id="' + key + '"]');
+                            if (row && row.parentNode) row.parentNode.removeChild(row);
+                        } catch (err) {}
+                        saveMessages();
+                    }
+                }
+                try { if (typeof showToast === 'function') showToast('已中止生图'); } catch (err) {}
+                return;
+            }
             const msg = findMessageById(msgId);
             if (!msg) return;
             msg.isImage = true;
@@ -7152,7 +7236,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             saveMessages();
             refreshMessageRow(msgId);
         } finally {
-            bgImageInFlight.delete(String(msgId));
+            bgImageInFlight.delete(key);
+            bgImageAbort.delete(key);
         }
     }
 
@@ -7163,9 +7248,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 if (!m || !m.imageData || !m.imageData.loading) return;
                 if (bgImageInFlight.has(String(m.id))) return;
                 const desc = m.imageData.desc || m.imageData.genPrompt || '一张自然、真实的生活照';
+                const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+                bgImageAbort.set(String(m.id), { ctrl: ctrl, snapshot: null, removeOnAbort: true });
                 startBackgroundImage(m.id, desc, m.imageData.genPrompt || desc, {
                     perspective: m.imageData.genPerspective === 'user' ? 'user' : 'char',
-                    subjectOverride: m.imageData.genSubjectOverride || null
+                    subjectOverride: m.imageData.genSubjectOverride || null,
+                    controller: ctrl
                 });
             });
         } catch (e) {}
@@ -12404,7 +12492,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         const userNames = [userNameFull, (cu && cu.nick) || ''].filter(function (x, i, a) { return x && x !== '用户' && a.indexOf(x) === i; });
         const portraitish = /(自拍|人像|肖像|正脸|侧脸|全身照|半身照|写真|合影|挂着|穿着|裙子|西装|校服|睡衣|对镜拍|selfie|portrait)/i.test(s);
         const sceneish = /(夕阳|日落|日出|天空|云|咖啡|电脑|键盘|桌面|书桌|街|路|花|树|海|山|夜景|窗|雨|食物|早餐|午餐|晚餐|蛋糕|奶茶|小狗|猫|宠物|日常|随手拍|角落|风景|房间|床|灯|地铁|公交|车站|校园|办公室)/i.test(s);
-        const personish = /(我|你|他|她|自己|人物|人像|脸|五官|男人|女人|男生|女生|男孩|女孩|单人|一人|两个人|自拍|全身|半身|特写|坐|站|躺|趴|走|跑|靠|抱|牵|吻|笑|看镜头|穿|戴|睡|醒|回头|背影|user|char)/i.test(s);
+        const personish = /(我|你|他|她|自己|人物|人像|脸|五官|单人|一人|两个人|自拍|全身|半身|特写|坐|站|躺|趴|走|跑|靠|抱|牵|吻|笑|看镜头|穿|戴|睡|醒|回头|背影|user|char)/i.test(s);
         const markerM = s.match(/(?:^|[\n。；;])\s*(?:【)?人物(?:】)?\s*[：:]\s*([^\n。；;]+)/);
         const marker = markerM ? String(markerM[1] || '').trim() : '';
 
@@ -12414,9 +12502,10 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             }
             let hasChar = false, hasUser = false;
             if (persp === 'user') {
-                hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己|女生|女孩|女人|少女|美女|女方|妹子|姑娘|小姐姐/i.test(who)
+                // 不能按性别认定主体：用户可以是任何性别、角色也可以是任何性别。
+                hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己/i.test(who)
                     || imgHasName(who, userNames);
-                hasChar = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她|男生|男孩|男人|少年|帅哥/i.test(who)
+                hasChar = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她/i.test(who)
                     || imgHasName(who, charNames);
             } else {
                 hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|对方|你|您/i.test(who) || imgHasName(who, userNames);
@@ -12438,11 +12527,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         if (perspective === 'user') {
             const cleanReq = s.replace(/(你)?(帮我|给我|替我|为我|让我|告诉我|问我|发给我|传给我|拍给我|分享给我)/g, ' ')
                 .replace(/(?:不要|禁止|别画|别出现|不能出现|不得出现|不想要|没有|排除|去掉)[^，,。；;]{0,14}/g, ' ');
-            const uCue = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己|女生|女孩|女人|少女|美女|女方|妹子|姑娘|小姐姐/i.test(cleanReq)
+            // 只按名字 / 我 / user 判断用户主体；性别词（女生/男生等）不再默认绑定 user 或 char。
+            const uCue = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己/i.test(cleanReq)
                 || imgHasName(cleanReq, userNames);
-            const cCue = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她|男生|男孩|男人|少年|帅哥/i.test(cleanReq)
+            const cCue = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她/i.test(cleanReq)
                 || imgHasName(cleanReq, charNames);
-            // 只说“我/用户/女生”时 charPresent 必须为 false；反过来写“他/名字/你”才画角色。
+            // 只写“我/用户/名字”时 charPresent 必须为 false；反过来写“他/她/角色名字/你”才画角色。
             const together = /(我们|咱们|我俩|两人|两个人|双人|合照|合影|同框|一起|和我|和用户|和他|和她|和你|你和我|我和你|他和我|我和他|她和我|我和她)/.test(cleanReq)
                 || (uCue && cCue && /(和|与|跟|同框|一起)/.test(cleanReq));
             explicit = !!(uCue || cCue || together);
@@ -12564,11 +12654,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         try {
             const fr = getChatSetting('faceRef', '');
             if (fr && fr.trim() && !sceneOnly && (charPresent || userPresent)) {
-                faceNote = '【锁脸说明】提供的人物参考图只用于保持对应人物的长相（五官、脸型、肤色、发色）一致；请完全忽略参考图的姿势、角度、表情、背景与构图。'
+                faceNote = '【锁脸说明】参考图始终使用设置里的锁脸参考（不使用上一张生成图），只用于保持对应人物的五官、脸型、肤色、发色一致；请完全忽略参考图的姿势、角度、表情、服装、背景与构图。'
                     + (hasShot
                         ? '镜头按画面描述里的景别和机位来，不要额外改成参考图的正面机位。'
                         : '锁脸只锁五官，不锁视角：每一张都从平视、仰拍、俯拍、侧拍、回头、过肩、对镜自拍、近景/半身/全身/特写里随机换一种，不要一直用参考图的正面机位。')
-                    + '参考图里的服装不要照搬，按当前画面描述或人设里的服装来画；允许任意姿态、情绪与光线，保持自然、动态。';
+                    + '服装、动作、姿势、表情、背景和场景都必须按本次画面描述重新生成，可以完全不同，不要照搬参考图。';
             }
         } catch (e) {}
         const angleNote = '【镜头随机】不要每张都正面平视：从仰拍、俯拍、侧拍、回头、过肩、对镜自拍、近景、半身、全身、特写里随机选择；姿势、表情、背景可以变化，但人物外貌、发型、配饰和当前场景里的服装不要变。';
@@ -12675,7 +12765,16 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         }
     }
 
-    async function generateImageRaw(prompt) {
+    async function generateImageRaw(prompt, opts) {
+        opts = opts || {};
+        const signal = opts.signal || null;
+        const checkAborted = function () {
+            if (signal && signal.aborted) {
+                try { const e = new DOMException('已中止生图', 'AbortError'); throw e; }
+                catch (err) { if (err && err.name === 'AbortError') throw err; const e2 = new Error('已中止生图'); e2.name = 'AbortError'; throw e2; }
+            }
+        };
+        checkAborted();
         const config = await getApiConfig();
         const imgUrl = config && (config.imgUrl || '').trim();
         const imgKey = config && (config.imgKey || '').trim();
@@ -12759,9 +12858,9 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         if (hasFace) {
             refs = (faceRefs.length ? faceRefs : [faceRef]).filter(function (x) { return !!x; });
             // 普通单人图也要明确告诉模型“保持参考图长相”，否则很多网关只把参考图当装饰。
-            if (!/(锁脸|参考图是|保持.{0,8}脸)/.test(prompt)) {
-                prompt += '\n【锁脸】必须严格按照参考图保持人物五官、脸型、发型和肤色一致，不要换脸或生成另一个人。';
-            }
+        if (!/(锁脸|参考图是|保持.{0,8}脸)/.test(prompt)) {
+            prompt += '\n【锁脸】只锁定参考图人物的五官、脸型、发型和肤色；视角、镜头、服装、动作、姿势、表情、背景和场景全部按本次画面描述变化，不要照搬参考图。';
+        }
             body.prompt = prompt;
             // 兼容不同中转站的图生图字段：单图字段给拼接图，数组字段给两张独立参考图。
             body.image = faceRef;
@@ -12793,7 +12892,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     faceRefs: refs,
                     characters: lockChars,
                     singleScene: true,
-                    nsfw: false
+                    nsfw: false,
+                    signal: signal || undefined
                 });
                 return await registerImage(u);
             } catch (e) {
@@ -12825,10 +12925,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                         const fname = dataRefs.length > 1 ? (idx === 0 ? 'reference-user.png' : 'reference-char.png') : 'face.png';
                         fd.append('image', new Blob([u8], { type: mime }), fname);
                     });
+                    checkAborted();
                     const editResp = await fetch(baseUrl + '/images/edits', {
                         method: 'POST',
                         headers: { 'Authorization': 'Bearer ' + imgKey },
-                        body: fd
+                        body: fd,
+                        signal: signal || undefined
                     });
                     if (!editResp.ok) return '';
                     const ed = await editResp.json();
@@ -12836,6 +12938,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     if (eitem && eitem.url) return eitem.url;
                     if (eitem && eitem.b64_json) return 'data:image/png;base64,' + eitem.b64_json;
                 } catch (e) {
+                    if ((e && e.name === 'AbortError') || (signal && signal.aborted)) throw e;
                     console.warn('[Image] 锁脸图生图失败:', e && e.message);
                 }
                 return '';
@@ -12849,6 +12952,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (edited) return await registerImage(edited);
         }
 
+        checkAborted();
         let response;
         try {
             response = await fetch(baseUrl + '/images/generations', {
@@ -12857,9 +12961,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     'Authorization': 'Bearer ' + imgKey,
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify(body)
+                body: JSON.stringify(body),
+                signal: signal || undefined
             });
         } catch (e) {
+            if ((e && e.name === 'AbortError') || (signal && signal.aborted)) throw e;
             throw new Error(e && e.message ? e.message : '生图请求失败');
         }
         if (!response.ok) {
@@ -12884,9 +12990,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         let wasActive = false;
         try { wasActive = !!(typingIndicator && typingIndicator.classList.contains('active')); } catch (e) {}
         if (!wasActive) { try { showTyping(); } catch (e) {} }
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        currentDirectImageAbort = ctrl;
         try {
-            return await generateImageRaw(prompt);
+            return await generateImageRaw(prompt, { signal: ctrl ? ctrl.signal : undefined });
         } finally {
+            if (currentDirectImageAbort === ctrl) currentDirectImageAbort = null;
             if (!wasActive) { try { hideTyping(); } catch (e) {} }
         }
     }
@@ -15808,7 +15917,9 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 turnImageSent = true;
                 const msgId = row && row.dataset ? row.dataset.id : '';
                 if (msgId) {
-                    setTimeout(function () { startBackgroundImage(msgId, desc, desc, { perspective: perspective, subjectOverride: subjectOverride }); }, 0);
+                    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+                    bgImageAbort.set(String(msgId), { ctrl: ctrl, snapshot: null, removeOnAbort: true });
+                    setTimeout(function () { startBackgroundImage(msgId, desc, desc, { perspective: perspective, subjectOverride: subjectOverride, controller: ctrl }); }, 0);
                 }
                 return;
             }

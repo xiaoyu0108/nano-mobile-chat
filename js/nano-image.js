@@ -1,5 +1,46 @@
 (function () {
     'use strict';
+    function abortError() {
+        try { return new DOMException('已中止生图', 'AbortError'); }
+        catch (e) { var err = new Error('已中止生图'); err.name = 'AbortError'; return err; }
+    }
+    function isAbortError(e) {
+        return !!(e && (e.name === 'AbortError' || /abort|中止/i.test(String(e.message || ''))));
+    }
+    function throwIfAborted(signal) {
+        if (signal && signal.aborted) throw abortError();
+    }
+    // 只保留面部区域作为参考：把设置里的锁脸参考图裁成脸部方块再发给生图接口，
+    // 避免模型把参考图里的姿势、衣服、背景、构图一起照搬，做到“只锁五官”。
+    var faceCropCache = {};
+    function cropFaceRefToFace(src) {
+        return new Promise(function (resolve) {
+            try {
+                src = String(src || '');
+                if (!/^data:image\//i.test(src)) { resolve(src); return; }
+                if (faceCropCache[src]) { resolve(faceCropCache[src]); return; }
+                var img = new Image();
+                img.onload = function () {
+                    try {
+                        var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+                        if (!w || !h) { resolve(src); return; }
+                        var side = Math.max(64, Math.round(Math.min(w, h) * 0.64));
+                        var sx = Math.max(0, Math.round((w - side) / 2));
+                        var sy = Math.max(0, Math.min(h - side, Math.round(h * 0.38 - side / 2)));
+                        var c = document.createElement('canvas');
+                        c.width = side; c.height = side;
+                        var ctx = c.getContext('2d');
+                        ctx.drawImage(img, sx, sy, side, side, 0, 0, side, side);
+                        var out = c.toDataURL('image/jpeg', 0.92);
+                        faceCropCache[src] = out;
+                        resolve(out);
+                    } catch (e) { resolve(src); }
+                };
+                img.onerror = function () { resolve(src); };
+                img.src = src;
+            } catch (e) { resolve(src); }
+        });
+    }
     function readLocal() {
         try {
             var raw = localStorage.getItem('nano_api_config');
@@ -636,9 +677,13 @@
                 var usr = opts.characterOnly
                     ? ('人物外貌设定：\n' + src)
                     : ((castLines ? ('人物设定：\n' + castLines + '\n') : '') + '画面描述：\n' + src);
+                var extSignal = opts && opts.signal;
+                throwIfAborted(extSignal);
                 var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
                 var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 12000) : null;
                 var resp;
+                function onExtAbort() { try { if (ctrl) ctrl.abort(); } catch (e) {} }
+                if (extSignal && extSignal.addEventListener) extSignal.addEventListener('abort', onExtAbort, { once: true });
                 try {
                     resp = await fetch(base + '/chat/completions', {
                         method: 'POST',
@@ -650,10 +695,11 @@
                             temperature: 0.3,
                             stream: false
                         }),
-                        signal: ctrl ? ctrl.signal : undefined
+                        signal: ctrl ? ctrl.signal : (extSignal || undefined)
                     });
                 } finally {
                     if (timer) clearTimeout(timer);
+                    try { if (extSignal && extSignal.removeEventListener) extSignal.removeEventListener('abort', onExtAbort); } catch (e) {}
                 }
                 if (resp && resp.ok) {
                     var data = await resp.json();
@@ -667,7 +713,9 @@
                     if (text && /[a-z]/i.test(text)) return text.slice(0, 1200);
                 }
             }
-        } catch (e) {}
+        } catch (e) {
+            if (isAbortError(e) || (opts && opts.signal && opts.signal.aborted)) throw abortError();
+        }
         return localTags(src);
     }
 
@@ -727,8 +775,11 @@
                 : (/女|女生|女孩|女性|女人|少女|\bfemale\b|\bgirl\b|\bwoman\b/i.test(raw) ? 'female' : '');
             var tags = '';
             try {
-                tags = /[\u3400-\u9fff]/.test(raw) ? await rewriteForNai(raw, { characterOnly: true, useNaiTagApi: useTagApi }) : raw;
-            } catch (e) { tags = ''; }
+                tags = /[\u3400-\u9fff]/.test(raw) ? await rewriteForNai(raw, { characterOnly: true, useNaiTagApi: useTagApi, signal: opts && opts.signal }) : raw;
+            } catch (e) {
+                if (isAbortError(e) || (opts && opts.signal && opts.signal.aborted)) throw abortError();
+                tags = '';
+            }
             tags = cleanCharacterTags(String(tags || '').trim(), !!(c && c.keepActions));
             if (!tags || /[\u3400-\u9fff]/.test(tags)) tags = characterTags(raw) || raw;
             if (!asksExposureInText(raw)) tags = stripExposureTags(tags);
@@ -804,6 +855,7 @@
     }
     async function generate(prompt, opts) {
         opts = opts || {};
+        throwIfAborted(opts.signal);
         var baseCfg = await getConfig();
         var cfg = opts && opts.overrideConfig ? Object.assign({}, baseCfg || {}, opts.overrideConfig) : baseCfg;
         if (!cfg) throw new Error('未配置 API');
@@ -876,7 +928,7 @@
             if (isNai) {
                 // 关键：中文外貌先在生成前用主文本模型逐角色改写，不能只用本地词表。
                 // 否则 user 的「棕色头发」会被译成红发、char 的「满耳耳钉」会整条丢失。
-                try { cast = await rewriteCastForNai(cast, { useNaiTagApi: useNaiTagApi }); } catch (e) {}
+                try { cast = await rewriteCastForNai(cast, { useNaiTagApi: useNaiTagApi, signal: opts.signal }); } catch (e) { if (isAbortError(e) || (opts.signal && opts.signal.aborted)) throw abortError(); }
                 opts.characters = cast;
                 finalPrompt = syncCastComposition(stripCastAppearance(finalPrompt, cast.length, v4Cast), cast);
             } else if (finalPrompt.indexOf('【人物设定 · 严格对应') < 0) {
@@ -889,7 +941,6 @@
             if (isNai) {
                 finalPrompt = stripMultiPanelTags(finalPrompt);
                 finalPrompt = collapseSceneTimeTags(finalPrompt);
-                negative = mergePrompt(negative, 'comic panel, split screen, multiple views, multiple scenes, collage, montage, storyboard, panel layout, filmstrip, sequence');
             } else if (finalPrompt.indexOf('【单张画面】') < 0) {
                 finalPrompt += '\n【单张画面】只画一个瞬间，不要分镜、多格、连环画、拼图或电影分镜。';
             }
@@ -898,21 +949,29 @@
         // 性别和动作；主 API 不可用时才退回本地词表。这样修改提示词后重 roll 才会变。
         if (isNai && /[\u3400-\u9fff]/.test(finalPrompt) && opts.rewritePrompt !== false) {
             try {
-                finalPrompt = await rewriteForNai(finalPrompt, { characters: cast, hasCastCaptions: v4Cast && cast.length > 0, useNaiTagApi: useNaiTagApi });
+                finalPrompt = await rewriteForNai(finalPrompt, { characters: cast, hasCastCaptions: v4Cast && cast.length > 0, useNaiTagApi: useNaiTagApi, signal: opts.signal });
             } catch (e) {
+                if (isAbortError(e) || (opts.signal && opts.signal.aborted)) throw abortError();
                 finalPrompt = localTags(finalPrompt) || finalPrompt;
             }
         }
-
+        throwIfAborted(opts.signal);
         var faceRefs = Array.isArray(opts.faceRefs) ? opts.faceRefs.filter(function (x) { return !!x; }) : [];
         var faceRef = String(opts.faceRef || faceRefs[0] || '');
         if (!faceRefs.length && faceRef) faceRefs = [faceRef];
+        // 只裁出面部区域再发给生图接口：脸按设置里的锁脸参考图保持一致，姿势/视角/衣服/动作/场景全部交给提示词变化。
+        if (faceRefs.length) {
+            faceRefs = await Promise.all(faceRefs.map(function (r) { return cropFaceRefToFace(r); }));
+            faceRef = faceRefs[0] || '';
+        } else if (faceRef) {
+            faceRef = await cropFaceRefToFace(faceRef);
+        }
         if (faceRefs.length && !isNai) {
             if (!/face lock|same face|consistent facial|character reference/i.test(finalPrompt)) {
                 finalPrompt += ', same face, consistent facial features, same hairstyle, character reference, (face lock:1.2)';
             }
             if (!/(锁脸|参考图是|保持.{0,8}脸)/.test(finalPrompt)) {
-                finalPrompt += '\n【锁脸】必须严格按照参考图保持人物五官、脸型、发型和肤色一致，不要换脸或生成另一个人。';
+                finalPrompt += '\n【锁脸】参考图只用于锁定人物五官、脸型、发型和肤色；视角、镜头、服装、动作、姿势、表情、背景和场景必须按本次画面描述重新生成，可以完全不同，禁止照搬参考图的姿势/衣服/场景。';
             }
         }
 
@@ -967,7 +1026,8 @@
                 naiOpts = {};
                 for (var ok in opts) { if (Object.prototype.hasOwnProperty.call(opts, ok)) naiOpts[ok] = opts[ok]; }
                 naiOpts.initImage = faceRef;
-                if (naiOpts.strength == null) naiOpts.strength = 0.62;
+                // 参考图已裁成脸部；降低重绘强度，只保留五官，不让它锁死原图的姿势/衣服/场景/视角。
+                if (naiOpts.strength == null) naiOpts.strength = 0.42;
             }
             var naiBody = buildNaiBody(bodyCfg, finalPrompt, negative, width, height, naiOpts);
             var naiResp;
@@ -976,25 +1036,32 @@
                 'Accept': 'application/zip, image/*, application/json'
             };
             if (key) naiHeaders['Authorization'] = 'Bearer ' + key;
+            throwIfAborted(opts.signal);
             try {
                 naiResp = await fetch(endpoint, {
                     method: 'POST',
                     headers: naiHeaders,
-                    body: JSON.stringify(naiBody)
+                    body: JSON.stringify(naiBody),
+                    signal: opts.signal || undefined
                 });
             } catch (e) {
+                if (isAbortError(e) || (opts.signal && opts.signal.aborted)) throw abortError();
                 throw new Error('NovelAI 请求失败：' + ((e && e.message) || e) + '（直连可能被浏览器 CORS 拦截，建议用自定义代理或中转站）');
             }
             // 部分 NAI 代理不认 img2img：失败后自动退回纯文生图，避免扣了请求却拿不到图。
             if (!naiResp.ok && naiOpts.initImage) {
+                throwIfAborted(opts.signal);
                 try {
                     var fallbackBody = buildNaiBody(bodyCfg, finalPrompt, negative, width, height, opts);
                     naiResp = await fetch(endpoint, {
                         method: 'POST',
                         headers: naiHeaders,
-                        body: JSON.stringify(fallbackBody)
+                        body: JSON.stringify(fallbackBody),
+                        signal: opts.signal || undefined
                     });
-                } catch (e) {}
+                } catch (e) {
+                    if (isAbortError(e) || (opts.signal && opts.signal.aborted)) throw abortError();
+                }
             }
             return await readImageResponse(naiResp, persist);
         }
@@ -1003,6 +1070,7 @@
         var base = toV1(rawUrl);
         var dataRefs = faceRefs.filter(function (x) { return x.indexOf('data:') === 0; });
         if (dataRefs.length && !isNai) {
+            throwIfAborted(opts.signal);
             try {
                 var fd = new FormData();
                 fd.append('model', model);
@@ -1015,9 +1083,9 @@
                 dataRefs.forEach(function (ref, i) {
                     fd.append(field, dataUrlToBlob(ref), 'ref' + i + '.png');
                 });
-                var er = await fetch(base + '/images/edits', { method: 'POST', headers: { 'Authorization': 'Bearer ' + key }, body: fd });
+                var er = await fetch(base + '/images/edits', { method: 'POST', headers: { 'Authorization': 'Bearer ' + key }, body: fd, signal: opts.signal || undefined });
                 if (er.ok) return await readImageResponse(er, persist);
-            } catch (e) {}
+            } catch (e) { if (isAbortError(e) || (opts.signal && opts.signal.aborted)) throw abortError(); }
         }
         var params = buildNaiBody(bodyCfg, finalPrompt, negative, width, height, opts);
         var body = {
@@ -1050,25 +1118,30 @@
             body.reference_images = faceRefs.slice();
             body.ref_image = faceRefs[0];
         }
+        throwIfAborted(opts.signal);
         var resp = await fetch(base + '/images/generations', {
             method: 'POST',
             headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
+            body: JSON.stringify(body),
+            signal: opts.signal || undefined
         });
         // 有些 NAI 中转不认 parameters/width/height 这类扩展字段：失败后去掉它们再试一次。
         if (!resp.ok && isNai) {
+            throwIfAborted(opts.signal);
             var simple = { model: model, prompt: finalPrompt, n: 1, size: size, negative_prompt: negative, nsfw: !!opts.nsfw };
             try {
                 resp = await fetch(base + '/images/generations', {
                     method: 'POST',
                     headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
-                    body: JSON.stringify(simple)
+                    body: JSON.stringify(simple),
+                    signal: opts.signal || undefined
                 });
-            } catch (e) {}
+            } catch (e) { if (isAbortError(e) || (opts.signal && opts.signal.aborted)) throw abortError(); }
         }
         // GPT Image / DALL·E 官方接口只支持 1024x1024、1024x1536、1536x1024。
         // 用户选了 4:3、9:16 等自定义比例时，如果上游明确因为尺寸报错，就退到最接近的官方尺寸再试一次。
         if (!resp.ok && !isNai) {
+            throwIfAborted(opts.signal);
             var sizeErrText = '';
             try { sizeErrText = await resp.clone().text(); } catch (e) {}
             if (/size|dimension|resolution|aspect|width|height/i.test(sizeErrText)) {
@@ -1084,9 +1157,10 @@
                         resp = await fetch(base + '/images/generations', {
                             method: 'POST',
                             headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
-                            body: JSON.stringify(fbBody)
+                            body: JSON.stringify(fbBody),
+                            signal: opts.signal || undefined
                         });
-                    } catch (e) {}
+                    } catch (e) { if (isAbortError(e) || (opts.signal && opts.signal.aborted)) throw abortError(); }
                 }
             }
         }
