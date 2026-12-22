@@ -2208,13 +2208,37 @@
             } catch (e) { resolve(0); }
         });
     }
+    function readFloorHistory(type) {
+        try {
+            var raw = JSON.parse(localStorage.getItem('nano_floor_history_' + type + '_' + chatId) || 'null');
+            if (raw && typeof raw === 'object') {
+                var h = Number(raw.h) || 0, last = Number(raw.last) || 0;
+                return Math.max(h, last);
+            }
+        } catch (e) {}
+        return null;
+    }
     function loadFloorCounts() {
-        var el = document.getElementById('floorCountText');
-        if (!el) return;
-        var online = 0, offline = 0;
-        function render() { el.textContent = '线上 ' + online + ' · 线下 ' + offline; }
-        countOnlineMessages().then(function (n) { online = n; render(); });
-        countOfflineMessages().then(function (n) { offline = n; render(); });
+        var elCur = document.getElementById('floorCountText');
+        var elHist = document.getElementById('floorHistoryText');
+        var elSub = document.getElementById('floorSubText');
+        if (!elCur && !elHist) return;
+        var seq = (loadFloorCounts._seq || 0) + 1;
+        loadFloorCounts._seq = seq;
+        Promise.all([countOnlineMessages(), countOfflineMessages()]).then(function (arr) {
+            if (seq !== loadFloorCounts._seq) return;
+            var online = Number(arr[0]) || 0;
+            var offline = Number(arr[1]) || 0;
+            var current = online + offline;
+            var histOnline = readFloorHistory('online');
+            var histOffline = readFloorHistory('offline');
+            if (histOnline === null) histOnline = online;
+            if (histOffline === null) histOffline = offline;
+            var history = Math.max(histOnline, online) + Math.max(histOffline, offline);
+            if (elHist) elHist.textContent = history + ' 层';
+            if (elCur) elCur.textContent = current + ' 层';
+            if (elSub) elSub.textContent = '线上 ' + online + ' · 线下 ' + offline;
+        });
     }
 
     // ===== Token 占用（按字符估算）：线上/线下/记忆库/世界书/社交软件 =====
@@ -2563,14 +2587,20 @@
             });
         }
         document.addEventListener('visibilitychange', function () {
-            if (!document.hidden) loadTokenChart();
+            if (!document.hidden) { loadTokenChart(); loadFloorCounts(); }
         });
-        window.addEventListener('focus', loadTokenChart);
-        window.addEventListener('pageshow', loadTokenChart);
+        window.addEventListener('focus', function () { loadTokenChart(); loadFloorCounts(); });
+        window.addEventListener('pageshow', function () { loadTokenChart(); loadFloorCounts(); });
         window.addEventListener('storage', function (e) {
             if (!e || !e.key) return;
-            if (/^(chat_messages_|chat_hot_|nano_worldbook|nano_offline_msgs_rev|offline_mem_count_|nano_moments|nano_imessage|chat_state)/.test(e.key)) loadTokenChart();
+            if (/^(chat_messages_|chat_hot_|nano_worldbook|nano_offline_msgs_rev|offline_mem_count_|nano_moments|nano_imessage|chat_state|nano_floor_history_)/.test(e.key)) { loadTokenChart(); loadFloorCounts(); }
         });
+        window.addEventListener('message', function (e) {
+            var d = e && e.data;
+            if (!d) return;
+            if (d.type === 'messagesCleared' || d.type === 'messagesReload' || d.type === 'offlineMessagesCleared') loadFloorCounts();
+        });
+        window.addEventListener('nano-floor-updated', loadFloorCounts);
         window.addEventListener('message', function (e) {
             var d = e && e.data;
             if (!d) return;

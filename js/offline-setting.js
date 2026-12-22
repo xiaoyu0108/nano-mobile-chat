@@ -1913,10 +1913,37 @@ async function offlineScopedMessages() {
   return all.filter(inCurrentOfflineScope);
 }
 
+function syncOfflineHistoryAfterEdit(keep, arr, prevTotal) {
+  try {
+    if (CURRENT_CHAT) {
+      const total = keep.filter(function(m) { return (m.chatId || '') === CURRENT_CHAT; }).length + (Array.isArray(arr) ? arr.length : 0);
+      const key = 'nano_floor_history_offline_' + CURRENT_CHAT;
+      let raw = null; try { raw = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+      let h = raw && typeof raw === 'object' ? Number(raw.h) : NaN;
+      let last = raw && typeof raw === 'object' ? Number(raw.last) : NaN;
+      if (!isFinite(h) || h < 0) h = Math.max(total, Number(prevTotal) || 0, isFinite(last) ? last : 0);
+      if (!isFinite(last) || last < 0) last = Math.max(total, Number(prevTotal) || 0);
+      if (total > last) h += (total - last);
+      if (h < total) h = total;
+      localStorage.setItem(key, JSON.stringify({ h: h, last: total }));
+    } else {
+      // 全部清空：保留历史 h，只把 last 归零，之后新增才会继续累加。
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || key.indexOf('nano_floor_history_offline_') !== 0) continue;
+        let raw = null; try { raw = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+        const h = raw && typeof raw === 'object' ? Number(raw.h) : NaN;
+        localStorage.setItem(key, JSON.stringify({ h: isFinite(h) ? h : 0, last: 0 }));
+      }
+    }
+  } catch (e) {}
+}
+
 // 只重写当前作用域内的消息：传进来的 arr 是「要保留的当前会话消息」，
 // 其它会话的消息原样留在库里。
 async function writeOfflineScopedMessages(arr) {
   const all = await getStoreData(MESSAGES_STORE);
+  const prevTotal = CURRENT_CHAT ? all.filter(function(m) { return (m.chatId || '') === CURRENT_CHAT; }).length : 0;
   const keep = CURRENT_CHAT
     ? all.filter(function(m) { return !inCurrentOfflineScope(m); })
     : [];
@@ -1929,6 +1956,7 @@ async function writeOfflineScopedMessages(arr) {
     tx.oncomplete = function() { resolve(); };
     tx.onerror = function() { resolve(); };
   });
+  try { syncOfflineHistoryAfterEdit(keep, arr, prevTotal); } catch (e) {}
   try { localStorage.setItem('nano_offline_msgs_rev', String(Date.now())); } catch (e) {}
 }
 

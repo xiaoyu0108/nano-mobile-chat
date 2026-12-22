@@ -478,11 +478,12 @@
       return item;
     });
   }
-  function takePendingReports(cid) {
+  function takePendingReports(cid, filter) {
     var cd = getCharData(cid);
     var out = [];
     cd.pendingReports.forEach(function (r) {
       if (!r || r.delivered) return;
+      if (typeof filter === 'function' && !filter(r)) return;
       r.delivered = true;
       out.push(r);
     });

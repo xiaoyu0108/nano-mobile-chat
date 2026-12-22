@@ -962,8 +962,8 @@ function renderCharSelect() {
         <span class="me-name">${esc(u.name || '我')}</span>
       </div>
       <div class="eyebrow">NANO · COUPLE SPACE</div>
-      <h1>邀请 TA 开通情侣空间</h1>
-      <p>情侣空间只属于你和 TA。先发一张邀请卡片到 TA 的私聊，由 TA 决定要不要和你开通，不会对其他人开放。</p>
+      <h1>情侣空间</h1>
+      <p>直接进入你和 TA 的情侣空间，不需要 TA 同意；也可以发送邀请卡到私聊，让 TA 回应你的邀请。</p>
     </div>
     <div class="charlist">
       <div class="charitem active">
@@ -972,13 +972,14 @@ function renderCharSelect() {
         <i class="radio"></i>
       </div>
     </div>
+    <button class="btn dark enter" onclick="enterSpace()">${accepted ? '进入情侣空间' : '直接进入情侣空间（无需 TA 同意）'}</button>
     ${accepted
-      ? `<button class="btn dark enter" onclick="enterSpace()">TA 已同意 · 进入情侣空间</button>`
+      ? `<button class="btn" style="margin-top:10px;background:var(--rosebg);color:var(--rose-d)" onclick="sendCoupleInvite()">重新发送邀请卡给 TA</button>`
       : (pending
-        ? `<button class="btn dark enter" onclick="openChatWithChar()">去私聊等 TA 回复</button>
+        ? `<button class="btn" style="margin-top:10px;background:var(--rosebg);color:var(--rose-d)" onclick="openChatWithChar()">去私聊看 TA 回复</button>
            <button class="btn" style="margin-top:10px;background:var(--rosebg);color:var(--rose-d)" onclick="sendCoupleInvite()">重新发送邀请卡</button>`
-        : `<button class="btn dark enter" onclick="sendCoupleInvite()">发送邀请卡给 TA</button>`)}
-    ${rejected ? `<div class="hint" style="text-align:center;color:#c98b8b;font-size:12px;margin-top:12px">TA 这一次没有答应。可以再聊聊，或稍后再邀请。</div>` : ''}
+        : `<button class="btn" style="margin-top:10px;background:var(--rosebg);color:var(--rose-d)" onclick="sendCoupleInvite()">发送邀请卡给 TA</button>`)}
+    ${rejected ? `<div class="hint" style="text-align:center;color:#c98b8b;font-size:12px;margin-top:12px">TA 之前没有答应邀请，但你仍然可以直接进入情侣空间。</div>` : ''}
     <button class="btn" style="margin-top:10px;background:var(--rosebg);color:var(--rose-d)" onclick="openCharPicker()">换一位 Char</button>
   </main>`;
 }

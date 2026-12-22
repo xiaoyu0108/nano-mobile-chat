@@ -374,6 +374,69 @@
     var cutoff = Date.now() - h * 3600 * 1000;
     return realMessageList().some(function (m) { return msgTs(m) >= cutoff; });
   }
+  function sortedRealMessages() {
+    return realMessageList().slice().sort(function (a, b) { return msgTs(a) - msgTs(b); });
+  }
+  // 断聊一段时间（哪怕只有 6 小时、几天没聊）后重新开口：必须先把当前这一轮聊热，
+  // 不能第一句就甩旅途报备出来。
+  function reportSessionWarmed() {
+    var list = sortedRealMessages();
+    if (!list.length) return false;
+    var resumeAt = 0;
+    for (var i = 1; i < list.length; i++) {
+      var prev = msgTs(list[i - 1]), cur = msgTs(list[i]);
+      if (prev && cur && cur - prev >= 6 * 3600 * 1000) resumeAt = cur;
+    }
+    if (!resumeAt) return true;
+    var after = list.filter(function (m) { return msgTs(m) >= resumeAt; });
+    var userAfter = after.filter(function (m) { return m.type === 'right'; }).length;
+    if (after.length < 12 || userAfter < 4) return false;
+    if (Date.now() - msgTs(after[0]) < 20 * 60 * 1000) return false;
+    return true;
+  }
+  // 刚从线下返回线上：别一回来就弹旅途报备，先让线上对话自然接上。
+  function offlineReturnBlocked() {
+    var at = 0;
+    try { at = Number(localStorage.getItem('nano_offline_exit_at_' + chatId) || 0) || 0; } catch (e) {}
+    messages().forEach(function (m) {
+      if (!m || !m.cardData || !m.cardData.systemNotice) return;
+      var txt = String(m.text || m.cardData.text || '');
+      if (!/结束线下|退出线下|回到线上|已退出线下/.test(txt)) return;
+      var t = Number(m.ts || 0) || parseInt(String(m.id || '').split('-')[0], 10) || 0;
+      if (t > at) at = t;
+    });
+    if (!at) return false;
+    var elapsed = Date.now() - at;
+    if (elapsed < 2 * 3600 * 1000) return true;
+    if (elapsed < 6 * 3600 * 1000) {
+      var n = sortedRealMessages().filter(function (m) { return msgTs(m) >= at; }).length;
+      if (n < 10) return true;
+    }
+    return false;
+  }
+  // 对方正在认真/难过/聊关系/吵架/问哲理性问题时，不要突然插一条“江边风有点大”。
+  function looksLikeSeriousConversation() {
+    var recent = sortedRealMessages().slice(-8);
+    var txt = recent.map(function (m) { return String(m.text || m.transcript || ''); }).join('\n');
+    if (!txt.trim()) return false;
+    if (/(冷战|吵架|吵了|闹别扭|闹脾气|生气|气死|不理我|别理我|不想理你|分手|离婚|拉黑|委屈|心寒|失望|你根本不在乎|你是不是不爱|道歉|和好|冷静一下|我们谈谈)/.test(txt)) return true;
+    if (/(伤心|难过|很难过|想哭|哭了|眼泪|失恋|孤独|寂寞|焦虑|压力|崩溃|心累|活着|人生|意义|哲学|思考|本质|价值|人性|成长|成熟|值不值|有用吗|该不该|为什么我|我是不是|害怕|恐惧|失眠|抑郁|心事|失去|放不下|去世|死亡|依赖|爱是什么|什么是爱|爱情|遗憾|后悔|放手|告别|存在|自由|归属|严肃|认真|你怎么看|你怎么想|你觉得|你认为)/.test(txt)) return true;
+    return false;
+  }
+  // 最自然的报备时机：对话已经自然停了一会儿（8 分钟 ~ 2 小时），最后一条是角色说的，
+  // 当前不是严肃/情绪话题，也不是刚断聊/刚回线上。
+  function naturalReportMomentOk() {
+    var list = sortedRealMessages();
+    if (!list.length) return false;
+    var last = list[list.length - 1];
+    if (last.type !== 'left') return false;
+    var idle = Date.now() - msgTs(last);
+    if (idle < 8 * 60 * 1000 || idle > 2 * 3600 * 1000) return false;
+    if (offlineReturnBlocked()) return false;
+    if (!reportSessionWarmed()) return false;
+    if (looksLikeSeriousConversation()) return false;
+    return true;
+  }
 
   function whenReady(fn) {
     if (window.__chat && window.__chat.addMessage) { try { fn(); } catch (e) {} return; }
@@ -560,13 +623,21 @@
         chat().saveMessages();
       } catch (e) {}
     }
-    // 正常聊天后检查是否到了该角色主动报备的时间（每个 char 每 2 天最多一次）
-    try {
-      setTimeout(function () {
-        maybeGenerateReport().catch(function () {});
-      }, 5000 + Math.random() * 6000);
-    } catch (e) {}
+    // 回复后不要几秒就插报备：等对话自然停下来（约 10~25 分钟没人说话）再检查；
+    // 每轮新消息都会重置这个定时器，所以聊得正起劲时不会被打断。
+    scheduleReportAfterIdle();
     return { body: body, changed: changed };
+  }
+
+  var reportIdleTimer = null;
+  function scheduleReportAfterIdle() {
+    try {
+      if (reportIdleTimer) { clearTimeout(reportIdleTimer); reportIdleTimer = null; }
+      reportIdleTimer = setTimeout(function () {
+        reportIdleTimer = null;
+        maybeGenerateReport().catch(function () {});
+      }, 10 * 60 * 1000 + Math.random() * 15 * 60 * 1000);
+    } catch (e) {}
   }
 
   /* ---------- 报备投递 ---------- */
@@ -585,14 +656,26 @@
       if (!chat() || (chat().isStorageReady && !chat().isStorageReady())) return Promise.resolve(0);
     } catch (e) { return Promise.resolve(0); }
     reportBusy = true;
+    var allowNatural = naturalReportMomentOk();
     return s.load().then(function () {
-      return s.takePendingReports(chatId);
+      // 手动报备 / 旅途 App 里主动点发的立即投递；
+      // 自动生成的报备只有在自然停顿窗口才投递，否则继续留在待投递队列。
+      return s.takePendingReports(chatId, function (r) {
+        if (!r) return true;
+        if (r.manual || r.fromTravelApp) return true;
+        if (!allowNatural) return false;
+        return true;
+      });
     }).then(async function (list) {
       if (!Array.isArray(list) || !list.length) return 0;
       var added = 0;
       for (var i = 0; i < list.length; i++) {
         var r = list[i];
         if (!r) continue;
+        if (!(r.manual || r.fromTravelApp)) {
+          // 过期的自动报备（比如隔了很久才回到线上）直接丢弃，不补发。
+          if (r.at && Date.now() - Number(r.at) > 2 * 3600 * 1000) continue;
+        }
         try {
           var img = await persistentImg(r.img);
           // 聊天里的报备卡片只放地点/日期/画面说明；「心得/感悟」留在旅途 App 里，
@@ -608,7 +691,13 @@
           } catch (e) {}
           var bubble = String(r.bubble || '').trim();
           if (foreign && bubble && bubble.indexOf('||') < 0) bubble = '';
-          if (!bubble && !foreign) bubble = '刚从' + (r.place || r.title || '外面') + '回来，' + (caption || '路上一切都好。');
+          if (!bubble && !foreign) bubble = '刚出门走了走｜这边' + (r.place || r.title || '外面') + '还挺舒服的｜' + (caption || '顺手拍给你看看。');
+          if (bubble && !foreign) {
+            var firstLine = bubble.split('｜')[0] || '';
+            if (!/(出门|出去|出来|走了走|走到|刚到|到了|在路上|路上|刚回来|散步|溜达|透口气)/.test(firstLine)) {
+              bubble = '刚出门走了走｜' + bubble;
+            }
+          }
           var bubbles = [];
           if (bubble) {
             try {
@@ -672,6 +761,8 @@
     if (!isFamiliar()) return false;
     // 断聊超过 7 天后，必须连续聊 3 天才恢复。
     if (!resumedLongEnough()) return false;
+    // 自然时机：聊完停一会儿、当前不是严肃/情绪话题、刚断聊/刚回线上都不触发。
+    if (!naturalReportMomentOk()) return false;
     try {
       // 生成失败也不自动补用：失败后同样锁 7 天，避免反复扣费。
       var failedAt = Number(localStorage.getItem(reportFailKey()) || 0);
@@ -710,11 +801,20 @@
         : ('thoughtZh 留空字符串；bubble 用简体中文。'))
       + '只输出合法 JSON，不要解释。格式：'
       + '{"bubble":"发给用户的 2~4 条很短的口语气泡，用单个全角竖线 ｜ 分隔","place":"目的地/地点","from":"出发地","to":"到达地","type":"hsr|train|plane|taxi|bike|bus","date":"YYYY-MM-DD","time":"HH:MM","no":"车次/航班/车牌","seat":"座位/里程","price":数字,"thought":"一句真实心得","thoughtZh":"中文翻译或空","caption":"对拍立得画面的一句客观说明，不要写心得/感悟，24字以内","photoPrompt":"用于生图的画面描述"}'
-      + '。bubble 要像随手分享日常：先发一两句现场的短话，再补一句自己的感受，不要用「给你报备」「别担心」「我没乱跑」这种汇报腔；示例：'
-      + (foreign ? 'Je suis au parc||我在公园｜Il fait beau||天气很好。' : '宝宝给你看｜今天去江边吹风了｜风有点冷，但江面很好看。')
+      + '。bubble 要像随手分享日常：先发一两句现场的短话，再补一句自己的感受，不要用「给你报备」「别担心」「我没乱跑」这种汇报腔。'
+      + '【最自然接入】这不是发打卡/汇报：要像你出门路上突然想起对方，或自然接住你们刚才聊到的话题。第一条气泡必须顺手带一句你出去了/刚走到哪/出门走了走，再顺着聊下去；如果刚才的话题和眼前的景/事有一点点关联，就轻轻呼应一下，不要硬转话题。下面只是格式示意，禁止照抄示例地点和句子（每次必须按角色当前城市/生活重新写不同内容）：'
+      + (foreign ? 'Je suis au parc||我在公园｜Il fait beau||天气很好。' : '刚出门走了走｜路边的风挺舒服的｜忽然想到你刚才说的那句了。')
       + '像真实日常出行，不要夸张；地点符合角色所在城市/世界观；thought 不超过 40 字；photoPrompt 描述光线、地点、氛围，可以是人像，也可以只是风景、街角、食物、车票、窗边、影子或手部，不要出现文字。'
       + 'photoPrompt 开头必须写 `人物：...`；这是你一个人的出行记录，通常写「人物：我一人」或「人物：无人（只拍场景）」，不要出现用户。';
-    var usr = '今天是 ' + today() + '。你刚一个人出门，或者为了散心临时去了个地方。想发消息的话，就按你平时说话的样子随手发几条，别像在写行程记录。';
+    var recentLines = '';
+    try {
+      recentLines = realMessageList().slice(-10).map(function (m) {
+        return (m.type === 'right' ? (userName() || '用户') : displayName()) + '：' + String(m.text || m.transcript || '').replace(/\s+/g, ' ').slice(0, 120);
+      }).join('\n');
+    } catch (e) {}
+    var usr = '今天是 ' + today() + '。你刚一个人出门，或者为了散心临时去了个地方。想发消息的话，就按你平时说话的样子随手发几条，别像在写行程记录。'
+      + (recentLines ? ('\n\n【你们最近聊到的内容，用来自然接话，不要生硬复述】\n' + recentLines) : '')
+      + '\n\n要求：自然接上刚才的氛围/话题，第一句就像顺口提起“我刚出门/走到哪儿了”，不要突然像报备或打卡。';
     return { system: sys, user: usr };
   }
   function normalizeRecord(j, charData) {
@@ -1216,7 +1316,6 @@
     try { if (store()) store().load(); } catch (e) {}
     setTimeout(function () { expireCharInvitesIfDisabled(); }, 1200);
     setTimeout(function () { deliver().catch(function () {}); }, 2600);
-    setTimeout(function () { maybeGenerateReport().catch(function () {}); }, 9000);
     setTimeout(function () { maybeInvite().catch(function () {}); }, 22000);
     setInterval(function () { if (!document.hidden) deliver().catch(function () {}); }, 90 * 1000);
     // 到期检查：每个 char 报备 2 天一次、邀请 3 天一次，由各自的时间戳决定。

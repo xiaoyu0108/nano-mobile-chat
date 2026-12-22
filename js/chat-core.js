@@ -1223,9 +1223,42 @@
     }
     function isExplicitPhotoRequest(t) {
         const s = String(t || '');
-        return /(发|拍|来|给|传|想看|看看|瞧瞧|让我看|我要看).{0,12}(自拍|照片|相片|图片|你现在的样子|你在干嘛|你在做什么|你长什么样)/.test(s)
-            || /(自拍|照片|相片|图片|你现在的样子|你长什么样).{0,10}(发|拍|来|给我|看看|瞧瞧)/.test(s)
+        return /(发|拍|来|给|传|想看|看看|瞧瞧|让我看|我要看).{0,12}(自拍|照片|相片|图片|合照|合影|同框|你现在的样子|你在干嘛|你在做什么|你长什么样)/.test(s)
+            || /(自拍|照片|相片|图片|合照|合影|同框|你现在的样子|你长什么样).{0,10}(发|拍|来|给我|看看|瞧瞧)/.test(s)
             || /(看看你|想看看你|让我看看你|拍张你|发张你|来张你)/.test(s);
+    }
+    // 用户是否在要一张「有明确画面要求」的照片（合照/指定穿搭/动作/场景/我/你/他的名字）。
+    // 这类请求必须走 [image:] 生图，不能拿相册里不相干的照片凑数；只有泛泛要照片/主动报备才优先相册。
+    function isSpecificImageRequest(t) {
+        const s = String(t || '');
+        if (!s) return false;
+        if (/(相册|之前那张|刚才那张|上次那张|上面那张|那张|你拍的|原图|实况|重发)/.test(s)) return false;
+        if (/(合照|合影|同框|双人|两个人|我们两个|我俩|我们俩|我和他|他和我|脸挨|贴脸|亲脸|亲一下|亲吻|抱在一起|拥抱|牵手|十指|一起拍|一起照)/.test(s)) return true;
+        if (/(圣诞|裙子|西装|制服|睡衣|婚纱|汉服|jk|校服|比基尼|泳装|海边|雪地|咖啡店|公园|餐厅|床上|沙发|车里|夕阳|烟花|花海)/i.test(s)) return true;
+        if (/(我|我的|user|用户).{0,10}(照片|自拍|图片|图|样子|脸|穿)/.test(s)) return true;
+        if (/(你|他|她|角色|char).{0,8}(照片|自拍|图片|图|样子|穿)/i.test(s)) return true;
+        if (/(穿|戴|拿|坐|站|躺|靠|抱|亲|吻|牵|拍|画).{0,10}(照片|相片|自拍|图|样子)/.test(s)) return true;
+        return false;
+    }
+    // 用户明确要照片但模型没有发图时，按用户原话构造主体，而不是笼统写“一张生活照”。
+    function buildExplicitPhotoFallback(t) {
+        const req = String(t || '').trim() || '一张照片';
+        let cast = null;
+        try { cast = identifyImageCast(req, { perspective: 'user' }); } catch (e) {}
+        if (cast && cast.explicit && !cast.sceneOnly) {
+            const cleaned = req.replace(/^(?:请你?|帮我|给我|麻烦)?(?:发给我|发我|给我发|给我拍|拍|发|来|画|生成)(?:一张|一个|张|个|几张|一些)?/, '').trim() || req;
+            return {
+                desc: cleaned,
+                perspective: 'user',
+                subjectOverride: { sceneOnly: false, char: !!cast.char, user: !!cast.user }
+            };
+        }
+        // 泛泛要“看看你/你的照片/自拍/发张照片”：默认是角色单人自拍，而不是用户。
+        return {
+            desc: '人物：我一人，一张自然真实的自拍，看着镜头。' + req,
+            perspective: 'char',
+            subjectOverride: { sceneOnly: false, char: true, user: false }
+        };
     }
     function looksLikeDeepTalk(t) {
         const s = String(t || '').trim();
@@ -1605,6 +1638,8 @@
             prompt += '- 发图必须有理由：只分享你此刻真实看到/正在做的事，先自然说清“为什么发”，再发图；不要为了发图而发图。生图不一定是自拍：也可以主动发夕阳、咖啡、电脑桌面、街角、食物、小狗小猫、窗边等日常随拍；发自拍时镜头角度要随机（仰拍/俯拍/侧拍/回头/过肩/对镜/半身/全身），不要每次都同一张正面自拍。对方在说情绪、认真话题时，绝对不要用自拍或无关照片回应；除非对方明确要，否则本轮不发图。\n';
             prompt += '- 照片里出现谁，由你的人设、关系阶段、所在位置和当下剧情决定，不要因为设置里有锁脸参考就硬画合照：异地/异国、隔着屏幕、线上聊天时，照片里不要出现用户本人（可以是你一个人，或你和当地朋友/同事/其他人的多人照）；只有你们真的在同一个地方（见面、旅行、线下相处）时，才可以出现你+用户的双人或多人同框。\n';
             prompt += '- [image:...] 的图片描述开头必须写清出场人物，格式固定为 `人物：...`，例如“人物：我一人”“人物：我和你”“人物：我和朋友A、朋友B”“人物：无人（只拍场景）”。只写这一刻真的会在画面里的人；后面再写画面、动作、镜头。\n';
+            prompt += '- 【人物主体铁律】每一张图必须单独重新确认主体，严禁沿用上一张/上一条提示词的人物：① 你发自己的照片（自拍/你的照片）写 `人物：我一人`，画面只能有你自己，必须参考你的锁脸图，禁止出现用户；② 对方要“我的照片/我/user/女生”或对方指定只拍 TA 时写 `人物：用户一人`，画面只能有用户本人，必须参考用户的锁脸图，禁止出现你或其他人；③ 对方要合照/我们/双方名字/他和我时写 `人物：我和你`，画面只能有你们两个，同时参考双方锁脸图/文字设定；④ 场景照写 `人物：无人`。写谁就只能画谁，绝不能把用户的脸画成你的脸或反过来，也不能主体错乱。\n';
+            prompt += '- 对方明确要带具体画面的照片（合照/合影/同框/指定穿搭、动作、场景/指定拍“我”或“你/他”的照片）时，必须输出一个和请求对应的 [image:...] 标签走生图，不能用 [album:] 相册里不相干的照片代替；只有你主动报备日常、或对方只是泛泛要照片时才可用相册。\n';
             prompt += '- 对方明确要照片/自拍/看看你时，本轮必须输出一个和请求相关的 [image:...] 标签，不能只口头说“发了/给你看/发过去了”。\n';
         }
         const __emojiNames = getEmojiNamesForPrompt();
@@ -2521,6 +2556,26 @@
     let __lastFullWriteAt = 0;
     let __messagesLoaded = false;
 
+    // 历史聊天层数：只增不减（删除楼层不减少），当前层数由实际剩余消息数单独统计。
+    // 用 {h:累计历史, last:上次看到的当前层数} 计算正增量，避免删除后又新增时漏记。
+    function syncOnlineFloorHistory(currentCount) {
+        try {
+            if (!chatId) return;
+            const cur = Number(currentCount);
+            if (!isFinite(cur) || cur < 0) return;
+            const key = 'nano_floor_history_online_' + chatId;
+            let raw = null;
+            try { raw = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+            let h = raw && typeof raw === 'object' ? Number(raw.h) : NaN;
+            let last = raw && typeof raw === 'object' ? Number(raw.last) : NaN;
+            if (!isFinite(h) || h < 0) h = cur;
+            if (!isFinite(last) || last < 0) last = cur;
+            if (cur > last) h += (cur - last);
+            if (h < cur) h = cur;
+            localStorage.setItem(key, JSON.stringify({ h: h, last: cur }));
+        } catch (e) {}
+    }
+
     function getHotStorageKey() {
         return 'chat_hot_' + chatId + (chatAlias ? ('_alt_' + chatAlias.id) : '');
     }
@@ -2648,6 +2703,7 @@
             if (messages.length) { try { writeHotSnapshot(messages); } catch (e) {} }
             return;
         }
+        try { syncOnlineFloorHistory(messages.length); } catch (e) {}
         try { writeHotSnapshot(messages); } catch (e) {}
         const __now = Date.now();
         const __elapsed = __lastFullWriteAt ? (__now - __lastFullWriteAt) : Infinity;
@@ -4201,7 +4257,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261222a', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261222b', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -6080,6 +6136,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 think: thinkText || null,
                 tools: (toolsList && toolsList.length) ? toolsList : null
             });
+            if (__messagesLoaded) { try { syncOnlineFloorHistory(messages.length); } catch (e) {} }
         } else {
             if (transcript !== undefined) existing.transcript = transcript;
             if (translation !== undefined) existing.translation = translation;
@@ -6400,9 +6457,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (textEl) { textEl.textContent = opts.text; textEl.style.display = 'flex'; }
             img.style.display = 'none'; img.removeAttribute('src');
             setIvNav(false);
-            // 文字图也带上原提示词，允许直接重roll（生图失败退回文字图后可重试）
+            // 文字图默认就用图上显示的文字作为提示词（重roll 时用户可以直接改）；
+            // 生图失败退回的文字图也一样，保证文本框初始内容 == 文字图上的文字。
             const msg = ivCurrentMsgId ? messages.find(x => x.id === ivCurrentMsgId) : null;
-            ivCurrentPrompt = (msg && msg.imageData && (msg.imageData.genPrompt || msg.imageData.desc)) || '';
+            ivCurrentPrompt = (msg && msg.imageData && msg.imageData.textImage)
+                ? String(msg.text || msg.imageData.desc || msg.imageData.genPrompt || '')
+                : ((msg && msg.imageData && (msg.imageData.genPrompt || msg.imageData.desc)) || '');
         } else {
             ivCurrentText = '';
             ivList = (opts.urls && opts.urls.length) ? opts.urls.slice() : (src ? [src] : []);
@@ -6563,9 +6623,10 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         const desc = document.getElementById('ivSheetDesc');
         if (title) title.textContent = mode === 'view' ? '查看提示词' : '重新生成图片';
         if (desc) {
-            desc.textContent = mode === 'view'
+            desc.textContent = (mode === 'view'
                 ? '可以查看并修改提示词；点「重roll」按新提示词重新生成，点「取消」退出编辑。'
-                : '可以修改提示词后再重roll，也可以不改直接重roll。';
+                : '可以修改提示词后再重roll，也可以不改直接重roll。')
+                + ' 主体规则：写「我/user/女生」= 只画你本人并参考你的锁脸图；写「角色的名字/他/你」= 只画角色；写「我们/合照/双方名字/他和我」= 双人合照并参考双方锁脸图。';
         }
         openIvSheet('ivRerollSheet');
     }
@@ -7010,15 +7071,21 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     async function regenerateChatImage(msgId, overridePrompt) {
         const msg = messages.find(m => m.id === msgId);
         if (!msg) return;
+        const prevPersp = (msg.imageData && msg.imageData.genPerspective === 'user') ? 'user' : 'char';
+        // 用户在重roll里改写了提示词：这段提示词是用户视角（我=user，你/他/她=char）。
+        const perspective = overridePrompt ? 'user' : prevPersp;
+        const prevOverride = msg.imageData && msg.imageData.genSubjectOverride ? msg.imageData.genSubjectOverride : null;
+        const subjectOverride = overridePrompt ? null : prevOverride;
         const raw = overridePrompt || (msg.imageData && (msg.imageData.genPrompt || msg.imageData.desc)) || '图片';
         // 重roll不走 generateImage（会弹底部“正在输入”并阻塞聊天）：
         // 直接在原相框里显示加载动画，后台调用生图 API，生成完原地替换。
         msg.isImage = true;
         msg.text = '';
-        msg.imageData = { loading: true, desc: raw, genPrompt: raw };
+        msg.imageData = { loading: true, desc: raw, genPrompt: raw, genPerspective: perspective };
+        if (subjectOverride) msg.imageData.genSubjectOverride = subjectOverride;
         renderMessages('keep');
         saveMessages();
-        startBackgroundImage(msgId, raw, raw);
+        startBackgroundImage(msgId, raw, raw, { perspective: perspective, subjectOverride: subjectOverride });
     }
 
     // 只替换一行的 DOM，用于图片占位完成后原地更新，避免整页重绘导致滚动位置跳动。
@@ -7048,17 +7115,24 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
 
     // 后台生图：先插入占位气泡，图片生成完再原地替换；不占用 isProcessingApi，
     // 所以生图慢的时候用户仍然可以继续发消息。
-    async function startBackgroundImage(msgId, desc, genPrompt) {
+    async function startBackgroundImage(msgId, desc, genPrompt, imgOpts) {
         if (bgImageInFlight.has(String(msgId))) return;
+        imgOpts = imgOpts || {};
+        const perspective = imgOpts.perspective === 'user' ? 'user' : 'char';
         bgImageInFlight.add(String(msgId));
         try {
-            const url = await generateImageRaw(buildImagePrompt(genPrompt || desc));
+            const promptText = buildImagePrompt(genPrompt || desc, {
+                perspective: perspective,
+                subjectOverride: imgOpts.subjectOverride || null
+            });
+            const url = await generateImageRaw(promptText);
             if (!url) throw new Error('生图接口未返回图片');
             const msg = findMessageById(msgId);
             if (!msg) return;
             msg.isImage = true;
             msg.text = '';
-            msg.imageData = { url: url, desc: desc, genPrompt: genPrompt || desc };
+            msg.imageData = { url: url, desc: desc, genPrompt: genPrompt || desc, genPerspective: perspective };
+            if (imgOpts.subjectOverride) msg.imageData.genSubjectOverride = imgOpts.subjectOverride;
             saveMessages();
             refreshMessageRow(msgId);
         } catch (e) {
@@ -7070,8 +7144,10 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 textImage: true,
                 desc: desc,
                 genPrompt: genPrompt || desc,
+                genPerspective: perspective,
                 genError: String((e && e.message) || e || '生图失败')
             };
+            if (imgOpts.subjectOverride) msg.imageData.genSubjectOverride = imgOpts.subjectOverride;
             try { if (typeof showToast === 'function') showToast('生图失败：' + msg.imageData.genError); } catch (err) {}
             saveMessages();
             refreshMessageRow(msgId);
@@ -7087,13 +7163,17 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 if (!m || !m.imageData || !m.imageData.loading) return;
                 if (bgImageInFlight.has(String(m.id))) return;
                 const desc = m.imageData.desc || m.imageData.genPrompt || '一张自然、真实的生活照';
-                startBackgroundImage(m.id, desc, m.imageData.genPrompt || desc);
+                startBackgroundImage(m.id, desc, m.imageData.genPrompt || desc, {
+                    perspective: m.imageData.genPerspective === 'user' ? 'user' : 'char',
+                    subjectOverride: m.imageData.genSubjectOverride || null
+                });
             });
         } catch (e) {}
     }
 
     function renderMessages(scrollMode) {
         const CHUNK = 100;
+        if (__messagesLoaded) { try { syncOnlineFloorHistory(messages.length); } catch (e) {} }
 
         const total = messages.length;
         const lastId = total ? messages[total - 1].id : '';
@@ -12285,46 +12365,175 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         } catch (e) { return ''; }
     }
 
-    function imageCastOf(text) {
+    function imgHasName(text, names) {
         const s = String(text || '');
-        const m = s.match(/人物\s*[:：]\s*([^\n。；;]+)/);
-        if (!m) return null;
-        const who = m[1] || '';
-        if (/(?:无人|没有人物|只拍场景|纯场景|风景照)/.test(who)) return { char: false, user: false };
-        const hasMe = /我|咱|角色/.test(who);
-        const hasYou = /你|用户|对方/.test(who);
-        if (hasMe || hasYou) return { char: hasMe, user: hasYou };
-        return null;
+        for (let i = 0; i < (names || []).length; i++) {
+            const n = String(names[i] || '').trim();
+            if (!n) continue;
+            if (/^[A-Za-z0-9_]+$/.test(n)) {
+                if (n.length < 2) continue;
+                const re = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                if (new RegExp('(^|[^A-Za-z0-9_])' + re + '([^A-Za-z0-9_]|$)', 'i').test(s)) return true;
+            } else if (s.indexOf(n) >= 0) return true;
+        }
+        return false;
+    }
+    function imgPronounIsChar(text) {
+        const charSex = String((characterData && (characterData.gender || characterData.sex)) || '').toLowerCase();
+        const cu = (typeof getCurrentUser === 'function' && getCurrentUser()) || {};
+        const userSex = String(cu.gender || cu.sex || '').toLowerCase();
+        const cg = /女|female|girl|woman/.test(charSex) ? 'female' : (/男|male|boy|man/.test(charSex) ? 'male' : '');
+        const ug = /女|female|girl|woman/.test(userSex) ? 'female' : (/男|male|boy|man/.test(userSex) ? 'male' : '');
+        const m = String(text || '').match(/(^|[^其])(他|她|TA)(?![们人])/i);
+        if (!m) return false;
+        const p = (m[2] === '她') ? 'female' : ((m[2] === '他') ? 'male' : '');
+        if (p && cg && ug && p === ug && p !== cg) return false;
+        return true;
     }
 
-    function rewriteDescPeople(text, charName, userName, charPresent, userPresent) {
+    // 统一判断画面主体。perspective='user' 表示这段提示词是用户自己写的（我=user，你/他/她=char）；
+    // perspective='char' 表示角色 AI 写的（我=char，你/用户=user）。
+    function identifyImageCast(text, opts) {
+        opts = opts || {};
+        const perspective = opts.perspective === 'user' ? 'user' : 'char';
+        const s = String(text || '').trim();
+        const charNameFull = String((characterData && characterData.name) || chatName || displayName || '角色');
+        const cu = (typeof getCurrentUser === 'function' && getCurrentUser()) || null;
+        const userNameFull = String((cu && cu.name) || currentUserName || '用户');
+        const charNames = [charNameFull, (characterData && characterData.name) || ''].filter(Boolean);
+        const userNames = [userNameFull, (cu && cu.nick) || ''].filter(function (x, i, a) { return x && x !== '用户' && a.indexOf(x) === i; });
+        const portraitish = /(自拍|人像|肖像|正脸|侧脸|全身照|半身照|写真|合影|挂着|穿着|裙子|西装|校服|睡衣|对镜拍|selfie|portrait)/i.test(s);
+        const sceneish = /(夕阳|日落|日出|天空|云|咖啡|电脑|键盘|桌面|书桌|街|路|花|树|海|山|夜景|窗|雨|食物|早餐|午餐|晚餐|蛋糕|奶茶|小狗|猫|宠物|日常|随手拍|角落|风景|房间|床|灯|地铁|公交|车站|校园|办公室)/i.test(s);
+        const personish = /(我|你|他|她|自己|人物|人像|脸|五官|男人|女人|男生|女生|男孩|女孩|单人|一人|两个人|自拍|全身|半身|特写|坐|站|躺|趴|走|跑|靠|抱|牵|吻|笑|看镜头|穿|戴|睡|醒|回头|背影|user|char)/i.test(s);
+        const markerM = s.match(/(?:^|[\n。；;])\s*(?:【)?人物(?:】)?\s*[：:]\s*([^\n。；;]+)/);
+        const marker = markerM ? String(markerM[1] || '').trim() : '';
+
+        function parseMarker(who, persp) {
+            if (/(无人|空镜|无人物|只拍场景|只有风景|不要人物|没有人物|不要画人|纯场景|风景照)/.test(who)) {
+                return { sceneOnly: true, char: false, user: false, explicit: true, marker: who };
+            }
+            let hasChar = false, hasUser = false;
+            if (persp === 'user') {
+                hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己|女生|女孩|女人|少女|美女|女方|妹子|姑娘|小姐姐/i.test(who)
+                    || imgHasName(who, userNames);
+                hasChar = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她|男生|男孩|男人|少年|帅哥/i.test(who)
+                    || imgHasName(who, charNames);
+            } else {
+                hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|对方|你|您/i.test(who) || imgHasName(who, userNames);
+                hasChar = /我|自己|角色|咱/.test(who) || imgHasName(who, charNames);
+                if (!hasChar && /他|她|TA/i.test(who) && imgPronounIsChar(who)) hasChar = true;
+                if (!hasUser && /他|她|TA/i.test(who) && !imgPronounIsChar(who)) hasUser = true;
+            }
+            if (/(我们|咱们)/.test(who)) { hasChar = true; hasUser = true; }
+            if (/(没有用户|不含用户|不要用户|不见用户|不是用户)/.test(who)) hasUser = false;
+            return { sceneOnly: false, char: hasChar, user: hasUser, explicit: true, marker: who };
+        }
+
+        if (marker) return Object.assign(parseMarker(marker, perspective), { perspective: perspective, markerUsed: true });
+
+        if (/(无人|空镜|无人物|只拍场景|只有风景|不要人物|没有人物)/.test(s) || (sceneish && !portraitish && !personish)) {
+            return { sceneOnly: true, char: false, user: false, explicit: false, perspective: perspective, markerUsed: false };
+        }
+        let charPresent = false, userPresent = false, explicit = false;
+        if (perspective === 'user') {
+            const cleanReq = s.replace(/(你)?(帮我|给我|替我|为我|让我|告诉我|问我|发给我|传给我|拍给我|分享给我)/g, ' ')
+                .replace(/(?:不要|禁止|别画|别出现|不能出现|不得出现|不想要|没有|排除|去掉)[^，,。；;]{0,14}/g, ' ');
+            const uCue = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己|女生|女孩|女人|少女|美女|女方|妹子|姑娘|小姐姐/i.test(cleanReq)
+                || imgHasName(cleanReq, userNames);
+            const cCue = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她|男生|男孩|男人|少年|帅哥/i.test(cleanReq)
+                || imgHasName(cleanReq, charNames);
+            // 只说“我/用户/女生”时 charPresent 必须为 false；反过来写“他/名字/你”才画角色。
+            const together = /(我们|咱们|我俩|两人|两个人|双人|合照|合影|同框|一起|和我|和用户|和他|和她|和你|你和我|我和你|他和我|我和他|她和我|我和她)/.test(cleanReq)
+                || (uCue && cCue && /(和|与|跟|同框|一起)/.test(cleanReq));
+            explicit = !!(uCue || cCue || together);
+            if (together || (uCue && cCue)) { charPresent = true; userPresent = true; }
+            else if (uCue) { charPresent = false; userPresent = true; }
+            else if (cCue) { charPresent = true; userPresent = false; }
+            else if (personish) { charPresent = false; userPresent = true; }
+            else return { sceneOnly: true, char: false, user: false, explicit: false, perspective: perspective, markerUsed: false };
+        } else {
+            const detect = s.replace(/(给|发|拍给|分享给|告诉|问|让|帮|对)你(?:看|发|说|讲|听|分享|一下)?/g, ' ')
+                .replace(/(想|念|爱|等|找|逗|骗)你/g, ' ')
+                .replace(/和你(?:聊天|说话|视频|语音|通话)/g, ' ');
+            const together = /(我们|咱们|你俩|你们俩|我们俩|我们两个|两人|两个人|双人|合照|合影|同框|在一起|约会|牵手|拥抱|抱着你|牵着你|搂着你|亲你|吻你|靠着你|贴着你|和你一起|与你一起|你和我|我和你)/.test(s)
+                || /(和你|与你|陪你|抱着你|牵着你|搂着你|亲你|吻你|靠着你|贴着你|看着你|你和我|我和你)/.test(detect);
+            const uCue = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|对方|你|您/i.test(detect)
+                || imgHasName(detect, userNames)
+                || /(男朋友|女朋友|男友|女友|老公|老婆|对象|恋人|爱人|伴侣|未婚夫|未婚妻)/.test(detect);
+            const cCue = /我|自己|角色|咱/.test(detect)
+                || imgHasName(detect, charNames)
+                || (/(^|[^其])(他|她|TA)(?![们人])/i.test(detect) && imgPronounIsChar(detect));
+            explicit = !!(markerM || uCue || cCue || together);
+            if (together || (uCue && cCue)) { charPresent = true; userPresent = true; }
+            else if (uCue) { charPresent = false; userPresent = true; }
+            else if (cCue) { charPresent = true; userPresent = false; }
+            else { charPresent = true; userPresent = false; }
+            if (/(solo|alone|single person|only one|selfie)/i.test(detect) && !together) userPresent = false;
+        }
+        return { sceneOnly: false, char: charPresent, user: userPresent, explicit: explicit, perspective: perspective, markerUsed: false };
+    }
+
+    function rewriteDescPeople(text, charName, userName, charPresent, userPresent, perspective) {
         let s = String(text || '');
-        if (!s || !/[\u3400-\u9fff]/.test(s)) return s;
+        if (!s) return s;
+        // 去掉旧的「人物：...」标记，统一用系统生成的规范标记，避免模型写错/沿用上一张。
+        s = s.replace(/(?:^|[\n。；;])\s*(?:【)?人物(?:】)?\s*[：:]\s*[^\n。；;]+[。；;]?/g, ' ').replace(/\s{2,}/g, ' ').trim();
+        const persp = perspective === 'user' ? 'user' : 'char';
+        if (persp === 'user') {
+            s = s.replace(/我们/g, (charPresent && userPresent) ? (charName + '和' + userName) : (userPresent ? userName : charName));
+            if (charPresent && userPresent) {
+                s = s.replace(/你/g, charName).replace(/我/g, userName);
+            } else if (userPresent && !charPresent) {
+                s = s.replace(/(给|发|拍给|分享给|告诉|问|让|帮|对)你(?:看|发|说|讲|听|分享|一下)?/g, ' ');
+                s = s.replace(/你/g, '').replace(/我/g, userName);
+            } else if (charPresent && !userPresent) {
+                s = s.replace(/我/g, '').replace(/你/g, charName);
+            }
+            if (userPresent) s = s.replace(/(^|[^A-Za-z])user(?![A-Za-z])/gi, function (m, p1) { return p1 + userName; });
+            if (charPresent) s = s.replace(/(^|[^A-Za-z])char(?![A-Za-z])/gi, function (m, p1) { return p1 + charName; });
+            return s.replace(/\s{2,}/g, ' ').trim();
+        }
         if (!charPresent && !userPresent) return s;
         if (charPresent && userPresent) s = s.replace(/我们/g, charName + '和' + userName);
         else if (charPresent) s = s.replace(/我们/g, charName);
         else if (userPresent) s = s.replace(/我们/g, userName);
         if (userPresent) s = s.replace(/你们/g, userName + '们').replace(/你/g, userName);
+        else {
+            s = s.replace(/(给|发|拍给|分享给|告诉|问|让|帮|对)你(?:看|发|说|讲|听|分享|一下)?/g, ' ');
+            s = s.replace(/你/g, '');
+        }
         if (charPresent) s = s.replace(/我/g, charName);
-        else if (userPresent) s = s.replace(/我/g, userName);
-        return s;
+        else if (userPresent) {
+            s = s.replace(/(给|发|拍给|分享给|告诉|问|让|帮|对)我(?:看|发|说|讲|听|分享|一下)?/g, ' ');
+            s = s.replace(/我/g, '');
+        }
+        if (userPresent) s = s.replace(/(^|[^A-Za-z])user(?![A-Za-z])/gi, function (m, p1) { return p1 + userName; });
+        if (charPresent) s = s.replace(/(^|[^A-Za-z])char(?![A-Za-z])/gi, function (m, p1) { return p1 + charName; });
+        return s.replace(/\s{2,}/g, ' ').trim();
     }
 
-    function buildImagePrompt(desc) {
+    function buildImagePrompt(desc, opts) {
+        opts = opts || {};
         const descText = String(desc || '').trim();
-        // 判断是不是「日常随拍」：夕阳、咖啡、桌面、宠物、街景等不需要强行出现角色本人。
-        const portraitish = /(自拍|人像|肖像|正脸|侧脸|全身照|半身照|写真|合影|穿着|裙子|西装|校服|睡衣|对镜拍|selfie|portrait)/i.test(descText);
-        const sceneish = /(夕阳|日落|日出|天空|云|咖啡|电脑|键盘|桌面|书桌|街|路|花|树|海|山|夜景|窗|雨|食物|早餐|午餐|晚餐|蛋糕|奶茶|小狗|猫|宠物|日常|随手拍|角落|风景|房间|床|灯|地铁|公交|车站|校园|办公室)/i.test(descText);
-        const personish = /(我|你|他|她|自己|人物|人像|脸|五官|男人|女人|男生|女生|男孩|女孩|单人|一人|两个人|自拍|全身|半身|特写|坐|站|躺|趴|走|跑|靠|抱|牵|吻|笑|看镜头|穿|戴|睡|醒|回头|背影)/.test(descText);
         // 画面描述里已经指定了景别/机位时，不要再随机改镜头，否则会和场景卡打架。
         const hasShot = /(特写|近景|中景|远景|全景|全身|半身|俯拍|仰拍|俯视|仰视|侧拍|过肩|对镜|自拍|镜头|构图|close-up|full body|upper body|wide shot|medium shot|from above|from below|cowboy shot|selfie)/i.test(descText);
-        const cast = imageCastOf(descText);
-        const sceneOnly = (cast ? (!cast.char && !cast.user) : (sceneish && !portraitish && !personish));
-        const charPresent = cast ? !!cast.char : !sceneOnly;
-        const userPresent = cast ? !!cast.user : /我们|两人|一起|和(?:我|你)(?!的)|跟你|双人|合影/.test(descText);
+        const perspective = opts.perspective === 'user' ? 'user' : 'char';
+        let cast = identifyImageCast(descText, { perspective: perspective });
+        if (opts.subjectOverride && typeof opts.subjectOverride === 'object') {
+            cast = {
+                sceneOnly: !!opts.subjectOverride.sceneOnly,
+                char: !!opts.subjectOverride.char,
+                user: !!opts.subjectOverride.user,
+                explicit: true,
+                perspective: perspective
+            };
+        }
+        const sceneOnly = !!cast.sceneOnly || (!cast.char && !cast.user && !cast.sceneOnly && (/(无人|空镜|无人物|只拍场景|只有风景)/.test(descText)));
+        const charPresent = !sceneOnly && !!cast.char;
+        const userPresent = !sceneOnly && !!cast.user;
         const castCharName = String((characterData && characterData.name) || chatName || '角色');
         const castUser = (typeof getCurrentUser === 'function' && getCurrentUser()) || null;
-        const castUserName = String((castUser && castUser.name) || '用户');
+        const castUserName = String((castUser && castUser.name) || currentUserName || '用户');
         // 角色身份/人种护栏：中国人被画成老外，多半是因为生图请求里根本没提国籍。
         let subject = '';
         try {
@@ -12340,12 +12549,22 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 }
             }
         } catch (e) {}
+        let subjectLock = '';
+        if (sceneOnly) {
+            subjectLock = '【主体锁定】画面中不得出现任何人物，只拍场景/物品。';
+        } else if (charPresent && userPresent) {
+            subjectLock = '【主体锁定】画面里只有角色「' + castCharName + '」和用户「' + castUserName + '」两个人（双人）；必须同时参考双方锁脸图/文字外貌设定，禁止只画其中一人，禁止把两人的脸互换或融合。';
+        } else if (userPresent) {
+            subjectLock = '【主体锁定】画面里只有用户本人「' + castUserName + '」一个人；只能参考用户自己的锁脸图/用户外貌设定，禁止出现角色「' + castCharName + '」，禁止出现任何第二个人，禁止双人合照。';
+        } else {
+            subjectLock = '【主体锁定】画面里只有角色「' + castCharName + '」一个人；只能参考角色自己的锁脸图/角色外貌设定，禁止出现用户「' + castUserName + '」，禁止出现任何第二个人，禁止双人合照。';
+        }
         // 锁脸只锁「长相」：明确允许任意角度/姿势/构图，避免每次都同一机位同一动作。
         let faceNote = '';
         try {
             const fr = getChatSetting('faceRef', '');
-            if (fr && fr.trim() && !sceneOnly && charPresent) {
-                faceNote = '【锁脸说明】提供的人物参考图只用于保持长相（五官、脸型、肤色、发色）一致；请完全忽略参考图的姿势、角度、表情、背景与构图。'
+            if (fr && fr.trim() && !sceneOnly && (charPresent || userPresent)) {
+                faceNote = '【锁脸说明】提供的人物参考图只用于保持对应人物的长相（五官、脸型、肤色、发色）一致；请完全忽略参考图的姿势、角度、表情、背景与构图。'
                     + (hasShot
                         ? '镜头按画面描述里的景别和机位来，不要额外改成参考图的正面机位。'
                         : '锁脸只锁五官，不锁视角：每一张都从平视、仰拍、俯拍、侧拍、回头、过肩、对镜自拍、近景/半身/全身/特写里随机换一种，不要一直用参考图的正面机位。')
@@ -12358,18 +12577,26 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         // 角色 / 用户的外貌不再在这里无条件塞入：由 NanoFaceLock 根据「人物：」判断后
         // 只发对应的人（NAI 走 char_captions，其它模型走文字提示词）。
         if (subject) parts.push(subject);
+        parts.push(subjectLock);
         if (faceNote) parts.push(faceNote);
         if (!sceneOnly) {
-            parts.push('【人物严格对应】画面描述里的第一人称（我/自己）指 char「' + castCharName + '」'
-                + (userPresent ? ('，第二人称（你）指 user「' + castUserName + '」') : '')
-                + '。每个角色的性别、发色、发型、瞳色和服装必须严格按各自设定绘制，禁止互换，禁止把不同角色的特征混到同一个人身上。');
+            const whoNote = perspective === 'user'
+                ? '这段画面描述是用户自己写的：描述里的「我/自己/user」指用户「' + castUserName + '」，「你/他/她/角色」指角色「' + castCharName + '」'
+                : '画面描述里的第一人称（我/自己）指角色「' + castCharName + '」' + (userPresent ? ('，第二人称（你）指用户「' + castUserName + '」') : '');
+            parts.push('【人物严格对应】' + whoNote + '。只按【主体锁定】指定的主体绘制；每个角色的性别、发色、发型、瞳色和服装必须严格按各自设定绘制，禁止互换，禁止把不同角色的特征混到同一个人身上。');
             parts.push('【单张画面】只画这一轮最有张力的一个瞬间，不要分镜、多格、连环画、拼图或电影分镜；如果本轮有多个阶段，只选着墨最多、最能代表角色关系和情绪的那一幕。');
         }
         if (!sceneOnly && !hasShot) parts.push(angleNote);
         if (sceneOnly) parts.push(sceneNote);
         const ctx = recentImageContext(descText);
         if (ctx) parts.push('【最近的对话上下文，只用于画面参考】\n' + ctx);
-        const labeledDesc = rewriteDescPeople(descText, castCharName, castUserName, charPresent, userPresent);
+        const rewritePersp = (opts.subjectOverride && userPresent && !charPresent) ? 'user' : perspective;
+        let labeledDesc = rewriteDescPeople(descText, castCharName, castUserName, charPresent, userPresent, rewritePersp);
+        const canonMarker = sceneOnly ? '无人，只拍场景'
+            : (charPresent && userPresent ? (castCharName + '和用户')
+                : (userPresent ? '用户一人' : (castCharName + '一人')));
+        // 规范标记放到描述最前面，NanoFaceLock 和生图模型都只认这个主体，绝不会沿用上一张的人。
+        labeledDesc = '人物：' + canonMarker + '。' + labeledDesc;
         if (labeledDesc) parts.push('【画面描述】' + labeledDesc);
         return parts.join('\n');
     }
@@ -12379,9 +12606,10 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         if (!text) return false;
         const t = text.trim();
         return /^(画|绘制|生成)/.test(t) ||
-               /(画|绘制|生成).{0,8}(图片|图|画|照片|壁纸|插画|头像|图像|图案)/.test(t) ||
-               /(生成|画|来).{0,8}(图片|照片|壁纸|插画|头像|图|画)/.test(t) ||
-               /(帮我|给我|请|来).{0,8}(图片|图|画|照片|壁纸|插画|头像)/.test(t);
+               /(画|绘制|生成|拍).{0,12}(图片|图|画|照片|壁纸|插画|头像|图像|图案|合照|合影|同框|自拍)/.test(t) ||
+               /(生成|画|来).{0,8}(图片|照片|壁纸|插画|头像|图|画|合照|合影|自拍)/.test(t) ||
+               /(帮我|给我|请|来).{0,8}(图片|图|画|照片|壁纸|插画|头像)/.test(t) ||
+               /(帮我|给我|请|来).{0,10}(画|生成|拍).{0,8}(合照|合影|照片|图片|图|画|自拍)/.test(t);
     }
 
     // 用户是否在要「文字图」（白底黑字那种）
@@ -12512,9 +12740,15 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     maxRefs: 6,
                     char: characterData || null
                 });
-                if (lock.refs && lock.refs.length) {
-                    faceRefs = lock.refs.slice();
-                    faceRef = lock.faceRef || faceRefs[0] || '';
+                // 关键：NanoFaceLock 已判定画面里没有该人物时，必须清空默认的 char faceRef，
+                // 不能因为 refs 为空就继续沿用角色锁脸图（否则用户单人图/场景图会被塞角色脸，
+                // 角色单人图也可能残留上一次的用户参考图）。
+                if (lock.refs && lock.refs.length) faceRefs = lock.refs.slice();
+                else faceRefs = [];
+                faceRef = lock.faceRef || faceRefs[0] || '';
+                if (lock.sceneOnly || (!lock.userPresent && !lock.charPresent)) {
+                    faceRef = '';
+                    faceRefs = [];
                 }
                 if (lock.note) { prompt += '\n' + lock.note; body.prompt = prompt; }
                 if (lock.appearance && !naiImage && !(lock.characters && lock.characters.length)) { prompt += '\n' + lock.appearance; body.prompt = prompt; }
@@ -15540,25 +15774,46 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         try { __lastUserForPhoto = recentUserTexts(1)[0] || ''; } catch (e) {}
         if (!__lastUserForPhoto && quoteTarget && quoteTarget.text) __lastUserForPhoto = String(quoteTarget.text);
         const __explicitPhoto = isExplicitPhotoRequest(__lastUserForPhoto);
+        // 用户明确要照片时，从用户这句话里精确解析主体（我=user / 你/他=char / 我们=双人），
+        // 本轮生图一律按这个主体锁定，覆盖模型可能写错或沿用上一张的「我」。
+        let __explicitImgSubject = null;
+        if (__explicitPhoto) {
+            try {
+                const __reqCast = identifyImageCast(__lastUserForPhoto, { perspective: 'user' });
+                if (__reqCast && __reqCast.explicit && !__reqCast.sceneOnly) {
+                    __explicitImgSubject = { sceneOnly: false, char: !!__reqCast.char, user: !!__reqCast.user };
+                }
+            } catch (e) {}
+        }
         let turnImageSent = false;
-        async function emitImageBubble(payload, force) {
-            const desc = String(payload || '').trim() || '一张自然、真实的生活照';
-            // 以角色设置里的「允许生图」为准：没开启就发文字图；开启了才出相框并后台生图。
-            const allowImage = getChatSetting('allowImage', false);
+        async function emitImageBubble(payload, force, opts) {
+            let desc = String(payload || '').trim() || '一张自然、真实的生活照';
+            opts = opts || {};
+            const perspective = opts.perspective === 'user' ? 'user' : 'char';
+            const subjectOverride = opts.subjectOverride || null;
+            // 用户明确提了具体画面要求时，把要求补进画面描述，避免模型只写“一张合照”丢掉“脸挨在一起”等关键细节。
+            if (opts.requestText) {
+                const reqClean = String(opts.requestText || '').replace(/^(?:请你?|帮我|给我|麻烦)?(?:发给我|发我|给我发|给我拍|拍|发|来|画|生成)(?:一张|一个|张|个)?/, '').trim();
+                if (reqClean && desc.indexOf(reqClean) < 0) desc = desc + '；' + reqClean;
+            }
+            // 允许生图 或 用户明确要照片（force）：用户明确要照片时即使角色没开允许生图也要真的生成。
+            const allowImage = getChatSetting('allowImage', false) || !!force;
             if (allowImage) {
                 // 先立刻插入占位图片气泡，再在后台生成并原地替换。这样生图站很慢时
                 // 也不会卡住后面的文字气泡，用户可以继续发消息。
+                const imgData = { loading: true, desc: desc, genPrompt: desc, genPerspective: perspective };
+                if (subjectOverride) imgData.genSubjectOverride = subjectOverride;
                 const row = addMessage('left', '', timeStr, null, false, false, null, null, null,
-                    null, false, null, true, { loading: true, desc: desc, genPrompt: desc });
+                    null, false, null, true, imgData);
                 turnImageSent = true;
                 const msgId = row && row.dataset ? row.dataset.id : '';
                 if (msgId) {
-                    setTimeout(function () { startBackgroundImage(msgId, desc, desc); }, 0);
+                    setTimeout(function () { startBackgroundImage(msgId, desc, desc, { perspective: perspective, subjectOverride: subjectOverride }); }, 0);
                 }
                 return;
             }
             addMessage('left', '', timeStr, null, false, false, null, null, null,
-                null, false, null, true, { textImage: true, desc: desc });
+                null, false, null, true, { textImage: true, desc: desc, genPerspective: perspective });
             turnImageSent = true;
         }
         // 语音气泡不固定在第一条：把纯语音行随机插回文字/其他气泡之间。
@@ -15878,7 +16133,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                         // 需要中文时由用户点「翻译」再单独触发。
                     } else if (tag.kind === 'textimage') {
                         if (looksLikePhotoDescription(tag.payload)) {
-                            await emitImageBubble(tag.payload || '一张照片', true);
+                            await emitImageBubble(tag.payload || '一张照片', true, { subjectOverride: __explicitPhoto ? __explicitImgSubject : null, requestText: __explicitPhoto ? __lastUserForPhoto : '' });
                         } else {
                             addMessage('left', '', timeStr, null, false, false, null, null, null,
                                 null, false, null, true, { textImage: true, desc: tag.payload || '一张文字图' });
@@ -15887,10 +16142,13 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     } else if (tag.kind === 'image') {
                         // 情绪/深度对话里仍偶尔硬塞自拍：直接丢弃；但用户明确要照片时必须发。
                         if (!isDeepTalkNow() || __explicitPhoto) {
-                            await emitImageBubble(tag.payload || '一张图片', __explicitPhoto);
+                            await emitImageBubble(tag.payload || '一张图片', __explicitPhoto, { subjectOverride: __explicitPhoto ? __explicitImgSubject : null, requestText: __explicitPhoto ? __lastUserForPhoto : '' });
                         }
                     } else if (tag.kind === 'album') {
-                        if (await handleAlbumTag(tag.payload, timeStr)) turnImageSent = true;
+                        // 用户明确要具体画面（合照/指定穿搭/指定人物）时，不要用相册凑数，交给后面的生图兜底。
+                        if (__explicitPhoto && isSpecificImageRequest(__lastUserForPhoto)) {
+                            // skip album tag
+                        } else if (await handleAlbumTag(tag.payload, timeStr)) turnImageSent = true;
                     } else if (tag.kind === 'emoji') {
                         const em = await findEmojiByName(tag.payload);
                         if (em && em.url) {
@@ -15998,16 +16256,18 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 // 强制一次 API：不再在漏写翻译时逐条补调翻译接口。
                 addMessage('left', p.f, timeStr, null, false, false, null, null, p.z || null, null);
             }
-            // 用户明确要照片、模型又忘了发：优先从真实相册里补一张（不需要生图权限）。
-            if (__explicitPhoto && !turnImageSent && window.NanoAlbumStore) {
+            // 用户明确要照片、模型又忘了发：只有泛泛要照片时才尝试从相册补一张；
+            // 指定画面（合照/指定穿搭/我/你）直接交给生图，绝不用不相干的相册图凑数。
+            if (__explicitPhoto && !turnImageSent && window.NanoAlbumStore && !isSpecificImageRequest(__lastUserForPhoto)) {
                 try {
                     const __albumPick = await NanoAlbumStore.pickForChar(chatId, { query: __lastUserForPhoto, preferType: 'image' });
                     if (__albumPick && await handleAlbumTag(__albumPick.id, timeStr)) turnImageSent = true;
                 } catch (e) {}
             }
-            // 相册里也没有时，再兜底生成一张（配了生图 API 就生成，不再看角色开关）。
+            // 相册里没有贴合照片时，按用户原话兜底生图（配了生图 API 就生成，不再看角色开关）。
             if (__explicitPhoto && !turnImageSent) {
-                await emitImageBubble('一张自然、真实的生活照', true);
+                const __fb = buildExplicitPhotoFallback(__lastUserForPhoto);
+                await emitImageBubble(__fb.desc, true, { perspective: __fb.perspective, subjectOverride: __fb.subjectOverride });
             }
             // 心声挂到本轮角色消息
             if (roundHeart && (roundHeart.subject || roundHeart.thought)) {
@@ -16105,7 +16365,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                         } else if (tag.kind === 'textimage') {
                             // 角色主动发「文字图」：白底黑字，不调用生图 API；但如果是照片描述，走生图。
                             if (looksLikePhotoDescription(tag.payload)) {
-                                await emitImageBubble(tag.payload || '一张照片', true);
+                                await emitImageBubble(tag.payload || '一张照片', true, { subjectOverride: __explicitPhoto ? __explicitImgSubject : null, requestText: __explicitPhoto ? __lastUserForPhoto : '' });
                             } else {
                                 addMessage('left', '', timeStr, null, false, false, null, null, null,
                                     null, false, null, true, { textImage: true, desc: tag.payload || '' });
@@ -16115,10 +16375,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                             // 情绪/深度对话中模型仍偶尔硬塞自拍：这里直接丢弃，避免答非所问。
                             // 用户明确要照片时例外，且没开「允许生图」也要真的生成一张。
                             if (!isDeepTalkNow() || __explicitPhoto) {
-                                await emitImageBubble(tag.payload || '一张图片', __explicitPhoto);
+                                await emitImageBubble(tag.payload || '一张图片', __explicitPhoto, { subjectOverride: __explicitPhoto ? __explicitImgSubject : null, requestText: __explicitPhoto ? __lastUserForPhoto : '' });
                             }
                         } else if (tag.kind === 'album') {
-                            if (await handleAlbumTag(tag.payload, timeStr)) turnImageSent = true;
+                            if (__explicitPhoto && isSpecificImageRequest(__lastUserForPhoto)) {
+                                // skip album tag
+                            } else if (await handleAlbumTag(tag.payload, timeStr)) turnImageSent = true;
                         } else if (tag.kind === 'mem') {
                             handleMemoryRecallTag(tag.payload, timeStr);
                         } else if (tag.kind === 'sharechat') {
@@ -16211,16 +16473,18 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (sentCount === 0 && replyBody && __allowBubble()) {
                 addMessage('left', replyBody, timeStr, null, false, false, null, null, null, null);
             }
-            // 用户明确要照片、模型又忘了发：优先从真实相册里补一张（不需要生图权限）。
-            if (__explicitPhoto && !turnImageSent && window.NanoAlbumStore) {
+            // 用户明确要照片、模型又忘了发：只有泛泛要照片时才尝试从相册补一张；
+            // 指定画面（合照/指定穿搭/我/你）直接交给生图，绝不用不相干的相册图凑数。
+            if (__explicitPhoto && !turnImageSent && window.NanoAlbumStore && !isSpecificImageRequest(__lastUserForPhoto)) {
                 try {
                     const __albumPick = await NanoAlbumStore.pickForChar(chatId, { query: __lastUserForPhoto, preferType: 'image' });
                     if (__albumPick && await handleAlbumTag(__albumPick.id, timeStr)) turnImageSent = true;
                 } catch (e) {}
             }
-            // 相册里也没有时，再兜底生成一张（配了生图 API 就生成，不再看角色开关）。
+            // 相册里没有贴合照片时，按用户原话兜底生图（配了生图 API 就生成，不再看角色开关）。
             if (__explicitPhoto && !turnImageSent) {
-                await emitImageBubble('一张自然、真实的生活照', true);
+                const __fb = buildExplicitPhotoFallback(__lastUserForPhoto);
+                await emitImageBubble(__fb.desc, true, { perspective: __fb.perspective, subjectOverride: __fb.subjectOverride });
             }
             // 把本轮生成的心声内容挂到本轮所有角色消息上（点击头像可查看）
             if (roundHeart && (roundHeart.subject || roundHeart.thought)) {
@@ -18012,7 +18276,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 const now = new Date();
                 const timeStr = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
                 addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true,
-                    { textImage: true, desc: deriveTextImageContent(lastUserMsg.text) });
+                    { textImage: true, desc: deriveTextImageContent(lastUserMsg.text), genPerspective: 'user' });
                 saveMessages();
                 return;
             }
@@ -18022,15 +18286,17 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 const m = String(now.getMinutes()).padStart(2, '0');
                 const timeStr = h + ':' + m;
                 try {
-                    const imgPrompt = buildImagePrompt(lastUserMsg.text);
+                    // 用户自己发的生图请求：我=user / 你/他=char / 我们=双人。
+                    const userImgDesc = String(lastUserMsg.text || '').replace(/^(?:请你?|帮我|给我|麻烦)?(?:画|绘制|生成|拍|来|发)(?:一张|一个|张|个)?/, '').trim() || lastUserMsg.text;
+                    const imgPrompt = buildImagePrompt(userImgDesc, { perspective: 'user' });
                     const realUrl = await generateImage(imgPrompt);
                     if (genCancelled) return;
-                    addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, { url: realUrl, desc: lastUserMsg.text, genPrompt: lastUserMsg.text });
+                    addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, { url: realUrl, desc: lastUserMsg.text, genPrompt: lastUserMsg.text, genPerspective: 'user' });
                 } catch (imgErr) {
                     // 生图失败：自动退化成文字图，但把原因提示出来，避免看起来像“直接用文字图”。
                     if (genCancelled) return;
                     try { if (typeof showToast === 'function') showToast('生图失败：' + ((imgErr && imgErr.message) || imgErr || '未知错误')); } catch (e) {}
-                    addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, { textImage: true, desc: lastUserMsg.text });
+                    addMessage('left', '', timeStr, null, false, false, null, null, null, null, false, null, true, { textImage: true, desc: lastUserMsg.text, genPerspective: 'user' });
                 }
                 saveMessages();
                 return;
@@ -18161,12 +18427,23 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 + (foreign
                     ? ('你的母语是' + lang + '。bubble 里每一条气泡都必须写成「' + lang + '原文||' + transLabel + '翻译」，用两个半角竖线 || 分隔原文和翻译，不能只发' + transLabel + '；多条气泡之间仍用单个全角竖线 ｜ 分隔。示例：Bonjour, je suis au parc||你好，我在公园｜Il fait beau||天气很好。title 和 note 用简体中文。')
                     : '')
-                + '。bubble 要像随手分享日常，不要用「给你报备」「别担心」「我没乱跑」这种汇报腔；示例：'
-                + (foreign ? 'Je suis au parc||我在公园｜Il fait beau||天气很好。' : '宝宝给你看｜今天去江边吹风了｜风有点冷，但江面很好看。');
+                + '。bubble 要像随手分享日常，不要用「给你报备」「别担心」「我没乱跑」这种汇报腔。'
+                + '【最自然接入】不要突然丢一张日程报备卡：第一条气泡要像聊天聊着聊着顺口提起“我刚忙完/刚出门/刚走到哪”，自然接住你们最近的氛围或话题；能轻轻呼应刚才聊到的内容就呼应一下，不要生硬切换，也不要复述对方的话。下面只是格式示意，禁止照抄示例地点和句子，必须围绕上面这场日程的实际内容重新写：'
+                + (foreign ? 'Je suis au parc||我在公园｜Il fait beau||天气很好。' : '刚忙完｜比预想的久了一点｜还好顺利结束了。');
+            let recentCtx = '';
+            try {
+                recentCtx = (messages || []).filter(function (m) {
+                    return m && !m.recalled && !m.isCard && (m.type === 'left' || m.type === 'right') &&
+                        !(m.cardData && m.cardData.systemNotice) && String(m.text || m.transcript || '').trim();
+                }).slice(-10).map(function (m) {
+                    return (m.type === 'right' ? (currentUserName || '用户') : displayName()) + '：' + String(m.text || m.transcript || '').replace(/\s+/g, ' ').slice(0, 120);
+                }).join('\n');
+            } catch (e) {}
             const usr = '角色设定：' + String(persona).slice(0, 1500)
                 + '\n日程：' + String(r.title || '') + '；地点：' + String(r.place || '') + '；时间：' + String(r.start || '') + '-' + String(r.end || '')
                 + '；原备注：' + String(r.note || '') + '；日期：' + String(r.date || '')
-                + '\n请像刚结束这件事一样，用 2~4 条短气泡自然分享，并生成卡片内容。';
+                + (recentCtx ? ('\n\n【你们最近聊到的内容，用来自然接话，不要生硬复述】\n' + recentCtx) : '')
+                + '\n请像刚结束这件事一样，用 2~4 条短气泡自然分享：第一句自然带出你刚忙完/出门了/到哪了，顺着刚才的话题接着聊，不要像突然汇报；然后生成卡片内容。';
             const payload = {
                 token: 'sched_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
                 url: url,
@@ -18202,11 +18479,64 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         } catch (e) { return null; }
     }
 
+    // 日程报备必须出现在自然的对话停顿里：对话自然停下 8 分钟~2 小时、最后一条是角色说的、
+    // 当前不是严肃/哲思/情绪/吵架话题，也不是刚断聊几天/刚回线上。
+    function schedReportNaturalOk() {
+        try {
+            if (isChatOfflineMode()) return false;
+            if (isRelationshipTenseNow()) return false;
+            if (isDeepTalkNow()) return false;
+            const list = [];
+            (messages || []).forEach(function (m) {
+                if (!m || m.recalled || m.isCard) return;
+                if (m.cardData && m.cardData.systemNotice) return;
+                if (m.type !== 'left' && m.type !== 'right') return;
+                if (!String(m.text || m.transcript || '').trim()) return;
+                const ts = Number(m.ts || 0) || parseInt(String(m.id || '').split('-')[0], 10) || 0;
+                list.push({ m: m, ts: ts });
+            });
+            if (!list.length) return false;
+            list.sort(function (a, b) { return a.ts - b.ts; });
+            const last = list[list.length - 1];
+            if (last.m.type !== 'left') return false;
+            const idle = Date.now() - last.ts;
+            if (idle < 8 * 60 * 1000 || idle > 2 * 3600 * 1000) return false;
+            const recentTxt = list.slice(-8).map(function (x) { return String(x.m.text || x.m.transcript || ''); }).join('\n');
+            if (/(冷战|吵架|吵了|闹别扭|闹脾气|生气|气死|不理我|别理我|不想理你|分手|离婚|拉黑|委屈|心寒|失望|你根本不在乎|你是不是不爱|道歉|和好|冷静一下|我们谈谈)/.test(recentTxt)) return false;
+            if (/(伤心|难过|很难过|想哭|哭了|眼泪|失恋|孤独|寂寞|焦虑|压力|崩溃|心累|活着|人生|意义|哲学|思考|本质|价值|人性|成长|成熟|值不值|有用吗|该不该|为什么我|我是不是|害怕|恐惧|失眠|抑郁|心事|失去|放不下|去世|死亡|依赖|爱是什么|什么是爱|爱情|遗憾|后悔|放手|告别|存在|自由|归属|严肃|认真|你怎么看|你怎么想|你觉得|你认为)/.test(recentTxt)) return false;
+            let exitAt = 0;
+            try { exitAt = Number(localStorage.getItem('nano_offline_exit_at_' + chatId) || 0) || 0; } catch (e) {}
+            (messages || []).forEach(function (m) {
+                if (!m || !m.cardData || !m.cardData.systemNotice) return;
+                if (!/结束线下|退出线下|回到线上|已退出线下/.test(String(m.text || m.cardData.text || ''))) return;
+                const t = Number(m.ts || 0) || parseInt(String(m.id || '').split('-')[0], 10) || 0;
+                if (t > exitAt) exitAt = t;
+            });
+            if (exitAt) {
+                const elapsed = Date.now() - exitAt;
+                if (elapsed < 2 * 3600 * 1000) return false;
+                if (elapsed < 6 * 3600 * 1000 && list.filter(function (x) { return x.ts >= exitAt; }).length < 10) return false;
+            }
+            let resumeAt = 0;
+            for (let i = 1; i < list.length; i++) {
+                if (list[i].ts && list[i - 1].ts && list[i].ts - list[i - 1].ts >= 6 * 3600 * 1000) resumeAt = list[i].ts;
+            }
+            if (resumeAt) {
+                const after = list.filter(function (x) { return x.ts >= resumeAt; });
+                const userAfter = after.filter(function (x) { return x.m.type === 'right'; }).length;
+                if (after.length < 12 || userAfter < 4) return false;
+                if (Date.now() - after[0].ts < 20 * 60 * 1000) return false;
+            }
+            return true;
+        } catch (e) { return false; }
+    }
+
     async function deliverScheduleReports() {
         if (isChatOfflineMode()) return;
         // 正在闹分手/冷战/吵架时，不要突然发日程报备卡片，先把情绪接住。
         if (isRelationshipTenseNow()) return;
         if (isProcessingApi || isWaitingForReply) return;
+        if (!schedReportNaturalOk()) return;
         if (!hasFamiliarRealChat()) return;
         // 把「已经满足 12 小时 + 连续聊天 3 天」的资格同步给日程页，
         // 避免日程页在聊天页没打开时自行生成报备图。
@@ -18241,7 +18571,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (r) {
                 const txt = await generateReportText(r);
                 const foreign = isForeignChar() || isCantoneseChar();
-                let bubble = (txt && txt.bubble) || (!foreign ? ('刚从' + (r.place || r.title || '外面') + '回来，' + (r.note || '今天也发生了些小事')) : '');
+                let bubble = (txt && txt.bubble) || (!foreign ? ('刚忙完出来透口气｜这边' + (r.place || r.title || '外面') + '还挺舒服的｜' + (r.note || '顺手和你说一声。')) : '');
                 if (foreign && bubble && bubble.indexOf('||') < 0) bubble = '';
                 if (bubble) {
                     let parts = [];

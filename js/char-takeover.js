@@ -92,7 +92,7 @@
         { id: 'fanfic',    name: '同人文',     w: 2, url: 'fanfic.html' },
         { id: 'beautify',  name: '美化 / 字体', w: 2, url: 'beautify.html?v=20261204a' },
         { id: 'schedule',  name: '日程',       w: 2, url: 'schedule.html' },
-        { id: 'travel',    name: '旅途',       w: 2, url: 'travel.html?v=20261207b', withChar: true },
+        { id: 'travel',    name: '旅途',       w: 2, url: 'travel.html?v=20261222a', withChar: true },
         { id: 'memory',    name: '记忆宫殿',   w: 2, url: 'memory.html' },
         { id: 'tide',      name: '月潮',       w: 2, url: 'cycle.html' },
         { id: 'market',    name: '共享集市',   w: 2, url: 'market.html?v=20261126i' },

@@ -63,24 +63,49 @@ async function getAllMessagesRaw() {
 async function getMessages() {
   const all = await getAllMessagesRaw();
   const cid = offlineChatId || '';
+  try {
+    const totalForChat = all.filter(m => (m.chatId || '') === cid).length;
+    syncOfflineFloorHistory(cid, totalForChat);
+  } catch (e) {}
   return all.filter(m => (m.chatId || '') === cid && (m.scene || 'story') === offlineScene);
+}
+
+// 历史线下聊天层数：只增不减；删除楼层只更新 last，不减少累计历史。
+function syncOfflineFloorHistory(chatId, currentCount) {
+  try {
+    if (!chatId) return;
+    const cur = Number(currentCount);
+    if (!isFinite(cur) || cur < 0) return;
+    const key = 'nano_floor_history_offline_' + chatId;
+    let raw = null;
+    try { raw = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
+    let h = raw && typeof raw === 'object' ? Number(raw.h) : NaN;
+    let last = raw && typeof raw === 'object' ? Number(raw.last) : NaN;
+    if (!isFinite(h) || h < 0) h = cur;
+    if (!isFinite(last) || last < 0) last = cur;
+    if (cur > last) h += (cur - last);
+    if (h < cur) h = cur;
+    localStorage.setItem(key, JSON.stringify({ h: h, last: cur }));
+  } catch (e) {}
 }
 
 // 只替换当前会话当前场景的消息，保留其它会话/其它场景的线下记录
 async function saveMessages(msgs) {
   const db = await openDB();
   const cid = offlineChatId || '';
+  let totalForChat = 0;
   return new Promise((resolve, reject) => {
     const tx = db.transaction(MESSAGES_STORE, 'readwrite');
     const store = tx.objectStore(MESSAGES_STORE);
     const allReq = store.getAll();
     allReq.onsuccess = () => {
       const keep = (allReq.result || []).filter(m => (m.chatId || '') !== cid || ((m.scene || 'story') !== offlineScene));
+      totalForChat = keep.filter(m => (m.chatId || '') === cid).length + (Array.isArray(msgs) ? msgs.length : 0);
       store.clear();
       keep.forEach(m => store.put(m));
       msgs.forEach(m => store.put(m));
     };
-    tx.oncomplete = function () { saveOfflineRecentMirror(msgs); saveOfflineLastPosition(); try { if (isStoryScene(offlineScene)) markOfflineSeen(); } catch (e) {} resolve(); };
+    tx.oncomplete = function () { try { syncOfflineFloorHistory(cid, totalForChat); } catch (e) {} saveOfflineRecentMirror(msgs); saveOfflineLastPosition(); try { if (isStoryScene(offlineScene)) markOfflineSeen(); } catch (e) {} resolve(); };
     tx.onerror = e => reject(e.target.error);
   });
 }
@@ -3664,6 +3689,7 @@ function offHasPendingMem() {
     closeExitModal();
     // 下次点开这个角色 → 进入线上
     setChatMode('online');
+    try { localStorage.setItem('nano_offline_exit_at_' + (offlineChatId || 'default'), String(Date.now())); } catch (e) {}
     var r = lastOfflineRound();
     // 未勾选「退出前额外整理记忆」时不额外调用 API 总结；聊天中达到自动总结阈值仍会按设置总结。
     var __doExitSummary = !memToggle || !!memToggle.checked;
@@ -3771,14 +3797,16 @@ function deleteTheaterMessages(sceneValue) {
     const tx = db.transaction(MESSAGES_STORE, 'readwrite');
     const store = tx.objectStore(MESSAGES_STORE);
     const all = store.getAll();
+    let remainForChat = 0;
     all.onsuccess = function () {
       const keep = (all.result || []).filter(function (m) {
         return !((m.chatId || '') === (offlineChatId || '') && (m.scene || 'story') === sceneValue);
       });
+      remainForChat = keep.filter(function (m) { return (m.chatId || '') === (offlineChatId || ''); }).length;
       store.clear();
       keep.forEach(function (m) { store.put(m); });
     };
-    tx.oncomplete = function () { try { db.close(); } catch (e) {} };
+    tx.oncomplete = function () { try { syncOfflineFloorHistory(offlineChatId || '', remainForChat); } catch (e) {} try { db.close(); } catch (e) {} };
     tx.onerror = function () { try { db.close(); } catch (e) {} };
   }).catch(function () {});
 }

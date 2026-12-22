@@ -461,9 +461,31 @@
     var sceneCue = /(夕阳|日落|天空|云|海|海浪|沙滩|街景|街道|咖啡|桌面|电脑|食物|美食|花|树|猫|狗|雨|雪|风景|山|湖|夜景|窗|房间|书|手机)/;
     return sceneCue.test(s) && !personCue.test(s);
   }
+  function faceHasName(text, names) {
+    var s = String(text || '');
+    for (var i = 0; i < (names || []).length; i++) {
+      var n = String(names[i] || '').trim();
+      if (!n) continue;
+      if (/^[A-Za-z0-9_]+$/.test(n)) {
+        if (n.length < 2) continue;
+        var re = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp('(^|[^A-Za-z0-9_])' + re + '([^A-Za-z0-9_]|$)', 'i').test(s)) return true;
+      } else if (s.indexOf(n) >= 0) return true;
+    }
+    return false;
+  }
+  function facePronounIsChar(text, charGender, userGender) {
+    var m = String(text || '').match(/(^|[^其])(他|她|TA)(?![们人])/i);
+    if (!m) return false;
+    var p = (m[2] === '她') ? 'female' : ((m[2] === '他') ? 'male' : '');
+    if (p && charGender && userGender && p === userGender && p !== charGender) return false;
+    return true;
+  }
+
   // 返回：refs（按提示词顺序）、labels、faceRef（兼容只收单图的网关）、note
   async function buildFaceLocks(charId, prompt, opts) {
     opts = opts || {};
+    var perspective = (opts.perspective === 'user') ? 'user' : 'char';
     var rawText = String(prompt || '');
     // 聊天生图会把整段提示词（含【人物严格对应】等说明、最近对话上下文）交给生图模型；
     // 但判断“画面里到底有谁”只能看真正的画面描述，不能用说明文字里的“你/user/用户”误判。
@@ -474,7 +496,6 @@
       : rawText;
     text = text.replace(/【人物严格对应】[^\n]*/g, '').replace(/【最近的对话上下文[^\n]*/g, '');
     var maxRefs = Math.max(1, Math.min(6, parseInt(opts.maxRefs, 10) || 4));
-    var mode = String(await chatSettingAsync(charId, 'coupleFaceMode', 'none') || 'none');
     var charRef = '';
     try { charRef = await faceRefGet(charId); } catch (e) {}
     // 用户如果明确清除了「锁脸参考」，不要再拿合照参考图顶上。
@@ -491,90 +512,115 @@
     // 调用方直接传了角色对象时优先兜底，避免 chatId 与角色 id 不一致时读不到人设/性别。
     if (!charObj && opts.char) charObj = opts.char;
     if (charObj && charObj.name && charName === '当前角色') charName = String(charObj.name);
-    // 出场人物优先读 AI 写好的「人物：...」。没有才用关键词兜底。
-    var mm = text.match(/(?:^|[\n。；;])\s*(?:【)?人物(?:】)?[：:]\s*([^\n。；;]+)/);
-    var marker = mm ? String(mm[1] || '').trim() : '';
-    var absent = /(异国|异地|不在身边|见不到|看不到|隔着屏幕|视频通话|电话里|屏幕|远方|两地|分开|独自|一个人|单人|自拍|只有我|只有TA|只有他|只有她)/;
-    var screen = /(视频|电话|屏幕|直播|截图)/;
-    var strongTogether = /(见面|在一起|来到|陪你|身边|面前|面对面|牵手|拥抱|靠在|同框|合照|合影|双人|两人|两个人|约会|同居|住在一起|同行)/;
-    var weakTogether = /(我们|和你|与你|你和我|我和你|你俩|你们俩|我们俩|我们两个)/;
-    var multiCue = /(多人|一群人|几个人|大家|所有人|朋友们|好友们|同学|同事|聚会|派对|聚餐|集体|出游|出去玩|合照|合影|同框|group photo|friends|everyone|party|together)/i;
-    var groupCue = /(大家|所有人|全部人|全群|群里|群成员|我们几个|几个人一起|everyone|whole group|all of us)/i;
-    var sceneOnly = false;
-    var userPresent = false;
-    var charPresent = true;
-    var extraNames = [];
     var userNameOpt = String(opts.userName || '').trim();
     var maskNameOpt = String(mask && mask.name || '').trim();
-    if (marker) {
-      if (/(无人|空镜|无人物|只拍场景|只有风景|不要人物|没有人物)/.test(marker)) {
-        sceneOnly = true;
-        charPresent = false;
+    var userName = userNameOpt || maskNameOpt || '用户本人';
+    var charNames = [charName, (charObj && charObj.name) ? String(charObj.name) : ''].filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+    var userNames = [userNameOpt, maskNameOpt, (mask && mask.nick) ? String(mask.nick) : ''].filter(function (x, i, a) { return x && x !== '用户本人' && a.indexOf(x) === i; });
+    var charGender = genderTagOf(charObj && (charObj.gender || charObj.sex));
+    var userGender = genderTagOf(mask && (mask.gender || mask.sex));
+    var extraNames = [];
+    var sceneOnly = false;
+    var userPresent = false;
+    var charPresent = false;
+
+    function markerCast(str, persp) {
+      var s = String(str || '').trim();
+      if (/(无人|空镜|无人物|只拍场景|只有风景|不要人物|没有人物|不要画人)/.test(s)) return { scene: true, char: false, user: false };
+      var hasUser = false, hasChar = false;
+      if (persp === 'user') {
+        hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己|女生|女孩|女人|少女|美女|女方|妹子|姑娘|小姐姐/i.test(s)
+          || faceHasName(s, userNames);
+        hasChar = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她|男生|男孩|男人|少年|帅哥/i.test(s)
+          || faceHasName(s, charNames);
       } else {
-        userPresent = /(用户|对方|你和我|我和你|你俩|你们俩|我们|双人|两人|两个人|TA|他|她)/.test(marker)
-          || (userNameOpt.length >= 2 && marker.indexOf(userNameOpt) >= 0)
-          || (maskNameOpt.length >= 2 && marker.indexOf(maskNameOpt) >= 0);
-        userPresent = userPresent && !/(没有用户|不含用户|不要用户|不见用户)/.test(marker);
-        var realCharName = (charObj && charObj.name) ? String(charObj.name) : charName;
-        var mentionsMe = /(我|自己|角色)/.test(marker) || marker.indexOf(charName) >= 0 || marker.indexOf(realCharName) >= 0;
-        var othersInMarker = [];
-        (chars || []).forEach(function (c) {
-          if (!c || c.id == null || String(c.id) === String(charId)) return;
-          var nm = String(c.name || '').trim();
-          if (nm.length < 2) return;
-          var idx = marker.indexOf(nm);
-          if (idx >= 0) othersInMarker.push({ id: c.id, name: nm, idx: idx });
-        });
-        charPresent = mentionsMe || (!userPresent && !othersInMarker.length);
-        extraNames = othersInMarker;
+        hasUser = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|对方|你|您/i.test(s) || faceHasName(s, userNames);
+        hasChar = /我|自己|角色|咱/.test(s) || faceHasName(s, charNames);
+        if (!hasChar && /他|她|TA/i.test(s) && facePronounIsChar(s, charGender, userGender)) hasChar = true;
+        if (!hasUser && /他|她|TA/i.test(s) && !facePronounIsChar(s, charGender, userGender)) hasUser = true;
       }
+      if (/(我们|咱们)/.test(s)) { hasUser = true; hasChar = true; }
+      if (/(没有用户|不含用户|不要用户|不见用户|不是用户)/.test(s)) hasUser = false;
+      return { scene: false, char: hasChar, user: hasUser };
+    }
+
+    // 出场人物优先读明确的「人物：...」；没有才按人称/关键词兜底。
+    var mm = text.match(/(?:^|[\n。；;])\s*(?:【)?人物(?:】)?[：:]\s*([^\n。；;]+)/);
+    var marker = mm ? String(mm[1] || '').trim() : '';
+    var enCouple = /(couple|together|holding hands|hug|hugging|embrace|kiss|date|two people|2 people|1girl.*1boy|1boy.*1girl|companion|accompany)/i;
+    var enSolo = /(solo|alone|single person|only one|selfie)/i;
+    var screen = /(视频|电话|屏幕|直播|截图)/;
+    var groupCue = /(大家|所有人|全部人|全群|群里|群成员|我们几个|几个人一起|everyone|whole group|all of us)/i;
+
+    if (marker) {
+      var cast = markerCast(marker, perspective);
+      sceneOnly = cast.scene;
+      charPresent = cast.char;
+      userPresent = cast.user;
     } else {
       sceneOnly = isSceneOnlyText(text);
       if (!sceneOnly) {
-        var maskName = String(mask && mask.name || '').trim();
-        var enCouple = /(couple|together|holding hands|hug|hugging|embrace|kiss|date|two people|2 people|1girl.*1boy|1boy.*1girl|companion|accompany)/i;
-        var enSolo = /(solo|alone|single person|only one|selfie)/i;
-        var hasAbsent = absent.test(text) || screen.test(text);
-        var hasStrong = strongTogether.test(text);
-        var hasWeak = weakTogether.test(text);
-        var hasUserMention = /(用户|对方|你和我|我和你|你俩|你们俩|我们俩|我们两个)/.test(text);
-        var partnerCue = /(男朋友|女朋友|男友|女友|老公|老婆|对象|恋人|爱人|伴侣|未婚夫|未婚妻)/.test(text);
-        var partnerDateCue = partnerCue && /(一起|约会|见面|旅行|旅游|出游|出去玩|合照|合影)/.test(text);
-        var nameMention = !!((maskName.length >= 2 && text.indexOf(maskName) >= 0) ||
-          (userNameOpt.length >= 2 && userNameOpt !== '用户本人' && text.indexOf(userNameOpt) >= 0));
-        userPresent = !hasAbsent && (hasStrong || hasUserMention || hasWeak || partnerCue || nameMention || enCouple.test(text));
-        if (opts.offline && !hasAbsent && !enSolo.test(text)) userPresent = true;
-        if (enSolo.test(text) && !enCouple.test(text)) userPresent = false;
-        // 第一人称/第二人称互称：角色说“你”时 user 在画面里，说“我”时 char 在画面里。
-        // 不能只靠「和你/我们」这类词组，否则「我看着你」会把 user 的外貌整段漏掉。
-        // 线上线下的 NAI 生图都要按人称补齐 char / user 的外貌。
-        // 但单人/自拍/明确不在身边时，就算文案里出现“你”也不能把 user 塞进画面。
-        if (/(你|您)/.test(text) && !hasAbsent && !enSolo.test(text)) userPresent = true;
-        if (/(我|自己)/.test(text)) charPresent = true;
-        // 没有「人物：」标记时，异地/异国默认不把用户画进同一张照片；真的见面/在一起/同行才例外。
-        var cross = isCrossCountryMask(mask, charObj) || hasRemoteFlag(charId);
-        var togetherScene = !!(opts.offline || opts.together || enCouple.test(text) || /(同行者|同行)/.test(text) || partnerDateCue);
-        if (cross && !togetherScene && !(hasStrong && !screen.test(text))) userPresent = false;
-        if (multiCue.test(text)) {
-          (chars || []).forEach(function (c) {
-            if (!c || c.id == null || String(c.id) === String(charId)) return;
-            var nm = String(c.name || '').trim();
-            if (nm.length < 2) return;
-            var idx = text.indexOf(nm);
-            if (idx >= 0) extraNames.push({ id: c.id, name: nm, idx: idx });
-          });
+        var together = /(我们|咱们|我俩|你俩|你们俩|我们俩|我们两个|两人|两个人|双人|合照|合影|同框|在一起|约会|牵手|拥抱|抱着你|牵着你|搂着你|亲你|吻你|靠着你|贴着你|和你一起|与你一起|你和我|我和你|他和我|我和他|她和我|我和她)/.test(text);
+        if (perspective === 'user') {
+          // 用户自己写的提示词：我/user/女生 = 用户；你/他/她/角色/名字 = 角色；双方同时出现才是双人。
+          var uClean = text.replace(/(?:不要|禁止|别画|别出现|不能出现|不得出现|不想要|没有|排除|去掉)[^，,。；;]{0,14}/g, ' ');
+          var uCue = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|我|俺|本人|自己|女生|女孩|女人|少女|美女|女方|妹子|姑娘|小姐姐/i.test(uClean)
+            || faceHasName(uClean, userNames);
+          var cCue = /(?:^|[^a-zA-Z])char(?:[^a-zA-Z]|$)|角色|对方|你|您|他|她|男生|男孩|男人|少年|帅哥/i.test(uClean)
+            || faceHasName(uClean, charNames);
+          var uTogether = together || (uCue && cCue && /(和|与|跟|同框|一起)/.test(uClean));
+          // 用户提示词里的「user」「char」也可能被当成普通单词，按主体词再兜底一次。
+          if (uTogether || (uCue && cCue)) { userPresent = true; charPresent = true; }
+          else if (uCue) { userPresent = true; charPresent = false; }
+          else if (cCue) { userPresent = false; charPresent = true; }
+          else {
+            var personish = /(我|你|他|她|自己|人物|人像|脸|五官|男人|女人|男生|女生|男孩|女孩|单人|一人|两个人|自拍|全身|半身|特写|坐|站|躺|趴|走|跑|靠|抱|牵|吻|笑|看镜头|穿|戴|睡|醒|回头|背影)/.test(text);
+            if (personish) { userPresent = true; charPresent = false; }
+            else { sceneOnly = true; userPresent = false; charPresent = false; }
+          }
+        } else {
+          // 角色 AI 写的提示词：我/自己/名字 = 角色；你/用户 = 用户；双方同时出现才是双人。
+          // 先去掉「给你看/发给你/想你」这类只是说话对象的“你”，避免把观众当成画面人物。
+          var detect = text.replace(/(给|发|拍给|分享给|告诉|问|让|帮|对)你(?:看|发|说|讲|听|分享|一下)?/g, ' ')
+            .replace(/(想|念|爱|等|找|逗|骗)你/g, ' ')
+            .replace(/和你(?:聊天|说话|视频|语音|通话)/g, ' ');
+          var detectClean = detect.replace(/(?:没有|不要|禁止|不出现|不得出现|看不见|不含)[^，,。；;]{0,10}(?:你|您|用户|user)[^，,。；;]{0,2}/gi, ' ');
+          var explicitTogether = together || /(和你|与你|陪你|抱着你|牵着你|搂着你|亲你|吻你|靠着你|贴着你|看着你|你和我|我和你)/.test(detectClean);
+          var uCue2 = /(?:^|[^a-zA-Z])user(?:[^a-zA-Z]|$)|用户|对方|你|您/i.test(detectClean)
+            || faceHasName(detectClean, userNames)
+            || /(男朋友|女朋友|男友|女友|老公|老婆|对象|恋人|爱人|伴侣|未婚夫|未婚妻)/.test(detectClean);
+          var cCue2 = /我|自己|角色|咱/.test(detectClean)
+            || faceHasName(detectClean, charNames)
+            || (/(^|[^其])(他|她|TA)(?![们人])/i.test(detectClean) && facePronounIsChar(detectClean, charGender, userGender));
+          if (explicitTogether || (uCue2 && cCue2)) { userPresent = true; charPresent = true; }
+          else if (uCue2) { userPresent = true; charPresent = false; }
+          else if (cCue2) { userPresent = false; charPresent = true; }
+          else { userPresent = false; charPresent = true; }
+          if (enSolo.test(detect) && !explicitTogether) userPresent = false;
+          // 没有「人物：」标记时，异地/异国默认不把用户画进同一张照片；明确在一起才例外。
+          var cross = isCrossCountryMask(mask, charObj) || hasRemoteFlag(charId);
+          var togetherScene = !!(opts.offline || opts.together || enCouple.test(text) || /(同行者|同行)/.test(text)
+            || (/(一起|约会|见面|旅行|旅游|出游|出去玩)/.test(text) && /(男朋友|女朋友|男友|女友|老公|老婆|对象|恋人|爱人|伴侣)/.test(text)));
+          if (cross && !togetherScene && !explicitTogether) userPresent = false;
         }
       }
     }
     // 群聊默认是线上：除非剧情明确写到线下见面/现场，否则照片里不放用户。
-    if (opts.groupOnline && !/(线下|见面|来到|现场|在一起|同居|约会)/.test(text)) userPresent = false;
-    // 锁脸模式只影响「用哪张参考图」，不影响场景里到底有谁。
-    // 例如选了「锁我」时，照片里仍然可以画角色，只是角色不再用参考图、改用文字外貌提示词。
+    if (!sceneOnly && opts.groupOnline && !marker && !/(线下|见面|来到|现场|在一起|同居|约会|同框|合照|合影)/.test(text)) userPresent = false;
+    // 多人/NPC：只补提示词里真的写了名字的角色；群聊在没有「人物：」时可以用成员表兜底。
+    if (!sceneOnly) {
+      (chars || []).forEach(function (c) {
+        if (!c || c.id == null || String(c.id) === String(charId)) return;
+        var nm = String(c.name || '').trim();
+        if (nm.length < 2) return;
+        var idx = text.indexOf(nm);
+        if (idx >= 0 && !extraNames.some(function (x) { return String(x.id) === String(c.id); })) {
+          extraNames.push({ id: c.id, name: nm, idx: idx });
+        }
+      });
+    }
     var sceneUserPresent = userPresent;
     var sceneCharPresent = charPresent;
-    // 锁「我」只影响用户参考；单人照仍然锁角色。
-    if (mode === 'none' || mode === 'char') userPresent = false;
-    if (mode === 'user' && userPresent) charPresent = false;
     var refs = [], labels = [];
     var userHasRef = false, charHasRef = false;
     if (!sceneOnly) {
@@ -586,7 +632,7 @@
           if (mask.id != null) { try { userRef = await maskAvatarById(mask.id); } catch (e) {} }
           if (!userRef) userRef = String(mask.avatar || '');
         }
-        if (userRef) { refs.push(userRef); labels.push(opts.userName || '用户本人'); userHasRef = true; }
+        if (userRef) { refs.push(userRef); labels.push(userName); userHasRef = true; }
       }
       if (charPresent && charRef) {
         refs.push(charRef);
@@ -621,20 +667,34 @@
     if (refs.length > 1 && refs.every(function (x) { return String(x).indexOf('data:') === 0; })) {
       singleRef = await combineFaceRefs(refs);
     }
+    var castNames = [];
+    if (userPresent) castNames.push(userName);
+    if (charPresent) castNames.push(charName);
+    extraNames.forEach(function (x) { if (x && x.name && castNames.indexOf(x.name) < 0) castNames.push(x.name); });
+    var subjectLock = '';
+    if (sceneOnly) {
+      subjectLock = '【主体锁定】画面中不得出现任何人物，只画场景/物品。';
+    } else if (userPresent && charPresent) {
+      subjectLock = '【主体锁定】画面中只有 ' + charName + ' 和 ' + userName + ' 两人（双人）；必须同时参考双方锁脸图/外貌设定，禁止只画其中一人，禁止把两人的脸互换。';
+    } else if (userPresent) {
+      subjectLock = '【主体锁定】画面中只有用户本人 ' + userName + ' 一人；必须参考用户锁脸图/用户外貌设定，禁止出现 ' + charName + '，禁止出现任何第二个人，禁止双人合照。';
+    } else if (charPresent) {
+      subjectLock = '【主体锁定】画面中只有角色 ' + charName + ' 一人；必须参考角色锁脸图/角色外貌设定，禁止出现 ' + userName + '，禁止出现任何第二个人，禁止双人合照。';
+    } else {
+      subjectLock = '【主体锁定】严格按画面描述，不要加入未提到的人物。';
+    }
     var castLine = '';
     if (sceneOnly) {
       castLine = '【出场人物】无人，只拍场景，不要画人。';
     } else if (marker) {
-      castLine = '【出场人物】' + marker + '。按这个名单画，不要加入名单之外的人。';
+      castLine = '【出场人物】' + (castNames.length ? castNames.join('、') : marker) + '。按这个名单画，不要加入名单之外的人。';
     } else {
-      var castLabels = labels.slice();
-      extraNames.forEach(function (x) { if (castLabels.indexOf(x.name) < 0) castLabels.push(x.name); });
-      var cast = castLabels.join('、') || (charPresent ? charName : '');
+      var cast = castNames.join('、');
       var unnamedPool = text.replace(/(男朋友|女朋友|男友|女友)/g, '');
       var unnamed = extraNames.length === 0 && /(朋友|同事|同学|大家|人群|路人|当地人|其他人|多人|几个|一群|friends|people|group|company)/i.test(unnamedPool);
       castLine = '【出场人物】' + (cast || '按画面描述') + (unnamed ? '，以及画面描述里提到的其他人物（不要求锁脸）' : '') + '。';
     }
-    var note = [castLine, faceLockNote(labels)].filter(Boolean).join('\n');
+    var note = [subjectLock, castLine, faceLockNote(labels)].filter(Boolean).join('\n');
     // 参考图优先；某个人没有参考图（或用户清除了参考图）时，改用外貌文字提示词。
     var lookParts = [];
     var characters = [];

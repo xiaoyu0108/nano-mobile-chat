@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
     <meta charset="UTF-8">
-    <script src="js/nano-runtime.js?v=20261222h"></script>
+    <script src="js/nano-runtime.js?v=20261222k"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <script>
     // 全站构建号：只作为版本标记记录，不再据此清空缓存或强制整页 reload。
@@ -4338,7 +4338,7 @@ setTimeout(function () {
             chat: 'chat.html', api: 'api.html?v=20261207c', couple: 'couple-spaces.html', halo: 'halo.html',
             instagram: 'ins.html?v=20261207c', together: 'books.html?v=20261219a', music: 'music.html', memory: 'memory palace.html?v=20261222a',
             imessage: 'imessage.html', peek: 'ios-setting.html', market: 'market.html?v=20261126i', shop: 'mall.html',
-            schedule: 'schedule.html', travel: 'travel.html?v=20261207b', mcp: 'mcp.html', tide: 'cycle.html', fanfic: 'fanfic.html',
+            schedule: 'schedule.html', travel: 'travel.html?v=20261222a', mcp: 'mcp.html', tide: 'cycle.html', fanfic: 'fanfic.html',
             store: 'appstore.html', book: 'worldbook.html', beauty: 'beautify.html?v=20261219a', phone: 'phone.html',
             settings: 'settings.html', friend: 'character.html', album: 'moments.html',
             editprofile: 'mask.html', send: 'chat.html', qa: 'qa.html', pomodoro: 'pomodoro.html', nano: 'nano.html',
@@ -5096,6 +5096,7 @@ setTimeout(function () {
             if (data.type === 'nanoOfflineReturnOnline') {
                 const chatId = data.chatId || '';
                 try { localStorage.setItem('nano_chat_mode_' + (chatId || 'default'), 'online'); } catch (e) {}
+                try { localStorage.setItem('nano_offline_exit_at_' + (chatId || 'default'), String(Date.now())); } catch (e) {}
                 const lu = String(data.lastUser || '').trim();
                 const lc = String(data.lastChar || '').trim();
                 const rounds = Array.isArray(data.rounds) ? data.rounds : null;

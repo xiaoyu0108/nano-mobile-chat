@@ -350,14 +350,14 @@ textarea.ta:focus,.inp:focus{border-color:var(--ink)}
 <div class="ov" id="ov"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
 
-<script src="../js/nano-runtime.js?v=20261222h"></script>
+<script src="../js/nano-runtime.js?v=20261222k"></script>
 <script>window.__NANO_FONT_ONLY = true;</script>
 <script src="../js/appearance.js?v=20261222b"></script>
 <script src="../js/nano-idb.js?v=20261112a"></script>
 <script src="../js/nano-gallery.js?v=20261207a"></script>
 <script src="../js/localforage.min.js?v=20261106a"></script>
 <script src="../js/mem-link.js?v=20261220c"></script>
-<script src="../js/travel-store.js?v=20261207b"></script>
+<script src="../js/travel-store.js?v=20261222a"></script>
 <script src="../js/travel-api.js?v=20261204a"></script>
 <script>
 /* ================= 配置 / 对接口子 ================= */
@@ -1049,7 +1049,7 @@ async function generateReportForChar(){
     await TravelStore.addPendingReport(c.id, {
       tripId: rec.tripId, title: rec.place, place: rec.place, date: rec.date,
       thought: rec.thought, thoughtZh: rec.thoughtZh, bubble: rec.bubble,
-      caption: rec.caption, note: rec.thought, img: rec.polaroid || ''
+      caption: rec.caption, note: rec.thought, img: rec.polaroid || '', manual: true
     });
     // 手动报备也算一次分享，5 天内不再自动报备，避免紧接着又弹一张卡。
     try{ localStorage.setItem('nano_travel_share_at_' + (MASK.id||'default'), JSON.stringify({ at:Date.now(), charId:String(c.id) })); }catch(e){}
@@ -1123,7 +1123,7 @@ async function maybeRandomPolaroid(){
     await TravelStore.addPendingReport(c.id, {
       tripId: trip.tripId || trip.id, title: trip.place || trip.to, place: trip.place || trip.to,
       date: trip.date, thought: trip.thought || trip.note, thoughtZh: trip.thoughtZh || '', bubble: trip.bubble || '',
-      caption: trip.caption, note: trip.thought || trip.note, img: url
+      caption: trip.caption, note: trip.thought || trip.note, img: url, fromTravelApp: true
     });
     TravelStore.savePolaroidState(Object.assign({}, state, { lastAt:Date.now(), charId:String(c.id), tripId:trip.id }));
     try{ localStorage.setItem(shareKey, JSON.stringify({ at:Date.now(), charId:String(c.id) })); }catch(e){}
