@@ -1031,27 +1031,79 @@
         var _char={id:cid,name:charName};
         function resolveChar(){ return new Promise(function(resolve){ if(cid||charName){ /* still read db for canonical name */ } try{ var rq=indexedDB.open('nano_characters_db'); rq.onupgradeneeded=function(){}; rq.onsuccess=function(){ try{ var db=rq.result; if(!db.objectStoreNames.contains('characters')){resolve(_char);return;} var st=db.transaction('characters','readonly').objectStore('characters'); var g=cid?st.get(cid):null; if(g){ g.onsuccess=function(){ resolve(g.result||_char); }; g.onerror=function(){resolve(_char);}; } else { var all=st.getAll(); all.onsuccess=function(){ var arr=all.result||[]; resolve(arr.find(function(c){return c&&(String(c.id)===String(cid)||c.name===charName);})||_char); }; all.onerror=function(){resolve(_char);}; } }catch(e){resolve(_char);} }; rq.onerror=function(){resolve(_char);}; }catch(e){resolve(_char);} }); }
         function keys(){ var a=[]; if(_char.id) a.push(String(_char.id)); if(cid) a.push(String(cid)); if(_char.name) a.push(String(_char.name)); if(charName) a.push(String(charName)); return a.filter(function(v,i,arr){return v&&arr.indexOf(v)===i;}); }
-        function loadFiles(){
+        // 必须保留完整世界书文档（groups / rev 等）：之前只写 {files} 会把分组表冲掉，
+        // 导致分组里的全局世界书在世界书 App 里整本消失。这里读取完整文档并合并两边。
+        function normalizeDocGroups(doc, files){
+          doc = doc && typeof doc === 'object' ? doc : {};
+          var groups = Array.isArray(doc.groups) ? doc.groups.slice() : [];
+          var seen = {};
+          groups.forEach(function(g){ if(g && g.id!=null) seen[String(g.id)] = 1; });
+          if (!groups.length) {
+            // 分组表已经丢失：把旧分组清掉让世界书回到根目录可见；内置/默认分组保留
+            files = (files || []).map(function(f){
+              if (!f || !f.group) return f;
+              var gid = String(f.group);
+              if (gid === '内置') { if (!seen[gid]) { groups.push({id:'内置',name:'内置'}); seen[gid]=1; } return f; }
+              if (gid === 'g1') { if (!seen[gid]) { groups.push({id:'g1',name:'默认分组'}); seen[gid]=1; } return f; }
+              return Object.assign({}, f, {group:null});
+            });
+          }
+          return { doc: Object.assign({}, doc, {groups: groups}), files: files || [] };
+        }
+        function loadWbDoc(){
           return new Promise(function(resolve){
-            var ls=null;
-            try{ var d=JSON.parse(localStorage.getItem('nano_worldbook_data_v5')||'null'); if(d&&Array.isArray(d.files)) ls=d.files; }catch(e){}
+            var lsDoc=null;
+            try{ var d=JSON.parse(localStorage.getItem('nano_worldbook_data_v5')||'null'); if(d&&Array.isArray(d.files)) lsDoc=d; }catch(e){}
+            function finish(idbDoc){
+              var cands=[];
+              if(idbDoc&&Array.isArray(idbDoc.files)) cands.push(idbDoc);
+              if(lsDoc&&Array.isArray(lsDoc.files)) cands.push(lsDoc);
+              if(!cands.length){ resolve({groups:[],files:[]}); return; }
+              var doc=cands[0];
+              for(var i=1;i<cands.length;i++){
+                var c=cands[i];
+                var dr=Number(doc.rev)||0, cr=Number(c.rev)||0;
+                if(cr>dr || (cr===dr && c.files.length>doc.files.length)) doc=c;
+              }
+              // 合并两边 groups，尽量不丢分组名
+              var groups=Array.isArray(doc.groups)?doc.groups.slice():[];
+              cands.forEach(function(src){
+                (src.groups||[]).forEach(function(g){
+                  if(g&&g.id!=null&&!groups.some(function(x){return x&&String(x.id)===String(g.id);})) groups.push(g);
+                });
+              });
+              var norm=normalizeDocGroups(Object.assign({}, doc, {groups:groups}), doc.files);
+              resolve(norm.doc);
+            }
             try{
               var rq=indexedDB.open('nano_worldbook_db',1);
               rq.onupgradeneeded=function(e){ try{ if(!e.target.result.objectStoreNames.contains('worldbook_data')) e.target.result.createObjectStore('worldbook_data',{keyPath:'key'}); }catch(err){} };
-              rq.onsuccess=function(){ try{ var db=rq.result; var r=db.transaction('worldbook_data','readonly').objectStore('worldbook_data').get('data'); r.onsuccess=function(){ var row=r.result; var files=row&&row.value&&Array.isArray(row.value.files)?row.value.files:null; resolve(files||ls||[]); }; r.onerror=function(){resolve(ls||[]);}; }catch(e){resolve(ls||[]);} };
-              rq.onerror=function(){ resolve(ls||[]); };
-            }catch(e){ resolve(ls||[]); }
+              rq.onsuccess=function(){ try{ var db=rq.result; var r=db.transaction('worldbook_data','readonly').objectStore('worldbook_data').get('data'); r.onsuccess=function(){ var row=r.result; finish(row&&row.value); }; r.onerror=function(){finish(null);}; }catch(e){finish(null);} };
+              rq.onerror=function(){ finish(null); };
+            }catch(e){ finish(null); }
+          });
+        }
+        function loadFiles(){
+          return loadWbDoc().then(function(doc){
+            var norm=normalizeDocGroups(doc, doc.files);
+            return norm.files || [];
           });
         }
         function saveFiles(files){
-          try{ localStorage.setItem('nano_worldbook_data_v5', JSON.stringify({files:files})); }catch(e){}
-          return new Promise(function(resolve){
-            try{
-              var rq=indexedDB.open('nano_worldbook_db',1);
-              rq.onupgradeneeded=function(e){ try{ if(!e.target.result.objectStoreNames.contains('worldbook_data')) e.target.result.createObjectStore('worldbook_data',{keyPath:'key'}); }catch(err){} };
-              rq.onsuccess=function(){ try{ var db=rq.result; var tx=db.transaction('worldbook_data','readwrite'); tx.objectStore('worldbook_data').put({key:'data',value:{files:files}}); tx.oncomplete=function(){resolve();}; tx.onerror=function(){resolve();}; }catch(e){resolve();} };
-              rq.onerror=function(){ resolve(); };
-            }catch(e){ resolve(); }
+          return loadWbDoc().then(function(doc){
+            var norm=normalizeDocGroups(doc, files || []);
+            var out=norm.doc;
+            out.files=norm.files;
+            out.rev=Math.max(Date.now(), Number(doc.rev)||0);
+            try{ localStorage.setItem('nano_worldbook_data_v5', JSON.stringify(out)); }catch(e){}
+            return new Promise(function(resolve){
+              try{
+                var rq=indexedDB.open('nano_worldbook_db',1);
+                rq.onupgradeneeded=function(e){ try{ if(!e.target.result.objectStoreNames.contains('worldbook_data')) e.target.result.createObjectStore('worldbook_data',{keyPath:'key'}); }catch(err){} };
+                rq.onsuccess=function(){ try{ var db=rq.result; var tx=db.transaction('worldbook_data','readwrite'); tx.objectStore('worldbook_data').put({key:'data',value:out}); tx.oncomplete=function(){resolve();}; tx.onerror=function(){resolve();}; }catch(e){resolve();} };
+                rq.onerror=function(){ resolve(); };
+              }catch(e){ resolve(); }
+            });
           });
         }
         function boundHit(w){ var b=Array.isArray(w.boundCharacters)?w.boundCharacters:[]; var ks=keys(); return b.some(function(x){ var id=(x&&typeof x==='object')?x.id:x; return id!=null&&ks.indexOf(String(id))>-1; }); }

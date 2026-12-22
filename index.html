@@ -4651,7 +4651,7 @@ setTimeout(function () {
                 }
             }
 
-            if (data.type === 'currentMaskChanged' || data.type === 'homeDataUpdated' || data.type === 'contactsDataUpdated' || data.type === 'nanoEmojiUpdated' || data.type === 'emojiDataUpdated' || data.type === 'nanoMusicUpdated' || data.type === 'nanoPromptsUpdated' || data.type === 'nanoWorldbookUpdated') {
+            if (data.type === 'currentMaskChanged' || data.type === 'homeDataUpdated' || data.type === 'contactsDataUpdated' || data.type === 'nanoEmojiUpdated' || data.type === 'emojiDataUpdated' || data.type === 'nanoMusicUpdated' || data.type === 'nanoPromptsUpdated' || data.type === 'nanoWorldbookUpdated' || data.type === 'worldbookUpdated') {
                 document.querySelectorAll('iframe').forEach(function(t) {
                     if (t && t.contentWindow) {
                         try { t.contentWindow.postMessage(data, '*'); } catch(e) {}

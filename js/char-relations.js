@@ -336,7 +336,7 @@
             if (q.get('from') === 'settings') {
                 var cid = q.get('chat') || '';
                 var cname = q.get('name') || '';
-                var url = 'inner-setting.html?chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname) + '&v=20261222b';
+                var url = 'inner-setting.html?chat=' + encodeURIComponent(cid) + '&name=' + encodeURIComponent(cname) + '&v=20261222c';
                 if (window.parent !== window) {
                     try { window.parent.postMessage({ type: 'openFullscreen', url: url, title: '设置', source: 'chat_inner' }, '*'); return; } catch (e) {}
                 }

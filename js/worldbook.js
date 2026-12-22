@@ -746,6 +746,27 @@
     function normalizeWorldbookFiles(d) {
         var target = d || data;
         if (!target || !Array.isArray(target.files)) return;
+        // 修复：分组表丢失时（历史版本可能只保存了 files），把文件从已失效分组里放回根目录，
+        // 避免整本世界书在世界书 App 里“看不见”但其实还绑在角色身上。
+        if (!Array.isArray(target.groups)) target.groups = [];
+        var validGroupIds = {};
+        target.groups.forEach(function (g) { if (g && g.id != null) validGroupIds[String(g.id)] = true; });
+        target.files.forEach(function (f) {
+            if (!f || !f.group) return;
+            var gid = String(f.group);
+            if (validGroupIds[gid]) return;
+            if (gid === '内置') {
+                target.groups.push({ id: '内置', name: '内置' });
+                validGroupIds['内置'] = true;
+                return;
+            }
+            if (gid === 'g1') {
+                target.groups.push({ id: 'g1', name: '默认分组' });
+                validGroupIds['g1'] = true;
+                return;
+            }
+            f.group = null;
+        });
         target.files.forEach(function(f) {
             if (!Array.isArray(f.entries)) f.entries = [];
             if (f.enabled === undefined) f.enabled = true;   // 世界书级总开关：关闭后暂不发现/不调用
@@ -2111,7 +2132,7 @@
     // 共享集市导入世界书后，已打开的世界书页立即重读并渲染，不用手动刷新。
     window.addEventListener('message', function(e) {
         var d = (e && e.data) || {};
-        if (d.type !== 'nanoWorldbookUpdated' && !(d.type === 'marketResourceImported' && d.category === 'lore')) return;
+        if (d.type !== 'nanoWorldbookUpdated' && d.type !== 'worldbookUpdated' && !(d.type === 'marketResourceImported' && d.category === 'lore')) return;
         wbIdbGet().then(function(fresh) {
             fresh = fresh || loadDataSync();
             if (!fresh || !fresh.groups || !Array.isArray(fresh.files)) return;

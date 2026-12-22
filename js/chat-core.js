@@ -4259,7 +4259,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     avatar: avatarSrc || ''
                 }));
             } catch(e) {}
-            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261222b', title: '设置', source: 'chat_inner' }, '*');
+            window.parent.postMessage({ type: 'openFullscreen', url: (isNanoChat ? 'nano-setting.html' : 'inner-setting.html') + '?chat=' + encodeURIComponent(chatId) + '&v=20261222c', title: '设置', source: 'chat_inner' }, '*');
         }
     });
 
@@ -15756,6 +15756,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             list_characters: 1, read_character: 1, list_worldbooks: 1, read_worldbook: 1,
             read_beautify: 1, list_status_bars: 1, list_offline_rules: 1, read_offline_rules: 1, list_persona_versions: 1,
             list_apps: 1, read_app: 1, list_files: 1, read_generated_file: 1, read_memory: 1,
+            read_nano_state: 1, list_masks: 1, read_mask: 1, list_chats: 1, read_chat: 1, read_chat_settings: 1,
             list_versions: 1
         };
         var readActs = parsed.actions.filter(function (a) { return READ_TOOLS[a.tool]; });

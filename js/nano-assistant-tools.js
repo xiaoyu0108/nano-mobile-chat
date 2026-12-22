@@ -4,6 +4,8 @@
   'use strict';
   var KB = window.NANO_ASSISTANT_KB || { about: [], scopes: [], pages: [], storage: {}, commands: [], worldbookEntryFields: [] };
   var NANO_ID = 'nano_ai';
+  var _nanoSnap = '';
+  var _nanoSnapAt = 0;
 
   function isNano(chatId) {
     var s = String(chatId || '');
@@ -47,7 +49,19 @@
     lines.push('· AppStore：list_apps / read_app 读取；create_app（args:{id,name,icon,color,desc,html}）直接创建并安装一个应用。要改现有应用，先用 list_apps/read_app 拿到 id 和完整 HTML，再用 create_app 填同一个 id 和完整修改后的 HTML，会直接覆盖安装（旧版自动存为 v0 起的版本）。');
     lines.push('· 修改历史：世界书和 App 每次被修改都会自动记录 v0、v1、v2……（v0 是第一次修改前的初始版本），执行后界面会显示这次是 v几。用户问当前版本、或说「回到 v8 / 退回上一版」时，先用 list_versions（target:worldbook|app，name:书名或应用名）确认，再 restore_version（version:8）；如果用户是刚改完就说退回，可以不填 name，会自动定位最近修改的对象。不要凭空编造版本号。');
     lines.push('· 文件库：list_files / read_generated_file 读取 Nano 生成或归档的所有文件。');
-    lines.push('【最高权限】你可以读取并修改 Nano 里的角色、人设、预设、美化、世界书、线下规则/状态栏、AppStore 应用和文件。修改前先读取原内容；修改人设必须保留历史版本；保存预设时同名会直接覆盖原版（用户说「新增细节」时传 append:true，只追加不覆盖）。每次生成或修改内容的动作都会自动归档成文件，出现在 Nano 文件页。');
+    lines.push('【最高权限 · Nano 内部超级权限】你可以读取并修改 Nano 里的角色、user 面具、人设、长期记忆（新增/删除）、聊天设置、聊天记录、世界书（含整本范围/分组/启用/绑定）、预设、美化、线下规则/状态栏/预设、AppStore 应用和文件；也可以读取当前 Nano 全部内部状态总览。修改前先读取原内容；修改人设必须保留历史版本；保存预设时同名会直接覆盖原版（用户说「新增细节」时传 append:true，只追加不覆盖）。每次生成或修改内容的动作都会自动归档成文件，出现在 Nano 文件页。');
+    lines.push('【内部消息】遇到「我现在有什么角色/世界书/记忆/设置/状态」「帮我看看当前配置」这类问题，先用 read_nano_state / list_characters / list_worldbooks / read_memory / list_masks / list_chats / read_chat / read_chat_settings 读取真实数据再回答，不要猜。要了解某个功能实现再 read_file 读取对应页面/脚本（pages 列表里有完整文件名与说明）。');
+    if (Array.isArray(KB.features) && KB.features.length) {
+      lines.push('');
+      lines.push('【Nano 当前内置功能速查（回答功能问题时参考，不要编造不存在的功能）】');
+      KB.features.forEach(function (x) { lines.push('· ' + x); });
+    }
+    try { if (!_nanoSnap || Date.now() - _nanoSnapAt > 30000) setTimeout(refreshNanoSnapshot, 0); } catch (e) {}
+    if (_nanoSnap) {
+      lines.push('');
+      lines.push('【当前 Nano 内部状态快照（自动生成，可能略有延迟；需要最新/完整信息时调用 read_nano_state）】');
+      lines.push(_nanoSnap);
+    }
     lines.push('');
     lines.push('【执行动作的方式】');
     lines.push('需要真正修改时，在回复里输出代码块（用户会看到确认按钮，确认后才生效）：');
@@ -1736,6 +1750,427 @@
     try { return await archiveAction(a, null); } catch (e) { return null; }
   }
 
+  /* ---------- 超级权限：内部状态 / 面具 / 聊天 / 记忆 / 世界书元数据 ---------- */
+  function readMaskStoreLS() {
+    var keys = ['nano_mask_data', 'nano_home_data', 'peach_home_data'];
+    for (var i = 0; i < keys.length; i++) {
+      try {
+        var raw = localStorage.getItem(keys[i]);
+        if (!raw) continue;
+        var d = JSON.parse(raw);
+        if (d && Array.isArray(d.masks)) return { masks: d.masks, currentMaskId: String(d.currentMaskId || '') };
+      } catch (e) {}
+    }
+    return { masks: [], currentMaskId: '' };
+  }
+  async function listMasks() {
+    var st = null;
+    try { st = await readMaskData(); } catch (e) {}
+    if (!st) st = readMaskStoreLS();
+    if (!st.masks.length) return '（没有 user 面具）';
+    var chars = [];
+    try { chars = await getAllCharsList(); } catch (e) {}
+    return st.masks.map(function (m) {
+      if (!m) return '';
+      var bound = chars.filter(function (c) { return String(c.bindUser || '') === String(m.id); }).length;
+      return '· ' + (m.name || '未命名') + '（id:' + m.id + '）' + (String(m.id) === st.currentMaskId ? ' · 当前面具' : '') +
+        (m.gender ? ' · ' + m.gender : '') +
+        ' · 人设 ' + String(m.setting || '').length + ' 字' +
+        ' · 绑定角色 ' + bound + ' 个';
+    }).filter(Boolean).join('\n');
+  }
+  async function readMaskInfo(key) {
+    var st = null;
+    try { st = await readMaskData(); } catch (e) {}
+    if (!st) st = readMaskStoreLS();
+    var k = String(key || '').trim();
+    var m = null;
+    if (!k) m = st.masks.find(function (x) { return x && String(x.id) === st.currentMaskId; }) || st.masks[0];
+    else m = st.masks.find(function (x) { return x && (String(x.id) === k || x.name === k); });
+    if (!m) return '找不到面具：' + (k || '当前');
+    var out = {};
+    Object.keys(m).forEach(function (kk) {
+      if (kk === 'avatar' || kk === 'photo') out[kk] = m[kk] ? '[图片]' : '';
+      else out[kk] = m[kk];
+    });
+    return JSON.stringify({ currentMaskId: st.currentMaskId, mask: out }, null, 2);
+  }
+  function getAllCharsList() {
+    return openCharsDb().then(function (db) {
+      if (!db) return [];
+      return new Promise(function (resolve) {
+        try {
+          var g = db.transaction('characters', 'readonly').objectStore('characters').getAll();
+          g.onsuccess = function () { try { db.close(); } catch (e) {} resolve((g.result || []).filter(function (c) { return c && !c.nanoAssistant; })); };
+          g.onerror = function () { try { db.close(); } catch (e) {} resolve([]); };
+        } catch (e) { try { db.close(); } catch (err) {} resolve([]); }
+      });
+    }).catch(function () { return []; });
+  }
+  async function listChats() {
+    var chars = await getAllCharsList();
+    if (!chars.length) return '（没有角色私聊）';
+    var pinned = {};
+    try {
+      var p = JSON.parse(localStorage.getItem('nano_pinned_data') || '{}');
+      if (Array.isArray(p)) p.forEach(function (id) { pinned[String(id)] = true; });
+      else if (p && typeof p === 'object') {
+        if (Array.isArray(p.ids)) p.ids.forEach(function (id) { pinned[String(id)] = true; });
+        else if (Array.isArray(p.pinned)) p.pinned.forEach(function (id) { pinned[String(id)] = true; });
+        else Object.keys(p).forEach(function (k) { if (p[k] === true) pinned[String(k)] = true; });
+      }
+    } catch (e) {}
+    return chars.map(function (c) {
+      var id = String(c.id);
+      var remark = localStorage.getItem('chat_setting_remark_' + id) || '';
+      var preview = '';
+      try {
+        var raw = localStorage.getItem('nano_last_preview_' + id);
+        if (raw) {
+          try {
+            var pv = JSON.parse(raw);
+            preview = (pv && (pv.text || pv.preview || pv.content)) ? String(pv.text || pv.preview || pv.content) : String(raw);
+          } catch (e2) { preview = String(raw); }
+        }
+      } catch (e) {}
+      return '· ' + (remark || c.name || '未命名') + (remark && c.name && remark !== c.name ? '（角色:' + c.name + '）' : '') + '（id:' + id + '）' +
+        (pinned[id] ? ' · 置顶' : '') +
+        (c.bindUser ? ' · 面具:' + c.bindUser : '') +
+        (preview ? ' · 最近：' + preview.replace(/\s+/g, ' ').slice(0, 60) : '');
+    }).join('\n');
+  }
+  async function readChatHistory(key, limit) {
+    var k = String(key || '').trim();
+    var c = null;
+    if (k) c = await findCharacter(k);
+    else {
+      var cid = getChatId();
+      c = await findCharacter(cid);
+      if (!c) c = { id: cid, name: '当前聊天' };
+    }
+    if (!c) return '找不到角色：' + k;
+    var id = String(c.id);
+    var arr = null;
+    try {
+      if (window.localforage && localforage.getItem) arr = await localforage.getItem('chat_messages_' + id);
+    } catch (e) {}
+    if (!Array.isArray(arr)) {
+      try {
+        var raw = localStorage.getItem('chat_messages_' + id) || localStorage.getItem('chat_messages_' + id + '_full');
+        arr = raw ? JSON.parse(raw) : null;
+      } catch (e) {}
+    }
+    if (!Array.isArray(arr)) arr = [];
+    limit = Math.min(80, Math.max(1, parseInt(limit, 10) || 20));
+    var slice = arr.slice(-limit);
+    function line(m) {
+      if (!m) return '';
+      var who = m.type === 'right' ? '用户' : (c.name || '角色');
+      var body = '';
+      if (m.isCard && m.cardData) body = '[卡片:' + (m.cardData.cardType || m.cardData.title || '卡片') + '] ' + String(m.cardData.title || m.cardData.summary || '').replace(/\s+/g, ' ').slice(0, 120);
+      else if (m.isImage) body = '[图片] ' + String((m.imageData && (m.imageData.genPrompt || m.imageData.desc || (m.imageData.textImage && '文字图'))) || '').replace(/\s+/g, ' ').slice(0, 160);
+      else if (m.isVoice) body = '[语音]';
+      else body = String(m.text || m.transcript || '').replace(/\s+/g, ' ').slice(0, 500);
+      var t = m.ts ? new Date(Number(m.ts)) : null;
+      var when = t ? ((t.getMonth() + 1) + '/' + t.getDate() + ' ' + (t.getHours() < 10 ? '0' : '') + t.getHours() + ':' + (t.getMinutes() < 10 ? '0' : '') + t.getMinutes()) : String(m.time || '');
+      return '[' + when + '] ' + who + '：' + body;
+    }
+    return '【' + (c.name || id) + ' · 最近 ' + slice.length + ' / 共 ' + arr.length + ' 条消息】\n' + (slice.length ? slice.map(line).filter(Boolean).join('\n') : '（没有聊天记录）');
+  }
+  async function readChatSettings(key) {
+    var rawKey = String(key || '').trim();
+    var id = '';
+    if (rawKey) {
+      var c = null;
+      try { c = await findCharacter(rawKey); } catch (e) {}
+      id = c ? String(c.id) : rawKey;
+    } else {
+      id = String(getChatId());
+    }
+    var prefix = 'chat_setting_';
+    var suffix = '_' + id;
+    var rows = [];
+    try {
+      for (var j = 0; j < localStorage.length; j++) {
+        var keyName = localStorage.key(j);
+        if (!keyName || keyName.indexOf(prefix) !== 0 || keyName.slice(-suffix.length) !== suffix) continue;
+        var settingKey = keyName.slice(prefix.length, keyName.length - suffix.length);
+        var raw = localStorage.getItem(keyName);
+        var val = raw;
+        try { val = JSON.parse(raw); } catch (e) {}
+        var show;
+        if (typeof val === 'string' && val.length > 180) show = '[长内容 ' + val.length + ' 字]';
+        else if (val && typeof val === 'object') {
+          try { show = JSON.stringify(val); } catch (e) { show = String(val); }
+        } else show = String(val);
+        if (show && show.length > 300) show = show.slice(0, 300) + '…';
+        rows.push('· ' + settingKey + ' = ' + show);
+      }
+    } catch (e) {}
+    return '【聊天设置 · ' + id + '】\n' + (rows.length ? rows.join('\n') : '（没有单独设置，使用默认值）');
+  }
+  async function setChatSetting(args) {
+    args = args || {};
+    var key = String(args.key || args.setting || '').trim();
+    if (!key) throw new Error('缺少设置键 key');
+    var target = args.name || args.id || args.char || '';
+    var cid = '';
+    if (String(target).trim()) {
+      var c = await findCharacter(target);
+      if (!c) throw new Error('找不到角色：' + target);
+      cid = String(c.id);
+    } else {
+      cid = String(getChatId());
+    }
+    var val = args.value;
+    var storeKey = 'chat_setting_' + key + '_' + cid;
+    try { localStorage.setItem(storeKey, JSON.stringify(val)); } catch (e) { throw new Error('写入聊天设置失败：' + (e.message || e)); }
+    try { if (window.localforage && localforage.setItem) await localforage.setItem(storeKey, val); } catch (e) {}
+    try { window.parent.postMessage({ type: 'settingsUpdated', chatId: cid, key: key }, '*'); } catch (e) {}
+    refreshNanoSnapshot();
+    return { chatId: cid, key: key, value: val };
+  }
+  async function getMemoryListForChar(c) {
+    var db = await openMemoryDB();
+    if (!db) throw new Error('记忆库打开失败');
+    return new Promise(function (resolve, reject) {
+      try {
+        var r = db.transaction('config', 'readonly').objectStore('config').get('memlist_' + c.id);
+        r.onsuccess = function () {
+          try { db.close(); } catch (e) {}
+          var v = r.result;
+          var list = v && (v.value != null ? v.value : v);
+          resolve(Array.isArray(list) ? list : []);
+        };
+        r.onerror = function () { try { db.close(); } catch (e) {} reject(new Error('读取记忆失败')); };
+      } catch (e) { try { db.close(); } catch (err) {} reject(e); }
+    });
+  }
+  async function saveMemoryListForChar(c, list) {
+    var db = await openMemoryDB();
+    if (!db) throw new Error('记忆库打开失败');
+    return new Promise(function (resolve, reject) {
+      try {
+        var tx = db.transaction('config', 'readwrite');
+        tx.objectStore('config').put({ key: 'memlist_' + c.id, value: list });
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(true); };
+        tx.onerror = function () { try { db.close(); } catch (e) {} reject(new Error('写入记忆失败')); };
+      } catch (e) { try { db.close(); } catch (err) {} reject(e); }
+    });
+  }
+  async function addMemory(args) {
+    args = args || {};
+    var c = await findCharacter(args.name || args.char || args.id);
+    if (!c) throw new Error('找不到角色：' + (args.name || args.id || ''));
+    var content = String(args.content || '').trim();
+    if (!content) throw new Error('缺少记忆内容 content');
+    var list = await getMemoryListForChar(c);
+    var item = {
+      id: 'mem_assist_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      type: String(args.type || '重要事件'),
+      content: content,
+      importance: Math.min(5, Math.max(1, parseInt(args.importance, 10) || 4)),
+      embedding: null,
+      hasVector: false,
+      date: new Date().toISOString(),
+      ts: Date.now(),
+      relatedChar: c.name || c.id,
+      chatId: String(c.id),
+      source: 'assistant'
+    };
+    list.push(item);
+    await saveMemoryListForChar(c, list);
+    refreshNanoSnapshot();
+    return { charId: String(c.id), charName: c.name || '', id: item.id, count: list.length };
+  }
+  async function deleteMemory(args) {
+    args = args || {};
+    var c = await findCharacter(args.name || args.char || args.id);
+    if (!c) throw new Error('找不到角色：' + (args.name || args.id || ''));
+    var list = await getMemoryListForChar(c);
+    if (!list.length) return { deleted: 0, remaining: 0 };
+    if (args.all === true) {
+      var n = list.length;
+      await saveMemoryListForChar(c, []);
+      refreshNanoSnapshot();
+      return { deleted: n, remaining: 0, all: true };
+    }
+    var idx = -1;
+    if (args.id != null && String(args.id).trim()) {
+      idx = list.findIndex(function (m) { return m && String(m.id) === String(args.id); });
+    }
+    if (idx < 0 && args.contains != null && String(args.contains).trim()) {
+      var needle = String(args.contains).trim();
+      idx = list.findIndex(function (m) { return m && (String(m.content || '') + ' ' + String(m.type || '')).indexOf(needle) >= 0; });
+    }
+    if (idx < 0 && args.index != null && args.index !== '') {
+      var i = parseInt(args.index, 10);
+      if (isFinite(i) && i >= 1 && i <= list.length) idx = i - 1;
+    }
+    if (idx < 0) return '没有找到要删除的记忆（可先用 read_memory 查看 id 或序号）';
+    var removed = list.splice(idx, 1)[0];
+    await saveMemoryListForChar(c, list);
+    refreshNanoSnapshot();
+    return { deleted: 1, remaining: list.length, removedId: removed && removed.id, removedContent: removed && String(removed.content || '').slice(0, 80) };
+  }
+  async function editWorldbookMeta(args) {
+    args = args || {};
+    var data = await getWorldbookData();
+    var key = String(args.worldbook || args.name || args.id || '').trim();
+    if (!key) throw new Error('缺少世界书名 worldbook');
+    var file = (data.files || []).find(function (f) { return f && (String(f.id) === key || f.name === key); });
+    if (!file) throw new Error('找不到世界书：' + key);
+    var before = cloneVersionValue(file);
+    if (args.scope != null) {
+      var sc = String(args.scope).trim();
+      if (['global', 'online', 'local'].indexOf(sc) < 0) throw new Error('scope 只能是 global / online / local');
+      file.scope = sc;
+      if (sc === 'online' && args.onlineTarget == null) file.onlineTarget = file.onlineTarget || 'all';
+    }
+    if (args.enabled != null) file.enabled = !!args.enabled;
+    if (args.group != null) {
+      var gn = String(args.group).trim();
+      file.group = gn ? ensureGroup(data, gn) : null;
+    }
+    var chars = await getAllCharsList();
+    function resolveCharId(x) {
+      if (x && typeof x === 'object') x = x.id || x.name;
+      var s = String(x || '').trim();
+      if (!s) return '';
+      var hit = chars.find(function (c) { return String(c.id) === s || c.name === s; });
+      return hit ? String(hit.id) : s;
+    }
+    if (!Array.isArray(file.boundCharacters)) file.boundCharacters = [];
+    if (Array.isArray(args.bindCharacters)) {
+      file.boundCharacters = args.bindCharacters.map(resolveCharId).filter(Boolean).filter(function (v, i, a) { return a.indexOf(v) === i; });
+    }
+    if (Array.isArray(args.addBindCharacters)) {
+      args.addBindCharacters.map(resolveCharId).filter(Boolean).forEach(function (id) {
+        if (file.boundCharacters.indexOf(id) < 0) file.boundCharacters.push(id);
+      });
+    }
+    if (Array.isArray(args.removeBindCharacters)) {
+      var rm = args.removeBindCharacters.map(resolveCharId).filter(Boolean);
+      file.boundCharacters = file.boundCharacters.filter(function (id) { return rm.indexOf(String(id)) < 0; });
+    }
+    await saveWorldbookData(data);
+    var v = null;
+    try { v = await recordVersionUpdate('worldbook:' + file.id, '世界书「' + (file.name || file.id) + '」', before, cloneVersionValue(file), '修改世界书范围/分组/绑定'); } catch (e) {}
+    try { window.parent.postMessage({ type: 'worldbookUpdated' }, '*'); } catch (e) {}
+    refreshNanoSnapshot();
+    return { file: file, version: v };
+  }
+  async function countGallery() {
+    try {
+      var db = await openVersionedDB('nano_gallery_db', 1, function (d) { if (!d.objectStoreNames.contains('items')) d.createObjectStore('items', { keyPath: 'key' }); });
+      if (!db) return { count: 0, items: [] };
+      try {
+        var all = await idbAll(db, 'items');
+        return { count: (all || []).length, items: all || [] };
+      } finally { try { db.close(); } catch (e) {} }
+    } catch (e) { return { count: 0, items: [] }; }
+  }
+  async function buildInternalSummary(full) {
+    var lines = [];
+    try {
+      var st = null;
+      try { st = await readMaskData(); } catch (e) {}
+      if (!st) st = readMaskStoreLS();
+      var cur = st.masks.find(function (m) { return m && String(m.id) === st.currentMaskId; });
+      lines.push('· 当前 user 面具：' + (cur ? (cur.name || '未命名') + '（id:' + cur.id + '）' : '（无/未设置）') + ' · 共 ' + st.masks.length + ' 个面具' +
+        (st.masks.length ? '：' + st.masks.map(function (m) { return m && m.name ? m.name : '未命名'; }).slice(0, 10).join('、') : ''));
+    } catch (e) {}
+    try {
+      var chars = await getAllCharsList();
+      lines.push('· 角色：' + chars.length + ' 个' + (chars.length ? '：' + chars.map(function (c) { return (c.name || '未命名') + '(id:' + c.id + ')'; }).slice(0, full ? 30 : 12).join('、') + (chars.length > (full ? 30 : 12) ? '…' : '') : ''));
+    } catch (e) {}
+    try {
+      var wb = await getWorldbookData();
+      var files = wb.files || [];
+      var groups = (wb.groups || []).map(function (g) { return g && g.name ? g.name : ''; }).filter(Boolean);
+      var gCount = files.filter(function (f) { return (f.scope || 'global') === 'global'; }).length;
+      var oCount = files.filter(function (f) { return f.scope === 'online'; }).length;
+      var lCount = files.filter(function (f) { return f.scope === 'local'; }).length;
+      lines.push('· 世界书：' + files.length + ' 本（全局 ' + gCount + ' / 线上 ' + oCount + ' / 单人 ' + lCount + '），分组：' + (groups.length ? groups.join('、') : '无'));
+      if (full && files.length) {
+        files.forEach(function (f) {
+          var gn = '';
+          if (f.group) { var g = (wb.groups || []).find(function (x) { return x && String(x.id) === String(f.group); }); gn = g ? g.name : f.group; }
+          lines.push('  - ' + (f.name || '未命名') + '（id:' + f.id + '） · ' + (f.scope || 'global') + ' · ' + (f.entries || []).length + ' 条' +
+            (f.enabled === false ? ' · 已关闭' : '') + (gn ? ' · 分组:' + gn : '') + ' · 绑定 ' + ((f.boundCharacters || []).length) + ' 个角色');
+        });
+      }
+    } catch (e) {}
+    try {
+      var mdb = await openMemoryDB();
+      if (mdb) {
+        var recs = await new Promise(function (resolve) { try { var g = mdb.transaction('config', 'readonly').objectStore('config').getAll(); g.onsuccess = function () { resolve(g.result || []); }; g.onerror = function () { resolve([]); }; } catch (e) { resolve([]); } });
+        try { mdb.close(); } catch (e) {}
+        var memRecs = (recs || []).filter(function (r) { return r && String(r.key || '').indexOf('memlist_') === 0 && Array.isArray(r.value); });
+        var total = memRecs.reduce(function (n, r) { return n + r.value.length; }, 0);
+        lines.push('· 长期记忆：' + memRecs.length + ' 个角色有记忆，共 ' + total + ' 条');
+        if (full && memRecs.length) memRecs.slice(0, 20).forEach(function (r) { lines.push('  - ' + String(r.key).replace(/^memlist_/, '') + '：' + r.value.length + ' 条'); });
+      }
+    } catch (e) {}
+    try {
+      var adb = await openAppStoreDB();
+      if (adb) {
+        var apps = await new Promise(function (resolve) { try { var g = adb.transaction('apps', 'readonly').objectStore('apps').getAll(); g.onsuccess = function () { resolve(g.result || []); }; g.onerror = function () { resolve([]); }; } catch (e) { resolve([]); } });
+        try { adb.close(); } catch (e) {}
+        lines.push('· AppStore 应用：' + apps.length + ' 个' + (full && apps.length ? '：' + apps.map(function (a) { return a.name || a.id; }).slice(0, 20).join('、') : ''));
+      }
+    } catch (e) {}
+    try {
+      if (window.NanoFiles && NanoFiles.list) {
+        var fl = await NanoFiles.list();
+        lines.push('· Nano 文件库：' + fl.length + ' 个文件' + (full && fl.length ? '：' + fl.map(function (f) { return f.name; }).slice(0, 15).join('、') : ''));
+      }
+    } catch (e) {}
+    try {
+      var gal = await countGallery();
+      lines.push('· 图库：' + gal.count + ' 张');
+    } catch (e) {}
+    try {
+      var off = await getOfflineSettings();
+      if (off) {
+        var arrKeys = Object.keys(off).filter(function (k) { return Array.isArray(off[k]) && k !== 'customCSS'; });
+        lines.push('· 线下设置：' + (arrKeys.length ? arrKeys.map(function (k) { return k + ' ' + off[k].length; }).join(' / ') : '已加载') + (off.customCSS ? ' · 有自定义 CSS' : ''));
+        if (full && Array.isArray(off.statusBars)) lines.push('  - 状态栏：' + off.statusBars.map(function (b) { return b && b.name ? b.name : '未命名'; }).join('、'));
+      }
+    } catch (e) {}
+    try {
+      var sessions = JSON.parse(localStorage.getItem('nano_chat_sessions_v1') || '[]');
+      lines.push('· Nano 助手会话：' + (Array.isArray(sessions) ? sessions.length : 0) + ' 个' +
+        (Array.isArray(sessions) && sessions.length ? '（最近：' + sessions.slice(0, 3).map(function (s) { return s && (s.title || s.id); }).join('、') + '）' : ''));
+    } catch (e) {}
+    try {
+      var cfg = null;
+      try { cfg = JSON.parse(localStorage.getItem('nano_api_config') || 'null'); } catch (e) {}
+      if (cfg && typeof cfg === 'object') {
+        var model = cfg.model || cfg.chatModel || cfg.textModel || cfg.defaultModel || '';
+        lines.push('· API 配置：' + (cfg.url || cfg.baseUrl || cfg.apiUrl ? '已配置地址' : '地址未配置') + (model ? ' · 文本模型 ' + model : '') + (cfg.imageModel ? ' · 图片模型 ' + cfg.imageModel : ''));
+      } else {
+        lines.push('· API 配置：本地缓存中未找到（可能只存在 IndexedDB）');
+      }
+    } catch (e) {}
+    lines.push('· 当前打开页面：' + String(location.pathname.split('/').pop() || '') + (location.search ? (' · ' + location.search.slice(0, 80)) : ''));
+    return lines.join('\n');
+  }
+  async function refreshNanoSnapshot() {
+    try {
+      var s = await buildInternalSummary(false);
+      _nanoSnap = s;
+      _nanoSnapAt = Date.now();
+    } catch (e) {}
+  }
+  async function readNanoState() {
+    var out = '【Nano 内部状态总览 · ' + new Date().toLocaleString('zh-CN') + '】\n' + await buildInternalSummary(true);
+    try { out += '\n\n【世界书列表】\n' + await listWorldbooks(); } catch (e) {}
+    try { out += '\n\n【当前面具】\n' + await listMasks(); } catch (e) {}
+    try { out += '\n\n【聊天列表】\n' + await listChats(); } catch (e) {}
+    return out;
+  }
+
   async function execActionRaw(a) {
     if (!a || !a.tool) throw new Error('空动作');
     var args = a.args || {};
@@ -1757,6 +2192,16 @@
     if (a.tool === 'list_files') return listGeneratedFiles();
     if (a.tool === 'read_generated_file') return readGeneratedFile(args.name || args.id || args.file);
     if (a.tool === 'read_memory') return readMemory(args.name || args.id || args.char);
+    if (a.tool === 'read_nano_state') return readNanoState();
+    if (a.tool === 'list_masks') return listMasks();
+    if (a.tool === 'read_mask') return readMaskInfo(args.name || args.id);
+    if (a.tool === 'list_chats') return listChats();
+    if (a.tool === 'read_chat') return readChatHistory(args.name || args.id || args.char, args.limit);
+    if (a.tool === 'read_chat_settings') return await readChatSettings(args.name || args.id || args.char);
+    if (a.tool === 'set_chat_setting') return setChatSetting(args);
+    if (a.tool === 'add_memory') return addMemory(args);
+    if (a.tool === 'delete_memory') return deleteMemory(args);
+    if (a.tool === 'edit_worldbook_meta') return editWorldbookMeta(args);
     if (a.tool === 'clear_beautify') return clearBeautifyScope(args.scope);
     if (a.tool === 'create_character') return createCharacter(args);
     if (a.tool === 'create_mask' || a.tool === 'edit_mask') return createMask(args);
@@ -1793,6 +2238,7 @@
       if (res && typeof res === 'object') res.file = res.file || archived;
       else res = { ok: true, file: archived };
     }
+    try { refreshNanoSnapshot(); } catch (e) {}
     return res;
   }
   function actionTitle(a) {
@@ -1828,6 +2274,16 @@
     if (a.tool === 'add_menu_plugin') return '新增线下菜单插件：' + (a.args.name || '');
     if (a.tool === 'list_presets') return '查看预设列表：' + scopeLabel(a.args.scope);
     if (a.tool === 'read_preset') return '读取预设：' + (a.args.name || '') + '（' + scopeLabel(a.args.scope) + '）';
+    if (a.tool === 'read_nano_state') return '读取 Nano 内部状态总览';
+    if (a.tool === 'list_masks') return '查看 user 面具列表';
+    if (a.tool === 'read_mask') return '读取面具：' + (a.args.name || '当前面具');
+    if (a.tool === 'list_chats') return '查看聊天列表';
+    if (a.tool === 'read_chat') return '读取聊天记录：' + (a.args.name || '当前角色');
+    if (a.tool === 'read_chat_settings') return '读取聊天设置：' + (a.args.name || '当前角色');
+    if (a.tool === 'set_chat_setting') return '修改聊天设置：' + (a.args.name || '当前角色') + ' · ' + (a.args.key || '');
+    if (a.tool === 'add_memory') return '新增长期记忆：' + (a.args.name || '');
+    if (a.tool === 'delete_memory') return '删除长期记忆：' + (a.args.name || '');
+    if (a.tool === 'edit_worldbook_meta') return '修改世界书范围/绑定：' + (a.args.worldbook || a.args.name || '');
     return a.tool;
   }
 
@@ -1847,6 +2303,10 @@
     presetList: presetList,
     presetRead: presetRead,
     presetSave: presetSave,
-    presetDelete: presetDelete
+    presetDelete: presetDelete,
+    readNanoState: readNanoState,
+    refreshSnapshot: refreshNanoSnapshot
   };
+  setTimeout(function () { refreshNanoSnapshot(); }, 120);
+  setInterval(function () { refreshNanoSnapshot(); }, 60000);
 })();
