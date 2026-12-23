@@ -752,29 +752,308 @@
     return str(c);
   }
 
+  var COMPRESS_KEY = 'nano_context_compress_v1';
+  function clampInt(v, min, max, def) {
+    var n = parseInt(v, 10);
+    if (!isFinite(n)) return def;
+    return Math.max(min, Math.min(max, n));
+  }
+  function defaultCompressConfig() {
+    return { enabled: true, keepRecent: 24, olderKeep: 48, snippetChars: 80 };
+  }
+  function getCompressConfig() {
+    var cfg = defaultCompressConfig();
+    try {
+      var raw = localStorage.getItem(COMPRESS_KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && typeof o === 'object') {
+          if (typeof o.enabled === 'boolean') cfg.enabled = o.enabled;
+          cfg.keepRecent = clampInt(o.keepRecent, 4, 100, cfg.keepRecent);
+          cfg.olderKeep = clampInt(o.olderKeep, 0, 200, cfg.olderKeep);
+          cfg.snippetChars = clampInt(o.snippetChars, 20, 200, cfg.snippetChars);
+        }
+      }
+    } catch (e) {}
+    return cfg;
+  }
+  function setCompressConfig(patch) {
+    var cfg = getCompressConfig();
+    if (patch && typeof patch === 'object') {
+      if (typeof patch.enabled === 'boolean') cfg.enabled = patch.enabled;
+      if (patch.keepRecent != null) cfg.keepRecent = clampInt(patch.keepRecent, 4, 100, cfg.keepRecent);
+      if (patch.olderKeep != null) cfg.olderKeep = clampInt(patch.olderKeep, 0, 200, cfg.olderKeep);
+      if (patch.snippetChars != null) cfg.snippetChars = clampInt(patch.snippetChars, 20, 200, cfg.snippetChars);
+    }
+    try { localStorage.setItem(COMPRESS_KEY, JSON.stringify(cfg)); } catch (e) {}
+    return cfg;
+  }
+  function messageTextForSummary(c) {
+    return sanitizeContent(c).replace(/\s+/g, ' ').trim();
+  }
+  // 对话压缩发送：最近 N 条保留原文；更早的消息压缩成「角色/用户：短片段」摘要；
+  // 超过 olderKeep 上限的更早内容直接省略，由长期记忆与动态状态承接。
+  function compressHistory(messages, opts) {
+    opts = opts || {};
+    var cfg = opts.config || getCompressConfig();
+    var list = Array.isArray(messages) ? messages : [];
+    var result = { messages: list, changed: false, info: null };
+    if (!cfg || cfg.enabled === false) return result;
+    var keepRecent = clampInt(cfg.keepRecent, 4, 100, 24);
+    var olderKeep = clampInt(cfg.olderKeep, 0, 200, 48);
+    var snippetChars = clampInt(cfg.snippetChars, 20, 200, 80);
+    if (list.length <= keepRecent) return result;
+    var recentStart = list.length - keepRecent;
+    var olderAll = list.slice(0, recentStart);
+    var totalOlder = olderAll.length;
+    var older = olderKeep > 0 ? olderAll.slice(-olderKeep) : [];
+    var charName = opts.charName || '角色';
+    var userName = opts.userName || '用户';
+    var lines = [];
+    older.forEach(function (m) {
+      if (!m) return;
+      var role = str(m.role);
+      var label = role === 'assistant' ? charName : (role === 'system' ? '系统' : userName);
+      var text = messageTextForSummary(m.content);
+      if (!text) return;
+      if (text.length > snippetChars) text = text.slice(0, snippetChars) + '…';
+      lines.push(label + '：' + text);
+    });
+    if (!lines.length) return result;
+    var dropped = Math.max(0, totalOlder - older.length);
+    var summaryText = '【对话压缩 · 更早的 ' + totalOlder + ' 条消息的摘要（已压缩成关键片段；更早内容以长期记忆和动态状态为准）】'
+      + (dropped ? '\n（其中最早 ' + dropped + ' 条已省略，只保留长期记忆里的要点）' : '')
+      + '\n' + lines.join('\n');
+    var recent = list.slice(recentStart);
+    var compression = {
+      enabled: true,
+      originalCount: list.length,
+      sentCount: 1 + recent.length,
+      compressedCount: totalOlder,
+      keptOlderCount: older.length,
+      droppedCount: dropped,
+      keepRecent: keepRecent,
+      olderKeep: olderKeep,
+      snippetChars: snippetChars
+    };
+    var out = [{ role: 'system', content: summaryText, __compressed: true, __compressedCount: totalOlder, __droppedCount: dropped }].concat(recent);
+    try {
+      var beforeText = list.map(function (m) { return messageTextForSummary(m && m.content); }).join('\n');
+      var afterText = out.map(function (m) { return messageTextForSummary(m && m.content); }).join('\n');
+      compression.originalChars = beforeText.length;
+      compression.sentChars = afterText.length;
+      compression.savedChars = Math.max(0, beforeText.length - afterText.length);
+      compression.savedTokens = Math.max(0, estimateTokens(beforeText) - estimateTokens(afterText));
+    } catch (e) {}
+    result.messages = out;
+    result.changed = true;
+    result.info = compression;
+    return result;
+  }
+
+  function estimateTokens(text) {
+    var s = str(text);
+    if (!s) return 0;
+    var cjk = (s.match(/[\u3400-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/g) || []).length;
+    var ascii = (s.match(/[A-Za-z0-9_]/g) || []).length;
+    var other = Math.max(0, s.length - cjk - ascii);
+    return Math.max(1, Math.ceil(cjk * 0.85 + ascii / 4 + other / 2));
+  }
+  function estimateContentTokens(content) {
+    if (typeof content === 'string') return estimateTokens(content);
+    if (Array.isArray(content)) {
+      var total = 0;
+      content.forEach(function (part) {
+        if (!part) return;
+        if (typeof part === 'string') { total += estimateTokens(part); return; }
+        if (part.type === 'text') { total += estimateTokens(part.text || ''); return; }
+        if (part.type === 'image_url' || part.type === 'image') { total += 1024; return; }
+        total += 32;
+      });
+      return total;
+    }
+    return estimateTokens(sanitizeContent(content));
+  }
+  function numField(v) {
+    if (v === '' || v == null) return null;
+    var n = Number(v);
+    return isFinite(n) && n >= 0 ? n : null;
+  }
+  function normalizeUsage(u) {
+    if (!u || typeof u !== 'object') return null;
+    var p = numField(u.prompt_tokens != null ? u.prompt_tokens : (u.input_tokens != null ? u.input_tokens : u.promptTokens));
+    var c = numField(u.completion_tokens != null ? u.completion_tokens : (u.output_tokens != null ? u.output_tokens : u.completionTokens));
+    var t = numField(u.total_tokens != null ? u.total_tokens : u.totalTokens);
+    var cached = numField(u.cache_read_input_tokens != null ? u.cache_read_input_tokens : (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens));
+    if (p == null && c == null && t == null) return null;
+    if (t == null && p != null && c != null) t = p + c;
+    return { promptTokens: p, completionTokens: c, totalTokens: t, cachedTokens: cached || 0 };
+  }
+  function normalizeWorldbookEntry(x) {
+    if (!x || typeof x !== 'object') return null;
+    var content = str(x.content).slice(0, 12000);
+    var title = str(x.title).trim();
+    var keywords = str(x.keywords || '');
+    var matched = Array.isArray(x.matchedKeywords) ? x.matchedKeywords.map(str).filter(Boolean).slice(0, 20) : [];
+    return {
+      worldId: str(x.worldId),
+      worldName: str(x.worldName || x.world || '未命名世界书').trim() || '未命名世界书',
+      worldScope: str(x.worldScope || x.scope || 'global'),
+      title: title,
+      keywords: keywords,
+      matchedKeywords: matched,
+      trigger: str(x.trigger || ''),
+      position: str(x.position || 'after_char'),
+      forced: x.forced === true,
+      chars: content.length,
+      tokens: estimateTokens((title ? title + '\n' : '') + content),
+      content: content,
+      count: Math.max(1, parseInt(x.count, 10) || 1)
+    };
+  }
+  function normalizeWorldbooks(list) {
+    var out = [], seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (x) {
+      var n = normalizeWorldbookEntry(x);
+      if (!n) return;
+      var key = n.worldId + '|' + n.worldName + '|' + n.title + '|' + n.keywords + '|' + n.content.slice(0, 120);
+      if (seen[key]) { seen[key].count += 1; return; }
+      seen[key] = n;
+      out.push(n);
+    });
+    return out;
+  }
+
+  var DEBUG_SCOPE_PREFIX = 'nano_prompt_debug_scope_v1:';
+  var DEBUG_SCOPE_INDEX_KEY = 'nano_prompt_debug_scope_index_v1';
+  var MAX_DEBUG_SCOPES = 8;
   var lastDebug = null;
+  var lastDebugByScope = {};
+
+  function rememberDebugScope(scope) {
+    try {
+      var arr = [];
+      try { arr = JSON.parse(localStorage.getItem(DEBUG_SCOPE_INDEX_KEY) || '[]'); } catch (e) { arr = []; }
+      if (!Array.isArray(arr)) arr = [];
+      arr = arr.filter(function (x) { return x && x !== scope; });
+      arr.push(scope);
+      while (arr.length > MAX_DEBUG_SCOPES) {
+        var old = arr.shift();
+        try { idbDel(DEBUG_SCOPE_PREFIX + old); } catch (e) {}
+      }
+      localStorage.setItem(DEBUG_SCOPE_INDEX_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
+
+  function persistDebug(data, updateGlobal) {
+    try {
+      if (updateGlobal) {
+        lastDebug = data;
+        try { window.__nanoLastPromptDebug = data; } catch (e) {}
+        idbSet(DEBUG_KEY, data).then(function (ok) {
+          if (ok) { try { localStorage.removeItem(DEBUG_KEY); } catch (e) {} }
+        });
+      }
+      if (data && data.scope) {
+        lastDebugByScope[data.scope] = data;
+        idbSet(DEBUG_SCOPE_PREFIX + data.scope, data);
+        rememberDebugScope(data.scope);
+      }
+    } catch (e) {}
+  }
+
   function recordDebug(info) {
     try {
       info = info || {};
+      var systemStr = str(info.system);
+      var rawMessages = Array.isArray(info.messages) ? info.messages : [];
+      // 线上 history[0] 通常就是 system prompt 本身，调试记录里已经单独展示，
+      // 这里去掉重复项，避免 Token 估算把系统提示词算两遍。
+      if (rawMessages.length && rawMessages[0] && str(rawMessages[0].role) === 'system' &&
+          sanitizeContent(rawMessages[0].content).trim() === systemStr.trim()) {
+        rawMessages = rawMessages.slice(1);
+      }
+      var worldbooks = normalizeWorldbooks(info.worldbooks);
+      var sysTokens = estimateTokens(systemStr);
+      var msgTokens = 0;
+      var sanitizedMessages = rawMessages.slice(-100).map(function (m) {
+        msgTokens += estimateContentTokens(m && m.content);
+        return { role: str(m && m.role), content: sanitizeContent(m && m.content).slice(0, 12000) };
+      });
+      var wbTokens = worldbooks.reduce(function (s, w) { return s + (w.tokens || 0); }, 0);
       var data = {
+        id: 'dbg_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
         time: Date.now(),
+        scope: str(info.scope),
         mode: info.mode || 'online',
         charName: str(info.charName),
         model: str(info.model),
         preset: str(info.preset),
         params: info.params || null,
-        system: str(info.system).slice(0, 160000),
-        messages: (Array.isArray(info.messages) ? info.messages : []).slice(-100).map(function (m) {
-          return { role: str(m && m.role), content: sanitizeContent(m && m.content).slice(0, 12000) };
-        })
+        system: systemStr.slice(0, 160000),
+        messages: sanitizedMessages,
+        worldbooks: worldbooks,
+        stats: {
+          systemChars: systemStr.length,
+          systemTokens: sysTokens,
+          messageCount: rawMessages.length,
+          messageTokens: msgTokens,
+          worldbookCount: worldbooks.length,
+          worldbookTokens: wbTokens
+        },
+        estimated: {
+          promptTokens: sysTokens + msgTokens,
+          completionTokens: 0,
+          totalTokens: sysTokens + msgTokens
+        },
+        usage: normalizeUsage(info.usage),
+        compression: (info.compression && typeof info.compression === 'object') ? info.compression : null,
+        durationMs: 0,
+        finish: '',
+        responseChars: 0,
+        error: ''
       };
-      lastDebug = data;
-      try { window.__nanoLastPromptDebug = data; } catch (e) {}
       // 调试面板可能很大，放 IndexedDB，不能再塞 localStorage 把配额占满。
-      idbSet(DEBUG_KEY, data).then(function (ok) {
-        if (ok) { try { localStorage.removeItem(DEBUG_KEY); } catch (e) {} }
-      });
-    } catch (e) {}
+      persistDebug(data, true);
+      return data.id;
+    } catch (e) { return ''; }
+  }
+
+  function findDebugById(id, scope) {
+    if (id && lastDebug && lastDebug.id === id) return lastDebug;
+    if (scope && lastDebugByScope[scope] && (!id || lastDebugByScope[scope].id === id)) return lastDebugByScope[scope];
+    var keys = Object.keys(lastDebugByScope);
+    for (var i = 0; i < keys.length; i++) {
+      var d = lastDebugByScope[keys[i]];
+      if (d && d.id === id) return d;
+    }
+    if (scope && lastDebug && lastDebug.scope === scope) return lastDebug;
+    return null;
+  }
+
+  function updateDebug(id, patch) {
+    try {
+      patch = patch || {};
+      var d = findDebugById(str(id), str(patch.scope));
+      if (!d) return false;
+      if (patch.usage) {
+        var u = normalizeUsage(patch.usage);
+        if (u) d.usage = u;
+      }
+      if (patch.finish != null) d.finish = str(patch.finish);
+      if (patch.error != null) d.error = str(patch.error).slice(0, 600);
+      if (patch.responseText != null) {
+        var rt = str(patch.responseText);
+        d.responseChars = rt.length;
+        d.estimated = d.estimated || {};
+        d.estimated.completionTokens = estimateTokens(rt);
+        d.estimated.totalTokens = (d.estimated.promptTokens || 0) + d.estimated.completionTokens;
+      }
+      if (patch.durationMs != null && patch.durationMs >= 0) d.durationMs = Number(patch.durationMs) || 0;
+      else if (!d.durationMs) d.durationMs = Math.max(0, Date.now() - (Number(d.time) || Date.now()));
+      persistDebug(d, !!(lastDebug && lastDebug.id === d.id));
+      return true;
+    } catch (e) { return false; }
   }
 
   function readDebug() {
@@ -790,9 +1069,36 @@
     }).catch(function () { return lastDebug || fromLocal(); });
   }
 
+  function readDebugFor(scope) {
+    scope = str(scope);
+    if (!scope) return readDebug();
+    if (lastDebugByScope[scope]) return Promise.resolve(lastDebugByScope[scope]);
+    var fallback = function () {
+      return lastDebugByScope[scope] || ((lastDebug && (!lastDebug.scope || lastDebug.scope === scope)) ? lastDebug : null);
+    };
+    if (!idbSupported()) return Promise.resolve(fallback());
+    return Promise.all([idbGet(DEBUG_SCOPE_PREFIX + scope), idbGet(DEBUG_KEY)]).then(function (arr) {
+      var d = arr[0];
+      if (!d && arr[1] && (!arr[1].scope || arr[1].scope === scope)) d = arr[1];
+      if (d) lastDebugByScope[scope] = d;
+      return d || null;
+    }).catch(function () { return fallback(); });
+  }
+
   window.NanoChatPresets = {
     STORAGE_KEY: STORAGE_KEY,
     DEBUG_KEY: DEBUG_KEY,
+    DEBUG_SCOPE_PREFIX: DEBUG_SCOPE_PREFIX,
+    estimateTokens: estimateTokens,
+    estimateContentTokens: estimateContentTokens,
+    normalizeUsage: normalizeUsage,
+    COMPRESS_KEY: COMPRESS_KEY,
+    defaultCompressConfig: defaultCompressConfig,
+    getCompressConfig: getCompressConfig,
+    setCompressConfig: setCompressConfig,
+    compressHistory: compressHistory,
+    updateDebug: updateDebug,
+    readDebugFor: readDebugFor,
     get lastWriteOk() { return lastWriteOk; },
     get lastWriteError() { return lastWriteError; },
     ready: ready,

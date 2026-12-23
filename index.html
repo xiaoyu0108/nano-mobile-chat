@@ -4505,10 +4505,12 @@ setTimeout(function () {
                             senderWin.postMessage({ type: 'chatApiDelta', token: token, content: c, reasoning: reasoning || '', finish: finish || '' }, '*');
                         } catch (e) {}
                     };
-                    var __streamResult = function(content, reasoning, finish) {
+                    var __streamResult = function(content, reasoning, finish, usage) {
+                        var __out = { choices: [{ message: { content: content || '', reasoning_content: reasoning || '' }, finish_reason: finish || 'stop' }] };
+                        if (usage) __out.usage = usage;
                         return {
                             ok: true, status: 200,
-                            text: JSON.stringify({ choices: [{ message: { content: content || '', reasoning_content: reasoning || '' }, finish_reason: finish || 'stop' }] })
+                            text: JSON.stringify(__out)
                         };
                     };
                     fetch(data.url, { method: data.method || 'POST', headers: data.headers || {}, body: data.body, signal: apiCtrl ? apiCtrl.signal : undefined })
@@ -4517,12 +4519,26 @@ setTimeout(function () {
                             if (resp.ok && __wantsStream && senderWin && resp.body && typeof resp.body.getReader === 'function') {
                                 var reader = resp.body.getReader();
                                 var decoder = new TextDecoder('utf-8');
-                                var buf = '', raw = '', content = '', reasoning = '', finish = '', sawSSE = false, sawDone = false, errMsg = '';
+                                var buf = '', raw = '', content = '', reasoning = '', finish = '', sawSSE = false, sawDone = false, errMsg = '', usage = null;
+                                var mergeUsage = function(u) {
+                                    if (!u || typeof u !== 'object') return;
+                                    usage = usage || {};
+                                    var p = u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens;
+                                    var c = u.completion_tokens != null ? u.completion_tokens : u.output_tokens;
+                                    if (p != null && isFinite(Number(p))) usage.prompt_tokens = Number(p);
+                                    if (c != null && isFinite(Number(c))) usage.completion_tokens = Number(c);
+                                    if (u.total_tokens != null && isFinite(Number(u.total_tokens))) usage.total_tokens = Number(u.total_tokens);
+                                    if (u.cache_read_input_tokens != null) usage.cache_read_input_tokens = Number(u.cache_read_input_tokens);
+                                };
                                 var applyObj = function(o) {
                                     if (!o || typeof o !== 'object') return;
                                     if (o.error) {
                                         var __em = (o.error && (o.error.message || o.error)) || o.message || 'stream error';
                                         errMsg = String(typeof __em === 'string' ? __em : JSON.stringify(__em));
+                                        return;
+                                    }
+                                    if (/^message_start$/i.test(String(o.type || ''))) {
+                                        if (o.message && o.message.usage) mergeUsage(o.message.usage);
                                         return;
                                     }
                                     if (/^content_block_delta$/i.test(String(o.type || ''))) {
@@ -4537,6 +4553,7 @@ setTimeout(function () {
                                     }
                                     if (/^message_delta$/i.test(String(o.type || ''))) {
                                         if (o.delta && o.delta.stop_reason) finish = o.delta.stop_reason === 'max_tokens' ? 'length' : String(o.delta.stop_reason);
+                                        if (o.usage) mergeUsage(o.usage);
                                         return;
                                     }
                                     var ch = (o.choices && o.choices[0]) || {};
@@ -4554,6 +4571,7 @@ setTimeout(function () {
                                     else if (typeof d.thinking === 'string') reasoning += d.thinking;
                                     if (ch.finish_reason) finish = String(ch.finish_reason);
                                     if (!ch) { __add(o.content); __add(o.text); if (typeof o.output_text === 'string') content += o.output_text; if (typeof o.reasoning === 'string') reasoning += o.reasoning; }
+                                    if (o.usage) mergeUsage(o.usage);
                                 };
                                 var takeLine = function(line) {
                                     var m = /^\s*data:\s?(.*)$/.exec(line);
@@ -4588,6 +4606,7 @@ setTimeout(function () {
                                             var rawText = String(raw || '').trim();
                                             var j = null;
                                             try { j = JSON.parse(rawText.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')); } catch (e) {}
+                                            if (j && j.usage) mergeUsage(j.usage);
                                             if (j && j.choices && j.choices[0]) {
                                                 var msg = j.choices[0].message || {};
                                                 if (typeof msg.content === 'string') content = msg.content;
@@ -4613,11 +4632,11 @@ setTimeout(function () {
                                         if (!content && !reasoning && errMsg) {
                                             return { ok: false, status: 200, error: errMsg };
                                         }
-                                        return __streamResult(content, reasoning, finish);
+                                        return __streamResult(content, reasoning, finish, usage);
                                     }).catch(function(err) {
                                         // 已经收到一部分内容就保留下来，交给子页面自动续写；完全没内容才报错。
                                         if (content || reasoning) {
-                                            var rr = __streamResult(content, reasoning, finish || 'length');
+                                            var rr = __streamResult(content, reasoning, finish || 'length', usage);
                                             rr.__incomplete = true;
                                             return rr;
                                         }

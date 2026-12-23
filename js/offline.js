@@ -1754,12 +1754,27 @@ function offEntryHit(entry, recentText) {
   const lower = recentText.toLowerCase();
   return kw.split(/[,，、；\s]+/).filter(Boolean).some(function (k) { return k && lower.indexOf(k.toLowerCase()) > -1; });
 }
+function offEntryMatchedKeywords(entry, recentText) {
+  const kw = (entry && entry.keywords || '').trim();
+  if (!kw) return [];
+  const lower = String(recentText || '').toLowerCase();
+  return kw.split(/[,，、；\s]+/).filter(Boolean).filter(function (k) { return k && lower.indexOf(k.toLowerCase()) > -1; });
+}
+function offEntryTriggerInfo(entry, recentText) {
+  if (!entry) return null;
+  if (entry.permanent === true) return { trigger: '常驻', matchedKeywords: [] };
+  const kw = (entry.keywords || '').trim();
+  const matched = offEntryMatchedKeywords(entry, recentText);
+  if (entry.keywordEnabled !== false) {
+    if (!kw) return { trigger: '无关键词（常驻读取）', matchedKeywords: [] };
+    return matched.length ? { trigger: '关键词命中', matchedKeywords: matched } : null;
+  }
+  return { trigger: '始终启用（未开关键词）', matchedKeywords: matched };
+}
 function offShouldIncludeEntry(entry, recentText) {
-  if (entry.enabled === false) return false;
+  if (!entry || entry.enabled === false) return false;
   if (!entry.content || !String(entry.content).trim()) return false;
-  if (entry.permanent === true) return true;
-  if (entry.keywordEnabled !== false) { if (!(entry.keywords || '').trim()) return true; return offEntryHit(entry, recentText); }
-  return true;
+  return !!offEntryTriggerInfo(entry, recentText);
 }
 function offGroupWorldbookIds() {
   const ids = [];
@@ -1775,7 +1790,7 @@ function offGroupWorldbookIds() {
   return ids;
 }
 function offGetWorldbookText(extraIds, opts) {
-  if (!offWorldbooks.length) return { front: '', middle: '', back: '' };
+  if (!offWorldbooks.length) return { front: '', middle: '', back: '', triggered: [] };
   const excludeGlobal = !!(opts && opts.excludeGlobal);
   const rec = offlineCharRecord || charRecordCache || {};
   const idCandidates = [offlineChatId, rec.id, rec.name, settings.charName]
@@ -1817,21 +1832,38 @@ function offGetWorldbookText(extraIds, opts) {
   offWorldbooks.forEach(function (w) { if (offWbEligible(w) && (w.scope || 'global') !== 'global') orderedWb.push(w); });
   offWorldbooks.forEach(function (w) { if (offWbEligible(w) && orderedWb.indexOf(w) === -1) orderedWb.push(w); });
   const used = {};
+  const triggered = [];
   // 只读「常驻 + 关键词命中 / 未启用关键词 / 无关键词」的条目。
-  // 关键词没命中的条目不注入，否则常驻与关键词触发的区分就没有意义。
+  // 关键词没命中的条目不注入，否则常驻与关键词触发的区分就没有意义了。
   orderedWb.forEach(function (w) {
     w.entries.forEach(function (en) {
-      if (!offShouldIncludeEntry(en, recentText)) return;
+      const info = offEntryTriggerInfo(en, recentText);
+      if (!info) return;
       const text = offWbText(en);
       if (!text || used[text]) return;
       used[text] = true;
       offWbPush(en, text);
+      try {
+        triggered.push({
+          worldId: w.id,
+          worldName: w.name || '未命名世界书',
+          worldScope: w.scope || 'global',
+          title: en.title || '',
+          keywords: en.keywords || '',
+          matchedKeywords: info.matchedKeywords || [],
+          trigger: info.trigger || '',
+          position: en.position || 'after_char',
+          content: String(en.content || '').trim().slice(0, 6000),
+          forced: false
+        });
+      } catch (e) {}
     });
   });
   return {
     front: front.length ? '\n\n【世界书 · 关键设定（必须逐条读取，不许跳过）】\n' + front.join('\n\n') : '',
     middle: middle.length ? '\n\n【世界书（必须逐条读取，不许跳过）】\n' + middle.join('\n\n') : '',
-    back: back.length ? '\n\n【世界书 · 补充（必须逐条读取，不许跳过）】\n' + back.join('\n\n') : ''
+    back: back.length ? '\n\n【世界书 · 补充（必须逐条读取，不许跳过）】\n' + back.join('\n\n') : '',
+    triggered: triggered
   };
 }
 
@@ -5964,7 +5996,17 @@ function offlineExtractApiPayload(data, isAnthropic) {
 async function readOfflineApiStream(response, onDelta) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8');
-  let buf = '', raw = '', content = '', reasoning = '', finish = '', sawSSE = false, sawDone = false, errMsg = '', readErr = '';
+  let buf = '', raw = '', content = '', reasoning = '', finish = '', sawSSE = false, sawDone = false, errMsg = '', readErr = '', usage = null;
+  const mergeUsage = function (u) {
+    if (!u || typeof u !== 'object') return;
+    usage = usage || {};
+    const p = u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens;
+    const c = u.completion_tokens != null ? u.completion_tokens : u.output_tokens;
+    if (p != null && isFinite(Number(p))) usage.prompt_tokens = Number(p);
+    if (c != null && isFinite(Number(c))) usage.completion_tokens = Number(c);
+    if (u.total_tokens != null && isFinite(Number(u.total_tokens))) usage.total_tokens = Number(u.total_tokens);
+    if (u.cache_read_input_tokens != null) usage.cache_read_input_tokens = Number(u.cache_read_input_tokens);
+  };
   const emit = function (done) {
     if (typeof onDelta !== 'function') return;
     try { onDelta({ content: content, reasoning: reasoning, finish: finish, done: !!done }); } catch (e) {}
@@ -5986,6 +6028,10 @@ async function readOfflineApiStream(response, onDelta) {
       return;
     }
     // Anthropic 原生流
+    if (/^message_start$/i.test(String(o.type || ''))) {
+      if (o.message && o.message.usage) mergeUsage(o.message.usage);
+      return;
+    }
     if (/^content_block_delta$/i.test(String(o.type || ''))) {
       if (o.delta && typeof o.delta.text === 'string') content += o.delta.text;
       else if (o.delta && typeof o.delta.thinking === 'string') reasoning += o.delta.thinking;
@@ -5998,6 +6044,7 @@ async function readOfflineApiStream(response, onDelta) {
     }
     if (/^message_delta$/i.test(String(o.type || ''))) {
       if (o.delta && o.delta.stop_reason) finish = o.delta.stop_reason === 'max_tokens' ? 'length' : o.delta.stop_reason;
+      if (o.usage) mergeUsage(o.usage);
       return;
     }
     if (/^error$/i.test(String(o.type || ''))) {
@@ -6026,6 +6073,7 @@ async function readOfflineApiStream(response, onDelta) {
       if (typeof o.reasoning === 'string') reasoning += o.reasoning;
     }
     if (ch.finish_reason) finish = ch.finish_reason;
+    if (o.usage) mergeUsage(o.usage);
   }
   try {
     while (true) {
@@ -6070,14 +6118,15 @@ async function readOfflineApiStream(response, onDelta) {
       reasoning: reasoning,
       finish: finish,
       incomplete: !!readErr,
-      error: readErr
+      error: readErr,
+      usage: usage || undefined
     };
   }
   // 不是 SSE：中转忽略了 stream，直接返回整段 JSON / 纯文本
   const rawText = String(raw || '').trim();
   if (!rawText) {
     if (readErr) throw new Error('网络连接中断：' + readErr);
-    return { content: '', reasoning: '', finish: '' };
+    return { content: '', reasoning: '', finish: '', usage: usage || undefined };
   }
   let j = null;
   try { j = JSON.parse(rawText.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')); } catch (e) {}
@@ -6086,12 +6135,13 @@ async function readOfflineApiStream(response, onDelta) {
       const em = (j.error && (j.error.message || j.error)) || j.message || j.error;
       throw new Error('API 错误：' + String(typeof em === 'string' ? em : JSON.stringify(em)));
     }
+    if (j.usage) mergeUsage(j.usage);
     const ex = offlineExtractApiPayload(j, false);
-    return { content: ex.content, reasoning: ex.reasoning, finish: ex.finish || 'stop' };
+    return { content: ex.content, reasoning: ex.reasoning, finish: ex.finish || 'stop', usage: usage || undefined };
   }
   if (/^\s*<(?:!doctype\s+html|html[\s>])/i.test(rawText)) throw new Error('服务器返回了 HTML 错误页（可能是中转/网关错误）');
   if (readErr) throw new Error('网络连接中断：' + readErr);
-  return { content: rawText, reasoning: '', finish: '' };
+  return { content: rawText, reasoning: '', finish: '', usage: usage || undefined };
 }
 
 // 线下和线上共用聊天设置里的「流式输出」开关：开了就流式，关了就走普通 JSON。
@@ -6362,6 +6412,23 @@ ${offlineStyleLibrary()}
       if (firstUserIdx > 0) history = history.slice(firstUserIdx);
     }
 
+    // 对话压缩发送：最近若干条保留原文，更早内容压缩成短摘要，避免长聊每轮把全部历史原样发给模型。
+    let __compressInfo = null;
+    if (!plotOnly && !sectionsOnly) {
+      try {
+        if (window.NanoChatPresets && NanoChatPresets.compressHistory) {
+          const __comp = NanoChatPresets.compressHistory(history, {
+            charName: settings.charName || '角色',
+            userName: settings.userName || '用户'
+          });
+          if (__comp && __comp.changed) {
+            history = __comp.messages;
+            __compressInfo = __comp.info;
+          }
+        }
+      } catch (e) {}
+    }
+
     const userMessages = history.filter(m => m.role === 'user').map(m => m.content);
     const lastUserMsg = userMessages[userMessages.length - 1] || '';
     const chatText = history.map(h => h.content).join('\n');
@@ -6613,9 +6680,11 @@ ${offlineStyleLibrary()}
       }
     } catch (e) {}
     const historyTimeHint = '【聊天记录时间标注】对话记录中每条消息前的（月/日 时:分）是系统标注的真实发送时间。它用于区分"上一次见面/更早的线下记录"和"现在这一次见面"，不要把旧日期的消息当成刚刚发生；你自己回复时不要输出这种时间标注。\n';
-    let wb = { front: '', middle: '', back: '' };
+    let wb = { front: '', middle: '', back: '', triggered: [] };
+    let __wbTriggered = [];
     // 线下单聊/群聊都读取世界书：全局世界书永远生效；单人世界书按当前角色或群成员的绑定命中。
     try { wb = offGetWorldbookText(offlineIsGroup ? offGroupWorldbookIds() : null); } catch (e) {}
+    __wbTriggered = __wbTriggered.concat((wb && wb.triggered) || []);
     const worldbookFirstBlock = '';
     let scheduleBlock = '';
     try {
@@ -6818,6 +6887,7 @@ ${offlineStyleLibrary()}
       } catch (e) {}
       try {
         const bw = offGetWorldbookText(offlineIsGroup ? offGroupWorldbookIds() : null, { excludeGlobal: true });
+        __wbTriggered = __wbTriggered.concat((bw && bw.triggered) || []);
         const bwt = [bw.front, bw.middle, bw.back].filter(Boolean).join('\n').trim();
         if (bwt) {
           finalSystemPrompt += '\n\n【单人世界书 · 设定依据（最后阅读核对）】世界书里的口癖、称呼、语气词、句式、Sweet Talk / dirty talk、亲密时的用词与反应，必须在正文对白里自然落地，不是只当背景。\n' + bwt.slice(0, 5000);
@@ -6850,10 +6920,11 @@ ${offlineStyleLibrary()}
     const __openaiTokenField = /^(?:o1|o3|o4|gpt-5)/i.test(String(mainModel || ''))
       ? 'max_completion_tokens' : 'max_tokens';
     const body = isAnthropic ? (function () {
+      var __sysExtra = history.filter(m => m && m.role === 'system').map(m => String(m.content || '')).filter(Boolean);
       var ab = {
         model: mainModel,
-        system: finalSystemPrompt,
-        messages: history.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
+        system: __sysExtra.length ? (finalSystemPrompt + '\n\n' + __sysExtra.join('\n\n')) : finalSystemPrompt,
+        messages: history.filter(m => m && m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
         max_tokens: offlineMaxTokens,
         temperature: __presetTemp,
         stream: offlineStreamEnabled()
@@ -6878,14 +6949,20 @@ ${offlineStyleLibrary()}
       if (__presetPres != null) b.presence_penalty = __presetPres;
       return b;
     })();
+    var __dbgScope = (window.NanoCharState ? NanoCharState.scopeKey('offline', offlineChatId, offlineScene) : ('offline:' + offlineChatId + ':' + offlineScene));
+    var __dbgId = '';
+    var __dbgT0 = Date.now();
     try {
       if (window.NanoChatPresets && NanoChatPresets.recordDebug && !plotOnly && !sectionsOnly) {
-        NanoChatPresets.recordDebug({
+        __dbgId = NanoChatPresets.recordDebug({
+          scope: __dbgScope,
           mode: 'offline',
           charName: settings.charName || '',
           model: mainModel,
           preset: __nanoCpActive ? (__nanoCpActive.name || '未命名预设') : '',
-          params: { temperature: __presetTemp, maxTokens: offlineMaxTokens || null, stop: __presetStop || null },
+          params: { temperature: __presetTemp, maxTokens: offlineMaxTokens || null, stop: __presetStop || null, topP: __presetTopP, frequencyPenalty: __presetFreq, presencePenalty: __presetPres },
+          worldbooks: __wbTriggered,
+          compression: __compressInfo,
           system: finalSystemPrompt,
           messages: history
         });
@@ -6934,9 +7011,9 @@ ${offlineStyleLibrary()}
             throw new Error('API 错误：' + String(typeof em === 'string' ? em : JSON.stringify(em)));
           }
           const ex = offlineExtractApiPayload(data, isAnthropic);
-          typed = { content: ex.content, reasoning: ex.reasoning, finish: ex.finish || 'stop', incomplete: false };
+          typed = { content: ex.content, reasoning: ex.reasoning, finish: ex.finish || 'stop', incomplete: false, usage: data.usage || null };
         } else {
-          typed = { content: String(raw || ''), reasoning: '', finish: '', incomplete: false };
+          typed = { content: String(raw || ''), reasoning: '', finish: '', incomplete: false, usage: null };
         }
       }
       const content = String((typed && typed.content) || '');
@@ -6950,7 +7027,8 @@ ${offlineStyleLibrary()}
         reasoning: reasoning,
         finish: String((typed && typed.finish) || ''),
         incomplete: !!(typed && typed.incomplete),
-        hasContentText: !!content.trim()
+        hasContentText: !!content.trim(),
+        usage: (typed && typed.usage) || null
       };
     };
     try {
@@ -6994,6 +7072,17 @@ ${offlineStyleLibrary()}
         // 一边生成一边读，避免网关等到超时把连接掐断（Load failed）。不做任何自动重试，空回复直接报原因。
         const __parsed = await __parseOfflineOkResponse(response);
         lastOfflineFinishReason = String(__parsed.finish || '');
+        try {
+          if (window.NanoChatPresets && NanoChatPresets.updateDebug && __dbgId) {
+            NanoChatPresets.updateDebug(__dbgId, {
+              scope: __dbgScope,
+              usage: __parsed.usage || null,
+              durationMs: Date.now() - __dbgT0,
+              finish: lastOfflineFinishReason || '',
+              responseText: String(__parsed.content || '') + (__parsed.reasoning ? '\n' + __parsed.reasoning : '')
+            });
+          }
+        } catch (e) {}
         if (__parsed.reply) {
           if (__parsed.incomplete && __parsed.hasContentText && lastOfflineFinishReason === 'length') {
             try { showToast('连接提前结束，已保留已生成的内容，正在自动续写…'); } catch (e) {}
@@ -7072,6 +7161,11 @@ ${offlineStyleLibrary()}
     return __finalReply;
 
   } catch (err) {
+    try {
+      if (window.NanoChatPresets && NanoChatPresets.updateDebug && __dbgId) {
+        NanoChatPresets.updateDebug(__dbgId, { scope: __dbgScope, error: (err && err.message) || 'API 请求失败', durationMs: Date.now() - __dbgT0 });
+      }
+    } catch (e) {}
     // 捕获网络错误，包含状态码
     const error = new Error(err.message || 'API 请求失败');
     error.status = err.status || 0;

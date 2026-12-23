@@ -681,27 +681,124 @@
     return out;
   }
 
+  var CSS_ID = 'nanoCharStateConsoleCss';
+  function ensureEditorStyles() {
+    try {
+      if (document.getElementById(CSS_ID)) return;
+      var style = document.createElement('style');
+      style.id = CSS_ID;
+      style.textContent = `
+.ncs-card{width:min(720px,100%);max-height:88vh;overflow:auto;background:#fff;border-radius:18px;padding:0 0 14px;box-shadow:0 18px 50px rgba(0,0,0,.25);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#2f2930}
+.ncs-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 16px 8px}
+.ncs-title{font-size:17px;font-weight:750;line-height:1.3}
+.ncs-sub{font-size:11.5px;color:#857a82;line-height:1.5;margin-top:3px}
+.ncs-x{width:32px;height:32px;border:0;border-radius:50%;background:#f2f2f4;color:#666;font-size:18px;line-height:1;cursor:pointer;flex:0 0 auto}
+.ncs-tabs{display:flex;gap:6px;padding:0 16px 12px;border-bottom:1px solid #f0edf0}
+.ncs-tab{border:0;background:#f5f3f5;color:#6f626c;border-radius:999px;padding:7px 14px;font-size:12.5px;font-weight:650;cursor:pointer}
+.ncs-tab.active{background:#d97fa6;color:#fff}
+.ncs-pane{padding:14px 16px 0}
+.ncs-pane[hidden]{display:none}
+.ncs-intro{font-size:11.5px;line-height:1.6;color:#857a82;margin-bottom:12px}
+.ncs-field{display:block;margin-bottom:9px;font-size:12px;color:#5b4a57;font-weight:600}
+.ncs-input,.ncs-textarea{width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;line-height:1.5;font-family:inherit;color:#2f2930;background:#fff}
+.ncs-textarea{resize:vertical}
+.ncs-row3{display:flex;gap:8px;margin-bottom:9px;flex-wrap:wrap}
+.ncs-row3>label{flex:1;min-width:120px;font-size:12px;color:#5b4a57;font-weight:600}
+.ncs-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.ncs-btn{height:42px;border:0;border-radius:11px;font-weight:700;cursor:pointer;font-size:13px;padding:0 14px}
+.ncs-btn.primary{flex:2;min-width:140px;background:#d97fa6;color:#fff}
+.ncs-btn.danger{flex:1;background:#fff1f0;color:#c0392b}
+.ncs-btn.ghost{flex:1;background:#f2f2f4;color:#666}
+.ncs-tok-body{min-height:120px;padding-bottom:6px}
+.ncs-tok-empty{padding:34px 16px;text-align:center;color:#9a8d97;font-size:12.5px;line-height:1.7;background:#faf8fa;border:1px dashed #e8e0e6;border-radius:14px}
+.ncs-tok-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.ncs-tok-card{background:#faf8fa;border:1px solid #f0e9ef;border-radius:12px;padding:10px 10px 9px;min-width:0}
+.ncs-tok-k{font-size:10.5px;color:#8a7d87;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ncs-tok-v{font-size:19px;font-weight:800;color:#3a2f37;line-height:1.3;margin-top:2px;font-variant-numeric:tabular-nums}
+.ncs-tok-tag{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;margin-top:3px;background:#eef6ff;color:#3478c9;font-weight:650}
+.ncs-tok-tag.est{background:#fff4e5;color:#b36b00}
+.ncs-tok-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font-size:11.5px;line-height:1.6;color:#6f626c;background:#faf8fa;border:1px solid #f0e9ef;border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.ncs-tok-meta b{color:#3a2f37;font-weight:700}
+.ncs-sec-title{font-size:12.5px;font-weight:750;color:#3a2f37;margin:14px 0 7px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ncs-sec-title small{font-size:11px;font-weight:500;color:#9a8d97}
+.ncs-bars{background:#faf8fa;border:1px solid #f0e9ef;border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.ncs-bar-row{font-size:11.5px;color:#5d505a;margin-bottom:8px}
+.ncs-bar-row:last-child{margin-bottom:0}
+.ncs-bar-head{display:flex;justify-content:space-between;gap:8px;margin-bottom:3px;flex-wrap:wrap}
+.ncs-bar-track{height:5px;border-radius:999px;background:#ece5eb;overflow:hidden}
+.ncs-bar-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,#d97fa6,#9d84e8)}
+.ncs-wb-group{background:#faf8fa;border:1px solid #f0e9ef;border-radius:12px;padding:9px 11px;margin-bottom:8px}
+.ncs-wb-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:750;color:#3a2f37;margin-bottom:5px;flex-wrap:wrap}
+.ncs-wb-badges{display:flex;gap:5px;flex-wrap:wrap}
+.ncs-badge{display:inline-block;font-size:10px;padding:1px 6px;border-radius:999px;background:#f0ebf1;color:#6f5d6a;font-weight:650}
+.ncs-badge.pink{background:#fdeef4;color:#b95682}
+.ncs-badge.green{background:#eaf8ef;color:#27834f}
+.ncs-badge.blue{background:#eef5ff;color:#3478c9}
+.ncs-wb-entry{border-top:1px dashed #e8dfe7;padding:6px 0 4px}
+.ncs-wb-entry:first-of-type{border-top:0}
+.ncs-wb-entry>summary{cursor:pointer;font-size:11.5px;color:#4b3e47;display:flex;gap:6px;align-items:center;flex-wrap:wrap;list-style:none}
+.ncs-wb-entry>summary::-webkit-details-marker,.ncs-details>summary::-webkit-details-marker,.ncs-msg>summary::-webkit-details-marker{display:none}
+.ncs-wb-entry>summary .ncs-wb-title{font-weight:700;color:#3a2f37}
+.ncs-wb-entry>summary .ncs-wb-kw{color:#8a7d87;font-size:10.5px}
+.ncs-pre{margin:7px 0 2px;padding:9px 10px;border-radius:9px;background:#fff;border:1px solid #eee6ed;font-size:11px;line-height:1.6;color:#433640;white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.ncs-details{background:#faf8fa;border:1px solid #f0e9ef;border-radius:12px;padding:9px 11px;margin-bottom:8px}
+.ncs-details>summary{cursor:pointer;font-size:12px;font-weight:750;color:#3a2f37;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;list-style:none}
+.ncs-details>summary .ncs-d-sum{font-size:11px;font-weight:500;color:#9a8d97}
+.ncs-msg{border-top:1px dashed #e8dfe7;padding:6px 0 4px;margin-top:6px}
+.ncs-msg>summary{cursor:pointer;font-size:11.5px;color:#5d505a;display:flex;gap:6px;align-items:center;flex-wrap:wrap;list-style:none}
+.ncs-role{display:inline-block;font-size:10px;font-weight:750;padding:1px 6px;border-radius:999px;background:#ece8ee;color:#6a5a66}
+.ncs-role.system{background:#eef5ff;color:#3478c9}
+.ncs-role.user{background:#eaf8ef;color:#27834f}
+.ncs-role.assistant{background:#fdeef4;color:#b95682}
+.ncs-tok-foot{display:flex;gap:8px;margin-top:12px;position:sticky;bottom:0;background:linear-gradient(180deg,rgba(255,255,255,0),#fff 30%);padding-top:10px}
+.ncs-tok-foot .ncs-btn{flex:1;height:38px}
+.ncs-compress-box{background:#f7f9fc;border:1px solid #e3ebf5;border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.ncs-compress-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:750;color:#33445a}
+.ncs-compress-top label{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:650}
+.ncs-compress-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.ncs-compress-row label{font-size:11px;color:#5d6b7d;display:flex;align-items:center;gap:4px}
+.ncs-compress-input{width:58px;height:28px;box-sizing:border-box;border:1px solid #dbe4ef;border-radius:8px;padding:0 6px;font-size:11px;color:#33445a;background:#fff}
+.ncs-compress-hint{font-size:10.5px;color:#7d8b9c;line-height:1.55;margin-top:6px}
+.ncs-compress-note{background:#f0f8f3;border:1px solid #d5ecdf;color:#27734a;border-radius:12px;padding:9px 11px;font-size:11.5px;line-height:1.6;margin-bottom:10px}
+@media(max-width:560px){.ncs-tok-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.ncs-tok-meta{grid-template-columns:1fr}}
+`;
+      document.head.appendChild(style);
+    } catch (e) {}
+  }
+
   function openEditor(scope, meta) {
     meta = meta || {};
+    ensureEditorStyles();
     var old = document.getElementById('nanoCharStateModal');
     if (old) old.remove();
     var st = load(scope);
     var ov = document.createElement('div');
     ov.id = 'nanoCharStateModal';
     ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(20,18,22,.45);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box;';
-    function field(id, label, value, rows) {
-      return '<label style="display:block;margin-bottom:9px;font-size:12px;color:#5b4a57;font-weight:600">' + label +
-        (rows > 1
-          ? '<textarea id="' + id + '" rows="' + rows + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;line-height:1.5;font-family:inherit;resize:vertical">' + escapeAttr(value) + '</textarea>'
-          : '<input id="' + id + '" value="' + escapeAttr(value) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit">') +
-        '</label>';
-    }
     function escapeAttr(s) {
       return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
-    ov.innerHTML = '<div style="width:min(560px,100%);max-height:88vh;overflow:auto;background:#fff;border-radius:16px;padding:16px;box-shadow:0 18px 50px rgba(0,0,0,.25);font-family:-apple-system,BlinkMacSystemFont,sans-serif">'
-      + '<div style="font-size:17px;font-weight:700;color:#2f2930;margin-bottom:4px">' + escapeAttr((meta.charName || '角色') + ' · 当前动态状态') + '</div>'
-      + '<div style="font-size:11.5px;line-height:1.6;color:#857a82;margin-bottom:12px">这里记录剧情推进后的“现在”，会以最高优先级覆盖角色卡初始年龄/学校/城市/关系。留空则继续按角色卡作为起点；每次记忆总结时会根据真实聊天内容同步更新这里，不再用关键词乱改。</div>'
+    function escHtml(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function field(id, label, value, rows) {
+      return '<label class="ncs-field">' + escapeAttr(label) +
+        (rows > 1
+          ? '<textarea class="ncs-textarea" id="' + id + '" rows="' + rows + '">' + escapeAttr(value) + '</textarea>'
+          : '<input class="ncs-input" id="' + id + '" value="' + escapeAttr(value) + '">') +
+        '</label>';
+    }
+    var charName = meta.charName || '角色';
+    ov.innerHTML = '<div class="ncs-card">'
+      + '<div class="ncs-head"><div><div class="ncs-title">' + escapeAttr(charName) + ' · 角色状态</div>'
+      + '<div class="ncs-sub">角色动态状态账本 / 本轮 Token · 世界书 · 发送内容</div></div>'
+      + '<button type="button" class="ncs-x" id="ncsX" aria-label="关闭">×</button></div>'
+      + '<div class="ncs-tabs" role="tablist">'
+      + '<button type="button" class="ncs-tab active" data-ncs-tab="state" role="tab" aria-selected="true">角色状态</button>'
+      + '<button type="button" class="ncs-tab" data-ncs-tab="debug" role="tab" aria-selected="false">Token 控制台</button>'
+      + '</div>'
+      + '<div class="ncs-pane" data-ncs-pane="state">'
+      + '<div class="ncs-intro">这里记录剧情推进后的“现在”，会以最高优先级覆盖角色卡初始年龄/学校/城市/关系。留空则继续按角色卡作为起点；每次记忆总结时会根据真实聊天内容同步更新这里，不再用关键词乱改。</div>'
       + field('ncsTime', '当前时间/阶段（例：大学二年级 · 冬季 / 工作第二年 · 周五晚上）', st.time, 1)
       + field('ncsIdentity', '当前身份（年龄、学校/职业、人生阶段）', st.identity, 1)
       + field('ncsLocation', '当前所在地（城市 + 具体地点，例如：上海 · 浦东机场）', st.location, 1)
@@ -709,10 +806,10 @@
       + field('ncsBondType', '与用户的关系类型（爱情 / 亲情 / 友情 / 其他）', st.bondType, 1)
       + field('ncsRelStage', '与用户的关系阶段（例：高中同学 → 朋友 / 挚友 / 恋人 / 家人 / 决裂 / 已分手）', st.relationshipStage, 1)
       + field('ncsRel', '关系状态/称呼/细节', st.relationship, 2)
-      + '<div style="display:flex;gap:8px;margin-bottom:9px">'
-      + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">好感/爱意（0-100）<input id="ncsAff" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.affection) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
-      + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">熟悉度（0-100）<input id="ncsFam" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.familiarity) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
-      + '<label style="flex:1;font-size:12px;color:#5b4a57;font-weight:600">怨气/敌意（0-100）<input id="ncsHos" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.hostility) + '" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #e2dbe2;border-radius:10px;padding:8px 9px;font-size:12px;font-family:inherit"></label>'
+      + '<div class="ncs-row3">'
+      + '<label>好感/爱意（0-100）<input class="ncs-input" id="ncsAff" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.affection) + '"></label>'
+      + '<label>熟悉度（0-100）<input class="ncs-input" id="ncsFam" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.familiarity) + '"></label>'
+      + '<label>怨气/敌意（0-100）<input class="ncs-input" id="ncsHos" type="number" min="0" max="100" step="1" value="' + escapeAttr(st.hostility) + '"></label>'
       + '</div>'
       + field('ncsMindset', '当前心态/性格变化', st.mindset, 2)
       + field('ncsCharView', '角色对用户/这段关系的独立看法', st.characterView, 3)
@@ -725,19 +822,248 @@
       + field('ncsThreads', '未完成约定/线索（每行一个）', st.threads.join('\n'), 2)
       + field('ncsSuperseded', '已过时/禁止再用的旧设定（每行一个，例如：高中生 / 在上海读书）', st.superseded.join('\n'), 2)
       + field('ncsNotes', '其他补充备注', st.notes, 2)
-      + '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">'
-      + '<button type="button" id="ncsSave" style="flex:2;min-width:140px;height:42px;border:0;border-radius:11px;background:#d97fa6;color:#fff;font-weight:700;cursor:pointer">保存并立即生效</button>'
-      + '<button type="button" id="ncsReset" style="flex:1;height:42px;border:0;border-radius:11px;background:#fff1f0;color:#c0392b;font-weight:700;cursor:pointer">清空状态</button>'
-      + '<button type="button" id="ncsClose" style="flex:1;height:42px;border:0;border-radius:11px;background:#f2f2f4;color:#666;font-weight:700;cursor:pointer">取消</button>'
-      + '</div></div>';
+      + '<div class="ncs-actions">'
+      + '<button type="button" class="ncs-btn primary" id="ncsSave">保存并立即生效</button>'
+      + '<button type="button" class="ncs-btn danger" id="ncsReset">清空状态</button>'
+      + '<button type="button" class="ncs-btn ghost" id="ncsClose">取消</button>'
+      + '</div></div>'
+      + '<div class="ncs-pane" data-ncs-pane="debug" hidden>'
+      + '<div class="ncs-tok-body" id="ncsDebugBody"><div class="ncs-tok-empty">切换到本页即可查看本轮发送记录</div></div>'
+      + '<div class="ncs-tok-foot"><button type="button" class="ncs-btn ghost" id="ncsDebugRefresh">刷新</button><button type="button" class="ncs-btn primary" id="ncsDebugClose">关闭</button></div>'
+      + '</div>'
+      + '</div>';
     document.body.appendChild(ov);
+
+    function close() { try { ov.remove(); } catch (e) {} }
     function val(id) { var el = ov.querySelector('#' + id); return el ? String(el.value || '') : ''; }
-    ov.querySelector('#ncsClose').onclick = function () { try { ov.remove(); } catch (e) {} };
-    ov.addEventListener('click', function (e) { if (e.target === ov) { try { ov.remove(); } catch (e2) {} } });
+    function fmtNum(n) {
+      n = Number(n);
+      if (!isFinite(n)) return '—';
+      n = Math.round(n);
+      try { return n.toLocaleString(); } catch (e) { return String(n); }
+    }
+    function estTok(text) {
+      try {
+        if (window.NanoChatPresets && NanoChatPresets.estimateTokens) return NanoChatPresets.estimateTokens(text);
+      } catch (e) {}
+      var s = String(text || '');
+      return s ? Math.max(1, Math.ceil(s.length / 2)) : 0;
+    }
+    function scopeLabel(sc) {
+      sc = String(sc || '');
+      if (sc === 'local') return '单人绑定';
+      if (sc === 'online') return '线上';
+      if (sc === 'global' || sc === 'offline') return '全局';
+      return sc || '全局';
+    }
+    function card(k, v, tag, cls) {
+      return '<div class="ncs-tok-card"><div class="ncs-tok-k">' + escHtml(k) + '</div><div class="ncs-tok-v">' + escHtml(v) + '</div>'
+        + (tag ? '<span class="ncs-tok-tag ' + (cls || '') + '">' + escHtml(tag) + '</span>' : '') + '</div>';
+    }
+    function barRow(label, value, max, sub) {
+      var v = Number(value) || 0;
+      var pct = max > 0 ? Math.max(2, Math.min(100, Math.round(v / max * 100))) : 0;
+      if (!v) pct = 0;
+      return '<div class="ncs-bar-row"><div class="ncs-bar-head"><span>' + escHtml(label) + '</span><span>' + fmtNum(v) + ' tokens' + (sub ? ' · ' + escHtml(sub) : '') + '</span></div>'
+        + '<div class="ncs-bar-track"><div class="ncs-bar-fill" style="width:' + pct + '%"></div></div></div>';
+    }
+    function getCompressCfg() {
+      try {
+        if (window.NanoChatPresets && NanoChatPresets.getCompressConfig) return NanoChatPresets.getCompressConfig();
+      } catch (e) {}
+      return { enabled: true, keepRecent: 24, olderKeep: 48, snippetChars: 80 };
+    }
+    function compressSettingsHtml() {
+      var c = getCompressCfg();
+      return '<div class="ncs-compress-box" data-ncs-compress>'
+        + '<div class="ncs-compress-top"><span>对话压缩发送</span><label><input type="checkbox" id="ncsCompressOn"' + (c.enabled ? ' checked' : '') + '> 开启</label></div>'
+        + '<div class="ncs-compress-row">'
+        + '<label>最近原文 <input class="ncs-compress-input" id="ncsCompressKeep" type="number" min="4" max="100" value="' + (c.keepRecent || 24) + '"> 条</label>'
+        + '<label>更早压缩 <input class="ncs-compress-input" id="ncsCompressOlder" type="number" min="0" max="200" value="' + (c.olderKeep == null ? 48 : c.olderKeep) + '"> 条</label>'
+        + '<label>每条摘要 <input class="ncs-compress-input" id="ncsCompressSnippet" type="number" min="20" max="200" value="' + (c.snippetChars || 80) + '"> 字</label>'
+        + '</div>'
+        + '<div class="ncs-compress-hint">开启后：最近 N 条保留原文发送；更早的消息压缩成「角色/用户：短片段」摘要；超过「更早压缩」上限的旧消息交给长期记忆和动态状态，不再原样发送。修改后下一轮生效。</div>'
+        + '</div>';
+    }
+    function bindCompressControls(body) {
+      var box = body.querySelector('[data-ncs-compress]');
+      if (!box) return;
+      var on = box.querySelector('#ncsCompressOn');
+      var keep = box.querySelector('#ncsCompressKeep');
+      var older = box.querySelector('#ncsCompressOlder');
+      var snip = box.querySelector('#ncsCompressSnippet');
+      var save = function () {
+        try {
+          if (window.NanoChatPresets && NanoChatPresets.setCompressConfig) {
+            NanoChatPresets.setCompressConfig({
+              enabled: !!(on && on.checked),
+              keepRecent: keep ? keep.value : 24,
+              olderKeep: older ? older.value : 48,
+              snippetChars: snip ? snip.value : 80
+            });
+            if (window.showToast) showToast('对话压缩设置已保存，下一轮生效');
+          }
+        } catch (e) {}
+      };
+      [on, keep, older, snip].forEach(function (el) {
+        if (el) el.addEventListener('change', save);
+      });
+    }
+    function renderDebugData(body, d) {
+      if (!d) {
+        body.innerHTML = compressSettingsHtml()
+          + '<div class="ncs-tok-empty">本会话还没有可显示的本轮记录。<br>发一条消息后，再打开这里就能看到：本轮 Token 用量、触发的世界书条目、实际发送的 System Prompt 与消息内容。</div>';
+        bindCompressControls(body);
+        return;
+      }
+      var modeLabel = d.mode === 'offline' ? '线下' : '线上';
+      var est = d.estimated || {};
+      var stats = d.stats || {};
+      var usage = d.usage || null;
+      var hasPrompt = !!(usage && usage.promptTokens != null);
+      var hasComp = !!(usage && usage.completionTokens != null);
+      var hasTotal = !!(usage && usage.totalTokens != null);
+      var promptVal = hasPrompt ? usage.promptTokens : (Number(est.promptTokens) || 0);
+      var compVal = hasComp ? usage.completionTokens : (Number(est.completionTokens) || 0);
+      var totalVal = hasTotal ? usage.totalTokens : (promptVal + compVal);
+      var sysText = String(d.system || '');
+      var messages = Array.isArray(d.messages) ? d.messages : [];
+      var worldbooks = Array.isArray(d.worldbooks) ? d.worldbooks : [];
+      var sysTokens = stats.systemTokens != null ? Number(stats.systemTokens) : estTok(sysText);
+      var msgTokens = stats.messageTokens != null ? Number(stats.messageTokens) : messages.reduce(function (sum, m) { return sum + estTok(m && m.content); }, 0);
+      var wbTokens = stats.worldbookTokens != null ? Number(stats.worldbookTokens) : worldbooks.reduce(function (sum, w) { return sum + (Number(w && w.tokens) || 0); }, 0);
+      var msgCount = stats.messageCount != null ? Number(stats.messageCount) : messages.length;
+      var wbCount = stats.worldbookCount != null ? Number(stats.worldbookCount) : worldbooks.length;
+      var maxBar = Math.max(1, sysTokens, msgTokens, wbTokens);
+      var duration = d.durationMs > 0 ? (d.durationMs >= 1000 ? (d.durationMs / 1000).toFixed(1) + ' s' : Math.round(d.durationMs) + ' ms') : '—';
+      var html = compressSettingsHtml();
+      html += '<div class="ncs-tok-cards">'
+        + card('输入 Tokens', fmtNum(promptVal), hasPrompt ? 'API 返回' : '本地估算', hasPrompt ? '' : 'est')
+        + card('输出 Tokens', hasComp || est.completionTokens ? fmtNum(compVal) : '—', hasComp ? 'API 返回' : (est.completionTokens ? '本地估算' : '等待完成'), hasComp ? '' : 'est')
+        + card('总计 Tokens', fmtNum(totalVal), hasTotal ? 'API 返回' : '本地估算', hasTotal ? '' : 'est')
+        + card('本轮耗时', duration, d.finish ? ('finish: ' + d.finish) : '—', '')
+        + '</div>';
+      if (d.compression && d.compression.enabled) {
+        var cp = d.compression;
+        html += '<div class="ncs-compress-note">本轮已压缩发送：原始 ' + fmtNum(cp.originalCount) + ' 条 → 实际发送 ' + fmtNum(cp.sentCount) + ' 条'
+          + '（压缩 ' + fmtNum(cp.compressedCount) + ' 条，其中省略最早 ' + fmtNum(cp.droppedCount || 0) + ' 条），'
+          + '约省 ' + fmtNum(cp.savedTokens || 0) + ' tokens。</div>';
+      }
+      if (d.error) {
+        html += '<div class="ncs-tok-empty" style="text-align:left;background:#fff5f5;border-color:#f2d2d2;color:#b0392b;margin-bottom:10px;padding:12px 14px">本轮请求出错：' + escHtml(d.error) + '</div>';
+      }
+      html += '<div class="ncs-tok-meta">'
+        + '<div><b>模式：</b>' + escHtml(modeLabel) + '</div>'
+        + '<div><b>时间：</b>' + escHtml(d.time ? new Date(d.time).toLocaleString() : '—') + '</div>'
+        + '<div><b>模型：</b>' + escHtml(d.model || '—') + '</div>'
+        + '<div><b>启用预设：</b>' + escHtml(d.preset || '未启用 / 内置默认') + '</div>'
+        + (d.params ? '<div style="grid-column:1/-1"><b>生成参数：</b>' + escHtml(JSON.stringify(d.params)) + '</div>' : '')
+        + (d.responseChars ? '<div><b>回复字符：</b>' + escHtml(fmtNum(d.responseChars)) + '</div>' : '')
+        + (usage && usage.cachedTokens ? '<div><b>缓存命中：</b>' + escHtml(fmtNum(usage.cachedTokens)) + ' tokens</div>' : '')
+        + '</div>';
+      html += '<div class="ncs-sec-title">本轮发送组成 <small>世界书条目已包含在发送内容内</small></div>';
+      html += '<div class="ncs-bars">'
+        + barRow('System Prompt', sysTokens, maxBar, fmtNum(stats.systemChars != null ? stats.systemChars : sysText.length) + ' 字')
+        + barRow('对话消息（' + msgCount + ' 条）', msgTokens, maxBar, fmtNum(msgCount) + ' 条')
+        + barRow('触发世界书条目（' + wbCount + ' 条）', wbTokens, maxBar, '约 ' + fmtNum(wbTokens) + ' tokens')
+        + '</div>';
+      html += '<div class="ncs-sec-title">触发的世界书 <small>' + wbCount + ' 条条目</small></div>';
+      if (!Array.isArray(d.worldbooks)) {
+        html += '<div class="ncs-tok-empty" style="padding:16px">这条记录来自旧版本，未包含世界书触发信息；发一轮新消息后再看即可。</div>';
+      } else if (!worldbooks.length) {
+        html += '<div class="ncs-tok-empty" style="padding:16px">本轮没有触发任何世界书条目（可能世界书被关闭、关键词未命中，或当前角色没有绑定世界书）。</div>';
+      } else {
+        var groups = [], groupMap = {};
+        worldbooks.forEach(function (w) {
+          var key = (w.worldId || '') + '|' + (w.worldName || '') + '|' + (w.worldScope || '');
+          if (!groupMap[key]) {
+            groupMap[key] = { name: w.worldName || '未命名世界书', scope: w.worldScope || 'global', entries: [], tokens: 0 };
+            groups.push(groupMap[key]);
+          }
+          groupMap[key].entries.push(w);
+          groupMap[key].tokens += Number(w.tokens) || 0;
+        });
+        groups.forEach(function (g) {
+          html += '<div class="ncs-wb-group"><div class="ncs-wb-head"><span>' + escHtml(g.name) + '</span>'
+            + '<span class="ncs-wb-badges"><span class="ncs-badge blue">' + escHtml(scopeLabel(g.scope)) + '</span>'
+            + '<span class="ncs-badge">' + g.entries.length + ' 条</span><span class="ncs-badge">约 ' + fmtNum(g.tokens) + ' tokens</span></span></div>';
+          g.entries.forEach(function (w) {
+            var title = w.title || '（无标题条目）';
+            var trig = w.trigger || '已触发';
+            var trigCls = /命中/.test(trig) ? 'green' : (/常驻/.test(trig) ? 'blue' : 'pink');
+            var kwText = (w.matchedKeywords && w.matchedKeywords.length)
+              ? ('命中关键词：' + w.matchedKeywords.join('、'))
+              : (w.keywords ? ('关键词：' + w.keywords) : '');
+            html += '<details class="ncs-wb-entry"><summary>'
+              + '<span class="ncs-wb-title">' + escHtml(title) + '</span>'
+              + '<span class="ncs-badge ' + trigCls + '">' + escHtml(trig) + '</span>'
+              + (w.count > 1 ? '<span class="ncs-badge">注入 ' + w.count + ' 次</span>' : '')
+              + '<span class="ncs-badge">约 ' + fmtNum(w.tokens) + ' tokens</span>'
+              + (kwText ? '<span class="ncs-wb-kw">' + escHtml(kwText) + '</span>' : '')
+              + '</summary><pre class="ncs-pre">' + escHtml(w.content || '') + '</pre></details>';
+          });
+          html += '</div>';
+        });
+      }
+      html += '<div class="ncs-sec-title">发送请求内容 <small>点击展开查看</small></div>';
+      html += '<details class="ncs-details"><summary><span>System Prompt（最终系统提示词）</span>'
+        + '<span class="ncs-d-sum">' + sysText.length + ' 字 · 约 ' + fmtNum(sysTokens) + ' tokens</span></summary>'
+        + '<pre class="ncs-pre">' + escHtml(sysText || '（空）') + '</pre></details>';
+      var msgHtml = '';
+      messages.forEach(function (m, i) {
+        var role = (m && m.role) || 'system';
+        var content = String((m && m.content) || '');
+        msgHtml += '<details class="ncs-msg"><summary><span class="ncs-role ' + escHtml(role) + '">' + escHtml(role) + '</span>'
+          + '<span>#' + (i + 1) + '</span><span>' + content.length + ' 字 · 约 ' + fmtNum(estTok(content)) + ' tokens</span></summary>'
+          + '<pre class="ncs-pre">' + escHtml(content) + '</pre></details>';
+      });
+      html += '<details class="ncs-details"><summary><span>发送消息历史</span>'
+        + '<span class="ncs-d-sum">' + messages.length + ' 条 · 约 ' + fmtNum(msgTokens) + ' tokens</span></summary>'
+        + (msgHtml || '<div class="ncs-tok-empty" style="padding:14px;margin-top:8px">没有消息</div>') + '</details>';
+      if (d.params) {
+        html += '<details class="ncs-details"><summary><span>生成参数</span><span class="ncs-d-sum">temperature / max tokens / stop 等</span></summary>'
+          + '<pre class="ncs-pre">' + escHtml(JSON.stringify(d.params, null, 2)) + '</pre></details>';
+      }
+      body.innerHTML = html;
+      bindCompressControls(body);
+    }
+    function renderDebug() {
+      var body = ov.querySelector('#ncsDebugBody');
+      if (!body) return;
+      body.innerHTML = '<div class="ncs-tok-empty">读取本轮记录中…</div>';
+      var loader = null;
+      try {
+        if (window.NanoChatPresets) {
+          if (NanoChatPresets.readDebugFor) loader = NanoChatPresets.readDebugFor(scope);
+          else if (NanoChatPresets.readDebug) loader = NanoChatPresets.readDebug();
+        }
+      } catch (e) {}
+      Promise.resolve(loader).then(function (d) { renderDebugData(body, d); }).catch(function () { renderDebugData(body, null); });
+    }
+    function switchTab(tab) {
+      var active = tab === 'debug' ? 'debug' : 'state';
+      ov.querySelectorAll('[data-ncs-tab]').forEach(function (b) {
+        var on = b.getAttribute('data-ncs-tab') === active;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      ov.querySelectorAll('[data-ncs-pane]').forEach(function (p) {
+        p.hidden = p.getAttribute('data-ncs-pane') !== active;
+      });
+      if (active === 'debug') renderDebug();
+    }
+    ov.querySelectorAll('[data-ncs-tab]').forEach(function (b) {
+      b.addEventListener('click', function () { switchTab(b.getAttribute('data-ncs-tab')); });
+    });
+    ov.querySelector('#ncsX').onclick = close;
+    ov.querySelector('#ncsClose').onclick = close;
+    ov.querySelector('#ncsDebugClose').onclick = close;
+    ov.querySelector('#ncsDebugRefresh').onclick = function () { renderDebug(); };
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
     ov.querySelector('#ncsReset').onclick = function () {
       if (!confirm('清空当前动态状态记录？清空后会重新按角色卡初始设定起步。')) return;
       save(scope, emptyState());
-      try { ov.remove(); } catch (e) {}
+      close();
       if (window.showToast) showToast('已清空角色动态状态');
       if (typeof meta.onSaved === 'function') meta.onSaved(emptyState());
     };
@@ -767,7 +1093,7 @@
         notes: val('ncsNotes')
       };
       var saved = save(scope, next);
-      try { ov.remove(); } catch (e) {}
+      close();
       if (window.showToast) showToast('角色动态状态已保存，下一轮立即生效');
       if (typeof meta.onSaved === 'function') meta.onSaved(saved);
     };

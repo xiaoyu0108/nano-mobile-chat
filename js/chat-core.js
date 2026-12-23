@@ -371,20 +371,34 @@
         });
     }
 
+    function entryMatchedKeywords(entry, recentText) {
+        const kwStr = (entry && entry.keywords || '').trim();
+        if (!kwStr) return [];
+        const lower = String(recentText || '').toLowerCase();
+        return kwStr.split(/[,，、；\s]+/).filter(Boolean).filter(function (k) {
+            return k && lower.indexOf(k.toLowerCase()) > -1;
+        });
+    }
     // 酒馆触发规则：常驻永远读；关键词命中才读；向量模式（本端无向量检索，退化为「有关键词按关键词，否则常驻」）
-    function shouldIncludeEntry(entry, recentText) {
-        if (entry.enabled === false) return false;
-        if (!entry.content || !String(entry.content).trim()) return false;
-        if (entry.permanent === true) return true;
+    function entryTriggerInfo(entry, recentText) {
+        if (!entry) return null;
+        if (entry.permanent === true) return { trigger: '常驻', matchedKeywords: [] };
+        const kwStr = (entry.keywords || '').trim();
+        const matched = entryMatchedKeywords(entry, recentText);
         if (entry.vectorEnabled === true) {
-            if (!(entry.keywords || '').trim()) return true;
-            return entryKeywordHit(entry, recentText);
+            if (!kwStr) return { trigger: '无关键词（常驻读取）', matchedKeywords: [] };
+            return matched.length ? { trigger: '关键词命中', matchedKeywords: matched } : null;
         }
         if (entry.keywordEnabled !== false) {
-            if (!(entry.keywords || '').trim()) return true;
-            return entryKeywordHit(entry, recentText);
+            if (!kwStr) return { trigger: '无关键词（常驻读取）', matchedKeywords: [] };
+            return matched.length ? { trigger: '关键词命中', matchedKeywords: matched } : null;
         }
-        return true;
+        return { trigger: '始终启用（未开关键词）', matchedKeywords: matched };
+    }
+    function shouldIncludeEntry(entry, recentText) {
+        if (!entry || entry.enabled === false) return false;
+        if (!entry.content || !String(entry.content).trim()) return false;
+        return !!entryTriggerInfo(entry, recentText);
     }
 
     // 组装世界书文本：整本全局/局部绑定 + 关键词/位置 + 条目触发规则
@@ -484,6 +498,7 @@
         });
 
         const used = {};
+        const triggered = [];
         let usedLen = 0;
         // 默认预算比旧版（7000 字）翻倍，尽量把绑定的整本 + 全局都读进来；
         // 可用 localStorage.nano_wb_budget_chars 调整（4000~40000）。
@@ -493,7 +508,7 @@
             if (!v) v = 20000;
             return Math.max(4000, Math.min(40000, v));
         })();
-        function tryPush(en, force) {
+        function tryPush(en, force, w) {
             if (!en || en.enabled === false) return false;
             const text = wbText(en);
             if (!text || used[text]) return false;
@@ -502,19 +517,34 @@
             used[text] = true;
             usedLen += text.length + 2;
             wbPush(en, text);
+            try {
+                const ti = entryTriggerInfo(en, recentText) || { trigger: '', matchedKeywords: [] };
+                triggered.push({
+                    worldId: w && w.id,
+                    worldName: (w && w.name) || '未命名世界书',
+                    worldScope: (w && w.scope) || 'global',
+                    title: en.title || '',
+                    keywords: en.keywords || '',
+                    matchedKeywords: ti.matchedKeywords || [],
+                    trigger: ti.trigger || '',
+                    position: (en && en.position) || 'after_char',
+                    content: String(en.content || '').trim().slice(0, 6000),
+                    forced: !!force
+                });
+            } catch (e) {}
             return true;
         }
         // 1) 常驻条目：无条件读取（全局书在前，其次是指定角色/单人绑定书）
         ordered.forEach(function (w) {
             (w.entries || []).forEach(function (en) {
-                if (en && en.permanent === true) tryPush(en, guaranteedBooks.has(w));
+                if (en && en.permanent === true) tryPush(en, guaranteedBooks.has(w), w);
             });
         });
         // 2) 该读的条目：关键词命中 / 未开启关键词 / 没有关键词
         ordered.forEach(function (w) {
             (w.entries || []).forEach(function (en) {
                 if (!en || en.permanent === true) return;
-                if (shouldIncludeEntry(en, recentText)) tryPush(en, guaranteedBooks.has(w));
+                if (shouldIncludeEntry(en, recentText)) tryPush(en, guaranteedBooks.has(w), w);
             });
         });
         // 只读「常驻 + 关键词命中 / 无关键词」的条目；关键词没命中的不注入，
@@ -522,7 +552,8 @@
         return {
             front: front.length ? '\n\n【世界书 · 关键设定（必须逐条读取，不许跳过）】\n' + front.join('\n\n') : '',
             middle: middle.length ? '\n\n【世界书（必须逐条读取，不许跳过）】\n' + middle.join('\n\n') : '',
-            back: back.length ? '\n\n【世界书 · 补充（必须逐条读取，不许跳过）】\n' + back.join('\n\n') : ''
+            back: back.length ? '\n\n【世界书 · 补充（必须逐条读取，不许跳过）】\n' + back.join('\n\n') : '',
+            triggered: triggered
         };
     }
 
@@ -13076,6 +13107,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                                 ok: true,
                                 status: r.status,
                                 text: streamStateToText(st),
+                                __usage: st.usage || null,
                                 __streamed: true,
                                 __incomplete: !!sr.incomplete,
                                 __streamError: sr.error || ''
@@ -13859,6 +13891,20 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     let lastReplyReasoning = '';
     let lastAlbumSentNote = '';
 
+    function mergeRawUsage(prev, u) {
+        if (!u || typeof u !== 'object') return prev || null;
+        var cur = prev || {};
+        var p = u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens;
+        var c = u.completion_tokens != null ? u.completion_tokens : u.output_tokens;
+        if (p != null && isFinite(Number(p))) cur.prompt_tokens = Number(p);
+        if (c != null && isFinite(Number(c))) cur.completion_tokens = Number(c);
+        if (u.total_tokens != null && isFinite(Number(u.total_tokens))) cur.total_tokens = Number(u.total_tokens);
+        if (u.cache_read_input_tokens != null) cur.cache_read_input_tokens = Number(u.cache_read_input_tokens);
+        if (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens != null) {
+            cur.prompt_tokens_details = { cached_tokens: Number(u.prompt_tokens_details.cached_tokens) };
+        }
+        return cur;
+    }
     // 兼容中转站忽略 stream:false 直接返回 SSE 的情况，否则正文会被当成 JSON 解析失败。
     function parseChatPayload(rawText) {
         const raw = String(rawText || '').trim();
@@ -13873,6 +13919,10 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 if (!p || p === '[DONE]') return;
             let o = null;
             try { o = JSON.parse(p); } catch (e) { return; }
+            if (o && /^message_start$/i.test(String(o.type || ''))) {
+                if (o.message && o.message.usage) usage = mergeRawUsage(usage, o.message.usage);
+                return;
+            }
             // Anthropic 原生流：content_block_delta / message_delta
             if (o && /^content_block_delta$/i.test(String(o.type || ''))) {
                 if (o.delta && typeof o.delta.text === 'string') content += o.delta.text;
@@ -13886,6 +13936,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             }
             if (o && /^message_delta$/i.test(String(o.type || ''))) {
                 if (o.delta && o.delta.stop_reason) finish = o.delta.stop_reason === 'max_tokens' ? 'length' : o.delta.stop_reason;
+                if (o.usage) usage = mergeRawUsage(usage, o.usage);
                 return;
             }
             const ch = (o && o.choices && o.choices[0]) || {};
@@ -13907,7 +13958,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     addContent(o && o.text);
                     if (o && typeof o.output_text === 'string') content += o.output_text;
                 }
-                if (o && o.usage) usage = o.usage;
+                if (o && o.usage) usage = mergeRawUsage(usage, o.usage);
             });
             // 只要响应是 SSE，就必须在这里返回聚合结果；即使正文为空也不能回落到「整段纯文本」兜底，
             // 否则会把 data: {...} 原始流当成正文显示。
@@ -13922,7 +13973,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     return (x && (x.text || x.content)) || (typeof x === 'string' ? x : '');
                 }).join('');
                 const finish = j.stop_reason === 'max_tokens' ? 'length' : (j.stop_reason || 'stop');
-                return { choices: [{ message: { content: text }, finish_reason: finish }] };
+                return { choices: [{ message: { content: text }, finish_reason: finish }], usage: j.usage || undefined };
             }
             // 少数中转直接返回顶层 content / text / response / output，而不是 choices。
             if (j && !j.choices) {
@@ -13931,7 +13982,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     (typeof j.response === 'string' && j.response) ||
                     (typeof j.output === 'string' && j.output) || '';
                 if (text) {
-                    return { choices: [{ message: { content: text, reasoning_content: j.reasoning_content || j.reasoning || '' }, finish_reason: j.stop_reason || j.finish_reason || 'stop' }] };
+                    return { choices: [{ message: { content: text, reasoning_content: j.reasoning_content || j.reasoning || '' }, finish_reason: j.stop_reason || j.finish_reason || 'stop' }], usage: j.usage || undefined };
                 }
             }
             return j;
@@ -13962,6 +14013,10 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             return;
         }
         // Anthropic 原生流
+        if (/^message_start$/i.test(String(o.type || ''))) {
+            if (o.message && o.message.usage) st.usage = mergeRawUsage(st.usage, o.message.usage);
+            return;
+        }
         if (/^content_block_delta$/i.test(String(o.type || ''))) {
             if (o.delta && typeof o.delta.text === 'string') st.content += o.delta.text;
             else if (o.delta && typeof o.delta.thinking === 'string') st.reasoning += o.delta.thinking;
@@ -13974,6 +14029,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         }
         if (/^message_delta$/i.test(String(o.type || ''))) {
             if (o.delta && o.delta.stop_reason) st.finish = o.delta.stop_reason === 'max_tokens' ? 'length' : String(o.delta.stop_reason);
+            if (o.usage) st.usage = mergeRawUsage(st.usage, o.usage);
             return;
         }
         if (/^error$/i.test(String(o.type || ''))) {
@@ -14003,10 +14059,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (typeof o.reasoning === 'string') st.reasoning += o.reasoning;
         }
         if (typeof o.output_text === 'string') st.content += o.output_text;
+        if (o.usage) st.usage = mergeRawUsage(st.usage, o.usage);
     }
 
     function readChatResponseStream(response, onDelta) {
-        const st = { content: '', reasoning: '', finish: '', sawSSE: false, sawDone: false, error: '' };
+        const st = { content: '', reasoning: '', finish: '', sawSSE: false, sawDone: false, error: '', usage: null };
         const reader = response.body.getReader();
         const decoder = new TextDecoder('utf-8');
         let buf = '', raw = '', readErr = '';
@@ -14063,6 +14120,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     st.content = String(picked.text || '');
                     st.reasoning = String(picked.reasoning || '');
                     st.finish = String(picked.finish || '');
+                    if (parsed && parsed.usage) st.usage = mergeRawUsage(st.usage, parsed.usage);
                 } else {
                     // 连接结束却没有 finish_reason，也看不到 [DONE]：按“被截断”处理，
                     // 让上层触发继续生成，而不是把半段正文当完整回复。
@@ -14081,12 +14139,14 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
     }
 
     function streamStateToText(st) {
-        return JSON.stringify({
+        var out = {
             choices: [{
                 message: { content: st.content, reasoning_content: st.reasoning },
                 finish_reason: st.finish || 'stop'
             }]
-        });
+        };
+        if (st && st.usage) out.usage = st.usage;
+        return JSON.stringify(out);
     }
 
     // Anthropic 必须传 max_tokens。按模型给该模型可接受的高值，避免 3.7/4 系列被 8192 过早截断；
@@ -14417,6 +14477,14 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             // 对话预设：主指令 / 规则文风 / 酒馆 Prompt 块 / 末尾强指令作为最高优先级，置于最终系统提示最前
             var __nanoCpHasCharState = false;
             var __nanoCpTop = '';
+            var __wbDbgAll = [];
+            var __wbDbgAdd = function (wb) {
+                try {
+                    if (wb && Array.isArray(wb.triggered)) {
+                        wb.triggered.forEach(function (x) { __wbDbgAll.push(x); });
+                    }
+                } catch (e) {}
+            };
             try {
                 if (window.NanoChatPresets && NanoChatPresets.ready) { try { await NanoChatPresets.ready(); } catch (e) {} }
                 if (window.NanoChatPresets && NanoChatPresets.getActiveFor) {
@@ -14428,6 +14496,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                         try {
                             var __cpWbId = (characterData && characterData.isAltProbe && characterData.altOriginId) ? String(characterData.altOriginId) : chatId;
                             var __cpWb = getWorldbookText(__cpWbId);
+                            __wbDbgAdd(__cpWb);
                             __cpWbText = [__cpWb.front, __cpWb.middle, __cpWb.back].filter(Boolean).join('\n');
                         } catch (e) {}
                         var __cpStateText = '';
@@ -14485,11 +14554,13 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             try {
                 const __wbIdLate = (characterData && characterData.isAltProbe && characterData.altOriginId) ? String(characterData.altOriginId) : chatId;
                 const __wbLate = getWorldbookText(__wbIdLate);
+                __wbDbgAdd(__wbLate);
                 const __wbLateText = [__wbLate.front, __wbLate.middle, __wbLate.back].filter(Boolean).join('\n');
                 if (__wbLateText) __sys += '\n\n【世界书 · 设定依据（最后阅读核对）】\n' + __wbLateText;
             } catch (e) {}
             history.push({ role: 'system', content: __sys });
             if (avatarImageMsg) history.push(avatarImageMsg);
+            const __convStartIdx = history.length;
 
             // 历史上下文：把「最近一条 AI 回复」之前的用户和角色两侧都带上，
             // 这样窥屏/屏幕速聊里聊过的内容回到私聊后也能被模型读到，
@@ -14541,6 +14612,22 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 } catch (e) {}
             }
 
+            // 对话压缩发送：最近若干条保留原文，更早的对话压缩成短摘要，避免把整段历史原样发给模型。
+            var __compressInfo = null;
+            try {
+                if (window.NanoChatPresets && NanoChatPresets.compressHistory && history.length > __convStartIdx) {
+                    const __conv = history.slice(__convStartIdx);
+                    const __comp = NanoChatPresets.compressHistory(__conv, {
+                        charName: displayName || chatName || '角色',
+                        userName: currentUserName || '用户'
+                    });
+                    if (__comp && __comp.changed) {
+                        history.splice.apply(history, [__convStartIdx, __conv.length].concat(__comp.messages));
+                        __compressInfo = __comp.info;
+                    }
+                }
+            } catch (e) {}
+
             // 世界书「深度再注入」：聊天越长，开头的系统提示越容易被模型忽略；
             // 把关键设定重新贴到「用户最新消息之前」，确保每一轮都重新读到（recency）。
             // 现在改为每轮都贴（短对话贴 1800 字，长对话贴 3200 字），不再等到 18 条后才生效。
@@ -14548,6 +14635,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 // 这里只取「单人 / 线上绑定」条目：全局世界书在下面会单独完整注入，
                 // 不能再让全局书占掉这段 recency 预算，否则绑定的 Sweet Talk 根本轮不到。
                 const __wbd = getWorldbookText(chatId, { excludeGlobal: true });
+                __wbDbgAdd(__wbd);
                 const __wbr = ((__wbd.front || '') + (__wbd.middle || '') + (__wbd.back || '')).trim();
                 if (__wbr) {
                     const __wbrCap = (messages.length > 18 || __sys.length > 7000) ? 4200 : 2600;
@@ -14557,6 +14645,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             // 全局世界书单独再压一遍：用户明确要求全局世界书在所有地方最高优先级。
             try {
                 const __gw = getWorldbookText(chatId, { globalOnly: true });
+                __wbDbgAdd(__gw);
                 const __gwr = ((__gw.front || '') + (__gw.middle || '') + (__gw.back || '')).trim();
                 if (__gwr) {
                     history.push({ role: 'system', content: '【全局世界书 · 最高优先级（覆盖前面的角色设定、普通规则与写作要求；每一轮都必须遵守）】\n' + __gwr });
@@ -14691,14 +14780,20 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     temperature: __temp
                 }, { stream: __streamOut === true }, __maxTokens > 0 ? { max_tokens: __maxTokens } : {}, __stopSeqs ? { stop: __stopSeqs } : {}, __topP != null ? { top_p: __topP } : {}, __freqPenalty != null ? { frequency_penalty: __freqPenalty } : {}, __presPenalty != null ? { presence_penalty: __presPenalty } : {}))
             };
+            var __dbgScope = (window.NanoCharState ? NanoCharState.scopeKey('online', stateScopeId) : ('online:' + chatId));
+            var __dbgId = '';
+            var __dbgT0 = Date.now();
             try {
                 if (window.NanoChatPresets && NanoChatPresets.recordDebug) {
-                    NanoChatPresets.recordDebug({
+                    __dbgId = NanoChatPresets.recordDebug({
+                        scope: __dbgScope,
                         mode: 'online',
                         charName: displayName || chatName || '',
                         model: model,
                         preset: __nanoCpActive ? (__nanoCpActive.name || '未命名预设') : '',
-                        params: { temperature: __temp, maxTokens: __maxTokens || null, stop: __stopSeqs || null },
+                        params: { temperature: __temp, maxTokens: __maxTokens || null, stop: __stopSeqs || null, topP: __topP, frequencyPenalty: __freqPenalty, presencePenalty: __presPenalty },
+                        worldbooks: __wbDbgAll,
+                        compression: __compressInfo,
                         system: __sys,
                         messages: history
                     });
@@ -14739,6 +14834,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     const finalMsg = apiMsg ? baseMsg + '\n\n服务端信息：' + apiMsg : baseMsg;
                     if (!suppressApiAlerts) showAlert('API 错误（' + (result ? result.status : '') + '）', finalMsg);
                 }
+                try {
+                    if (window.NanoChatPresets && NanoChatPresets.updateDebug && __dbgId) {
+                        NanoChatPresets.updateDebug(__dbgId, { scope: __dbgScope, error: __failErr, durationMs: Date.now() - __dbgT0 });
+                    }
+                } catch (e) {}
                 return null;
             }
 
@@ -14749,12 +14849,28 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 const em = (data.error && (data.error.message || data.error.msg)) || data.error;
                 lastEmptyReplyInfo = '接口返回错误：' + String(typeof em === 'string' ? em : JSON.stringify(em)).slice(0, 300);
                 nanoLogChatError('中转站 HTTP 200 但返回错误：' + lastEmptyReplyInfo, result.text || '', { model: model, messages: history ? history.length : null, stream: __streamOut === true, url: payload.url, httpStatus: result.status }, payload.url, result.status);
+                try {
+                    if (window.NanoChatPresets && NanoChatPresets.updateDebug && __dbgId) {
+                        NanoChatPresets.updateDebug(__dbgId, { scope: __dbgScope, error: lastEmptyReplyInfo, durationMs: Date.now() - __dbgT0 });
+                    }
+                } catch (e) {}
                 return null;
             }
             const picked = extractChoiceReply(data);
             lastFinishReason = picked.finish || '';
             lastReplyReasoning = String(picked.reasoning || '').trim();
             let content = String(picked.text || '').trim();
+            try {
+                if (window.NanoChatPresets && NanoChatPresets.updateDebug && __dbgId) {
+                    NanoChatPresets.updateDebug(__dbgId, {
+                        scope: __dbgScope,
+                        usage: (data && data.usage) || (result && result.__usage) || null,
+                        durationMs: Date.now() - __dbgT0,
+                        finish: picked.finish || lastFinishReason || '',
+                        responseText: String(picked.text || '') + (picked.reasoning ? '\n' + picked.reasoning : '')
+                    });
+                }
+            } catch (e) {}
             // 正文为空但模型把内容写进了 reasoning_content：先把开头的分析/自检段移走，
             // 剩下真正的正文就救回来；如果整段都是分析才按“空回”处理。
             // 不能直接用 looksLikeMetaReasoning 一票否决，否则不少模型会被误判成空回。
@@ -14839,6 +14955,11 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             return content;
         } catch (error) {
             console.error('[Chat API] 异常', error);
+            try {
+                if (window.NanoChatPresets && NanoChatPresets.updateDebug && typeof __dbgId !== 'undefined' && __dbgId) {
+                    NanoChatPresets.updateDebug(__dbgId, { scope: __dbgScope, error: (error && (error.message || error.name)) || String(error), durationMs: Date.now() - __dbgT0 });
+                }
+            } catch (e) {}
             nanoLogChatError('Nano 聊天异常：' + ((error && (error.message || error.name)) || String(error)), (error && error.stack) || '', {
                 model: typeof config !== 'undefined' && config ? config.mainModel : '',
                 url: (typeof baseUrl !== 'undefined' ? baseUrl : ''),
