@@ -101,12 +101,47 @@
         } catch (e) {}
         return null;
     }
+    function scanAllLocalFavoriteKeys() {
+        var out = [];
+        try {
+            for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (!k || k.indexOf('nano_favorite') !== 0) continue;
+                try {
+                    var d = JSON.parse(localStorage.getItem(k) || 'null');
+                    if (d && Array.isArray(d.favorites)) out = favMerge(out, d.favorites);
+                } catch (e) {}
+            }
+        } catch (e) {}
+        return out;
+    }
+    function idbGetAllFav() {
+        return withTimeout(openDB().then(function(db) {
+            return new Promise(function(resolve) {
+                try {
+                    var g = db.transaction(FAVORITE_STORE, 'readonly').objectStore(FAVORITE_STORE).getAll();
+                    g.onsuccess = function() {
+                        try { db.close(); } catch (e) {}
+                        var out = [];
+                        (g.result || []).forEach(function(rec) {
+                            var v = rec && rec.value;
+                            if (v && v.favorite) out = favMerge(out, [v.favorite]);
+                            if (v && Array.isArray(v.favorites)) out = favMerge(out, v.favorites);
+                        });
+                        resolve(out);
+                    };
+                    g.onerror = function() { try { db.close(); } catch (e) {} resolve([]); };
+                } catch (e) { try { db.close(); } catch (err) {} resolve([]); }
+            });
+        }), 900).catch(function() { return []; });
+    }
     // 合并两份收藏（按 id / 内容去重），保证不会丢
     function favMerge(a, b) {
         var out = [], seen = {};
         (a || []).concat(b || []).forEach(function (f) {
             if (!f) return;
-            var k = f.id || ((f.content || '') + '|' + (f.chatId || ''));
+            // 消息 id 在不同角色聊天里可能重复（msg_1、msg_2…），必须连同 chatId 一起作为唯一键
+            var k = (f.chatId ? String(f.chatId) + '|' : '') + (f.id || ((f.content || '') + '|' + (f.chatId || '')));
             if (seen[k]) return;
             seen[k] = 1; out.push(f);
         });
@@ -135,32 +170,43 @@
         }), 700).catch(function() { return null; });
     }
 
+    var favDataEpoch = 0;
     function loadData() {
+        var startEpoch = favDataEpoch;
         return withTimeout(idbGet(FAVORITE_STORE, FAVORITE_KEY).catch(function () { return null; }), 900).catch(function () { return null; }).then(function (idbVal) {
             var list = (idbVal && Array.isArray(idbVal.favorites)) ? idbVal.favorites.slice() : [];
             var local = loadLocalNs();
             if (local) list = favMerge(list, local.favorites);
-            return readOldIdb(FAVORITE_KEY).then(function(oldVal) {
-                if (oldVal && Array.isArray(oldVal.favorites)) list = favMerge(list, oldVal.favorites);
-                if (list.length) {
-                    var merged = { favorites: list };
-                    idbSet(FAVORITE_STORE, FAVORITE_KEY, merged).catch(function () {});
-                    try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(merged)); } catch (e) {}
-                    return merged;
-                }
-                // 旧版全局收藏只迁移给当前用户
-                var uid = nanoUid();
-                var owner = '';
-                try { owner = localStorage.getItem('nano_favorite_legacy_owner') || ''; } catch (e) {}
-                if (owner && owner !== uid) return { favorites: [] };
-                return readOldIdb(FAVORITE_LEGACY_KEY).then(function (legacy) {
-                    try { localStorage.setItem('nano_favorite_legacy_owner', uid); } catch (e) {}
-                    if (legacy && Array.isArray(legacy.favorites) && legacy.favorites.length) {
-                        idbSet(FAVORITE_STORE, FAVORITE_KEY, legacy).catch(function () {});
-                        try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(legacy)); } catch (e) {}
-                        return legacy;
+            list = favMerge(list, scanAllLocalFavoriteKeys());
+            return idbGetAllFav().then(function (allDb) {
+                if (allDb && Array.isArray(allDb) && allDb.length) list = favMerge(list, allDb);
+                return readOldIdb(FAVORITE_KEY).then(function(oldVal) {
+                    if (oldVal && Array.isArray(oldVal.favorites)) list = favMerge(list, oldVal.favorites);
+                    // 写回前再合并一次最新本地数据：避免异步读库期间新收藏的条目被旧快照覆盖。
+                    if (list.length) {
+                        list = favMerge(list, scanAllLocalFavoriteKeys());
+                        if (favDataEpoch !== startEpoch) {
+                            return { favorites: (data && Array.isArray(data.favorites)) ? data.favorites.slice() : list };
+                        }
+                        var merged = { favorites: list };
+                        idbSet(FAVORITE_STORE, FAVORITE_KEY, merged).catch(function () {});
+                        try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(merged)); } catch (e) {}
+                        return merged;
                     }
-                    return loadFromLocalStorage();
+                    // 旧版全局收藏只迁移给当前用户
+                    var uid = nanoUid();
+                    var owner = '';
+                    try { owner = localStorage.getItem('nano_favorite_legacy_owner') || ''; } catch (e) {}
+                    if (owner && owner !== uid) return { favorites: [] };
+                    return readOldIdb(FAVORITE_LEGACY_KEY).then(function (legacy) {
+                        try { localStorage.setItem('nano_favorite_legacy_owner', uid); } catch (e) {}
+                        if (legacy && Array.isArray(legacy.favorites) && legacy.favorites.length) {
+                            idbSet(FAVORITE_STORE, FAVORITE_KEY, legacy).catch(function () {});
+                            try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(legacy)); } catch (e) {}
+                            return legacy;
+                        }
+                        return loadFromLocalStorage();
+                    });
                 });
             });
         }).catch(function (err) {
@@ -169,22 +215,41 @@
         });
     }
 
+    function cleanupOtherFavoriteKeys() {
+        try {
+            var drop = [];
+            for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (!k) continue;
+                if (k === FAVORITE_KEY) continue;
+                if (k === FAVORITE_LEGACY_KEY || k.indexOf('nano_favorite__') === 0) drop.push(k);
+            }
+            drop.forEach(function(k) { try { localStorage.removeItem(k); } catch (e) {} });
+        } catch (e) {}
+    }
     function loadFromLocalStorage() {
+        var list = [];
         try {
             var raw = localStorage.getItem(FAVORITE_KEY) || localStorage.getItem(FAVORITE_LEGACY_KEY);
             if (raw) {
                 var data = JSON.parse(raw);
-                if (!data.favorites) data.favorites = [];
-                console.log('📦 从 localStorage 恢复收藏数据，共', data.favorites.length, '条');
-                // 异步同步到 IndexedDB
-                idbSet(FAVORITE_STORE, FAVORITE_KEY, data).catch(function() {});
-                return data;
+                if (data && Array.isArray(data.favorites)) list = data.favorites.slice();
             }
         } catch(e) {}
+        // 始终合并所有 nano_favorite* 键，避免旧 key / 面具 key 不同时只看到最新一条
+        list = favMerge(list, scanAllLocalFavoriteKeys());
+        if (list.length) {
+            var d = { favorites: list };
+            try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(d)); } catch (e) {}
+            idbSet(FAVORITE_STORE, FAVORITE_KEY, d).catch(function() {});
+            console.log('📦 从 localStorage 恢复收藏数据，共', list.length, '条');
+            return d;
+        }
         return { favorites: [] };
     }
 
     function saveData(data) {
+        favDataEpoch++;
         // 先保存到 localStorage（备份）
         try {
             localStorage.setItem(FAVORITE_KEY, JSON.stringify(data));
@@ -476,13 +541,69 @@
         pendingDeleteId = null;
     });
 
+    function sameFavoriteItem(a, b) {
+        if (!a || !b) return false;
+        if (String(a.id || '') === String(b.id || '')) return true;
+        var aBase = String(a.id || '').replace(/^.*::/, '');
+        var bBase = String(b.id || '').replace(/^.*::/, '');
+        return aBase === bBase && String(a.chatId || '') === String(b.chatId || '');
+    }
+    function removeFavoriteEverywhere(target) {
+        // 删除所有 nano_favorite* 本地键里的目标收藏
+        try {
+            for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (!k || k.indexOf('nano_favorite') !== 0) continue;
+                try {
+                    var d = JSON.parse(localStorage.getItem(k) || 'null');
+                    if (d && Array.isArray(d.favorites)) {
+                        var next = d.favorites.filter(function(f) { return !sameFavoriteItem(f, target); });
+                        if (next.length !== d.favorites.length) localStorage.setItem(k, JSON.stringify({ favorites: next }));
+                    }
+                } catch (e) {}
+            }
+        } catch (e) {}
+        // 删除 IDB 中的单条记录 / 聚合数组里的目标收藏
+        return withTimeout(openDB().then(function(db) {
+            return new Promise(function(resolve) {
+                try {
+                    var tx = db.transaction(FAVORITE_STORE, 'readwrite');
+                    var store = tx.objectStore(FAVORITE_STORE);
+                    var g = store.getAll();
+                    g.onsuccess = function() {
+                        (g.result || []).forEach(function(rec) {
+                            var v = rec && rec.value;
+                            if (!v) return;
+                            if (v.favorite && sameFavoriteItem(v.favorite, target)) {
+                                try { store.delete(rec.key); } catch (e) {}
+                                return;
+                            }
+                            if (Array.isArray(v.favorites)) {
+                                var next = v.favorites.filter(function(f) { return !sameFavoriteItem(f, target); });
+                                if (next.length !== v.favorites.length) {
+                                    try { store.put({ key: rec.key, value: Object.assign({}, v, { favorites: next }) }); } catch (e) {}
+                                }
+                            }
+                        });
+                    };
+                    tx.oncomplete = function() { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onerror = function() { try { db.close(); } catch (e) {} resolve(); };
+                } catch (e) { try { db.close(); } catch (err) {} resolve(); }
+            });
+        }), 900).catch(function() {});
+    }
+
     confirmOk.addEventListener('click', function() {
         if (pendingDeleteId !== null) {
             var index = data.favorites.findIndex(function(f) { return f.id === pendingDeleteId; });
             if (index > -1) {
+                var target = data.favorites[index];
                 data.favorites.splice(index, 1);
-                saveData(data).then(function() {
-                    renderFavorites();
+                favDataEpoch++;
+                try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(data)); } catch (e) {}
+                renderFavorites();
+                removeFavoriteEverywhere(target).then(function() {
+                    loadData().then(function(loadedData) { data = loadedData; renderFavorites(); });
                 });
             }
             pendingDeleteId = null;
@@ -568,6 +689,28 @@
                 renderFavorites();
             });
         }
+    });
+
+    // 回到收藏页 / 其它页面写入收藏时自动刷新
+    function refreshFavoriteView() {
+        var localNow = loadFromLocalStorage();
+        if (localNow && localNow.favorites && localNow.favorites.length) {
+            data = localNow;
+            renderFavorites();
+        }
+        loadData().then(function(loadedData) {
+            data = loadedData;
+            renderFavorites();
+        }).catch(function() {});
+    }
+    window.addEventListener('focus', refreshFavoriteView);
+    window.addEventListener('pageshow', refreshFavoriteView);
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden) refreshFavoriteView();
+    });
+    window.addEventListener('storage', function(e) {
+        if (!e || !e.key || e.key.indexOf('nano_favorite') !== 0) return;
+        refreshFavoriteView();
     });
 
     // ============================================================

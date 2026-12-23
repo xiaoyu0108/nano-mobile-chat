@@ -13,7 +13,7 @@
 'use strict';
 
 // 缓存代号固定不变：发版不要改这里。改了会触发一次整站缓存清理，所有页面又要重新下载。
-var CACHE = 'nano-static-v453';
+  var CACHE = 'nano-static-v457';
 var STATIC_RE = /\.(css|js|json|png|jpg|jpeg|webp|svg|gif|ico|woff2?|ttf|mp3)$/i;
 var HTML_NET_TIMEOUT_MS = 250;        // 首屏 HTML 有缓存时最多等 0.25 秒，超时立刻上缓存
 
@@ -152,6 +152,7 @@ self.addEventListener('fetch', function (event) {
         var isEntry = isRoot || isHome || isGallery || /\/chat-presets\.html$/i.test(url.pathname) || /\/settings\.html$/i.test(url.pathname)
             || /\/offline-setting\.html$/i.test(url.pathname)
             || /\/settings-account\.html$/i.test(url.pathname)
+            || /\/favorite\.html$/i.test(url.pathname)
             || /\/inner-setting\.html$/i.test(url.pathname);
         var versioned = url.searchParams.has('v');
         var isPrewarm = false;

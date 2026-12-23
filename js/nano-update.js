@@ -4,11 +4,49 @@
 (function () {
     'use strict';
 
-    var CURRENT_VERSION = '2.7.4';
+    var CURRENT_VERSION = '2.7.9';
     var SEEN_KEY = 'nano_update_seen_version';
 
     // 最新版本放最上面；future 更新往上加即可。只写用户能感知到的变化。
     var CHANGELOG = [
+        {
+            version: '2.7.9',
+            date: '2026-12-23',
+            items: [
+                '彻底修复收藏不同角色消息互相覆盖：每条收藏改为单独的 IndexedDB 记录（不再整份数组互相覆盖），收藏页始终合并所有单条记录和本地收藏，多角色同时收藏也会全部保留。'
+            ]
+        },
+        {
+            version: '2.7.8',
+            date: '2026-12-23',
+            items: [
+                '修复收藏不同角色消息时互相覆盖的问题：消息 id 在不同角色聊天里会重复（msg_1、msg_2…），现在收藏唯一键会带上角色 chatId，按角色区分收藏，不同角色的多条收藏会同时保留。',
+                '更新弹窗改为同时展示昨天和今天的更新内容。'
+            ]
+        },
+        {
+            version: '2.7.7',
+            date: '2026-12-23',
+            items: [
+                '继续修复连续收藏时旧收藏消失：收藏页异步合并写回前会重新读取最新本地收藏，并避免旧的异步加载覆盖刚写入的新收藏；线上/线下收藏在写入时均重新读取最新列表，多条收藏会同时保留。'
+            ]
+        },
+        {
+            version: '2.7.6',
+            date: '2026-12-23',
+            items: [
+                '修复连续收藏多条时上一条消失的问题：收藏写入改为串行队列，每次写入前重新读取最新列表，异步取头像也不会再覆盖之前收藏。',
+                '收藏页会合并所有 nano_favorite* 本地记录并迁移到当前角色，收藏消息快照独立保存，原聊天消息删除/撤回/清空后仍会保留。'
+            ]
+        },
+        {
+            version: '2.7.5',
+            date: '2026-12-23',
+            items: [
+                '修复线上/线下「收藏」后收藏页仍然空白的问题：收藏改为独立数据库 + 本地同步写入，收藏页立即渲染并自动合并旧收藏数据。',
+                '收藏页不再复用旧缓存页面，切换面具/角色后每次打开都会读取当前收藏；被删除或撤回的聊天消息，只要收藏过就仍会保留在收藏页面。'
+            ]
+        },
         {
             version: '2.7.4',
             date: '2026-12-22',
@@ -140,16 +178,20 @@
         return CHANGELOG[0] || { version: CURRENT_VERSION, items: [] };
     }
 
-    // 展示当前版本及上次已读版本之后的所有更新，避免中间版本的更新内容“消失”。
+    // 更新弹窗同时展示「今天」和「昨天」的更新内容（含当前版本）。
     function entriesToShow() {
-        var seen = safeGet(SEEN_KEY);
-        if (!seen || seen === CURRENT_VERSION) return [currentEntry()];
-        var idx = -1;
-        for (var i = 0; i < CHANGELOG.length; i++) {
-            if (CHANGELOG[i] && CHANGELOG[i].version === seen) { idx = i; break; }
-        }
-        if (idx <= 0) return [currentEntry()];
-        return CHANGELOG.slice(0, idx);
+        var cur = currentEntry();
+        var dates = [String(cur.date || '')];
+        try {
+            var d = new Date(String(cur.date || '') + 'T00:00:00');
+            if (!isNaN(d.getTime())) {
+                d.setDate(d.getDate() - 1);
+                var y = d.getFullYear(), m = ('0' + (d.getMonth() + 1)).slice(-2), day = ('0' + d.getDate()).slice(-2);
+                dates.push(y + '-' + m + '-' + day);
+            }
+        } catch (e) {}
+        var list = CHANGELOG.filter(function (e) { return e && dates.indexOf(String(e.date || '')) !== -1; });
+        return list.length ? list : [cur];
     }
 
     function prettyDate(iso) {

@@ -129,7 +129,7 @@ function favMergeLists(a, b) {
   var out = [], seen = {};
   (a || []).concat(b || []).forEach(function (f) {
     if (!f) return;
-    var k = f.id || ((f.content || '') + '|' + (f.chatId || ''));
+    var k = (f.chatId ? String(f.chatId) + '|' : '') + (f.id || ((f.content || '') + '|' + (f.chatId || '')));
     if (seen[k]) return;
     seen[k] = 1; out.push(f);
   });
@@ -200,8 +200,13 @@ async function addOfflineFavorite(i) {
   var sender = m.name || (isUser ? settings.userName : settings.charName) || '未知';
   var avatar = m.avatar || (isUser ? settings.userAvatar : settings.charAvatar) || '';
   var chatId = offlineChatId || '';
-  var msgId = 'off_' + (m.id || (Date.now() + '-' + Math.random().toString(36).slice(2, 6)));
-  var list = await favoriteReadList();
+  var msgId = (chatId || '') + '::off_' + (m.id || (Date.now() + '-' + Math.random().toString(36).slice(2, 6)));
+  var list = [];
+  try {
+    var rawLocal = localStorage.getItem(favoriteKey());
+    var localObj = rawLocal ? JSON.parse(rawLocal) : null;
+    if (localObj && Array.isArray(localObj.favorites)) list = localObj.favorites.slice();
+  } catch (e) {}
   if (list.some(function (f) { return f && (f.id === msgId || (f.content === content && f.chatId === chatId)); })) {
     showToast('这条已经收藏过了');
     return;
@@ -216,7 +221,23 @@ async function addOfflineFavorite(i) {
     avatar: avatar,
     kind: 'text'
   });
-  await favoriteWriteList(list);
+  var payload = { favorites: list };
+  try { localStorage.setItem(favoriteKey(), JSON.stringify(payload)); } catch (e) {}
+  try {
+    favoriteWithTimeout(favoriteOpenDb().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var item = list[0];
+          var recKey = 'nano_fav_item__' + String(item.chatId || '') + '||' + String(item.id || '');
+          var tx = db.transaction('favorite_data', 'readwrite');
+          tx.objectStore('favorite_data').put({ key: recKey, value: { favorite: item } });
+          tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+          tx.onerror = function () { try { db.close(); } catch (e) {} resolve(); };
+        } catch (e) { try { db.close(); } catch (err) {} resolve(); }
+      });
+    }), 900).catch(function () {});
+  } catch (e) {}
+  favoriteWriteList(list).catch(function () {});
   try { window.parent.postMessage({ type: 'refreshFavorites' }, '*'); } catch (e) {}
   showToast('已收藏到「更多 → 收藏」');
 }

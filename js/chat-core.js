@@ -19185,7 +19185,7 @@ if (callCard) {
         const out = [], seen = {};
         (a || []).concat(b || []).forEach(function (f) {
             if (!f) return;
-            const k = f.id || ((f.content || '') + '|' + (f.chatId || ''));
+            const k = (f.chatId ? String(f.chatId) + '|' : '') + (f.id || ((f.content || '') + '|' + (f.chatId || '')));
             if (seen[k]) return;
             seen[k] = 1; out.push(f);
         });
@@ -19216,6 +19216,43 @@ if (callCard) {
         return favoriteWithTimeout(dbRead, 900).catch(function () { return favoriteReadLocal(); });
     }
 
+    function favoriteItemRecordKey(item) {
+        const cid = String((item && item.chatId) || '');
+        const id = String((item && item.id) || '');
+        return 'nano_fav_item__' + cid + '||' + id;
+    }
+    function favoriteWriteItemRecord(item) {
+        if (!item) return;
+        const recKey = favoriteItemRecordKey(item);
+        const p = favoriteOpenDb().then(function(db) {
+            return new Promise(function(resolve) {
+                try {
+                    const tx = db.transaction('favorite_data', 'readwrite');
+                    tx.objectStore('favorite_data').put({ key: recKey, value: { favorite: item } });
+                    tx.oncomplete = function() { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onerror = function() { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onabort = function() { try { db.close(); } catch (e) {} resolve(); };
+                } catch (e) { try { db.close(); } catch (err) {} resolve(); }
+            });
+        }).catch(function() {});
+        favoriteWithTimeout(p, 900).catch(function() {});
+    }
+    function favoriteDeleteItemRecord(item) {
+        if (!item) return;
+        const recKey = favoriteItemRecordKey(item);
+        const p = favoriteOpenDb().then(function(db) {
+            return new Promise(function(resolve) {
+                try {
+                    const tx = db.transaction('favorite_data', 'readwrite');
+                    tx.objectStore('favorite_data').delete(recKey);
+                    tx.oncomplete = function() { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onerror = function() { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onabort = function() { try { db.close(); } catch (e) {} resolve(); };
+                } catch (e) { try { db.close(); } catch (err) {} resolve(); }
+            });
+        }).catch(function() {});
+        favoriteWithTimeout(p, 900).catch(function() {});
+    }
     function favoriteWrite(obj) {
         // 先同步镜像到 localStorage（立即生效），IndexedDB 异步双写失败也不影响收藏页读取。
         try { localStorage.setItem(favoriteKey(), JSON.stringify(obj)); } catch (e) {}
@@ -19254,17 +19291,25 @@ if (callCard) {
         return name || '未知';
     }
 
+    // 收藏写入串行化，并且在真正写入时重新读取最新列表：
+    // 连续收藏多条时不会因为异步取头像/并发读旧列表而互相覆盖。
+    let favWriteQueue = Promise.resolve();
+    function enqueueFavoriteUpdate(fn) {
+        favWriteQueue = favWriteQueue.then(fn, fn).catch(function () {});
+        return favWriteQueue;
+    }
     function addMsgToFavorites(msg) {
         const sender = favoriteSenderName(msg);
         const senderType = msg.type === 'left' ? 'char' : 'user';
         const isUser = msg.type !== 'left';
         const favText = favoriteContentText(msg);
-        const favId = msg.id || ('f' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
-        favoriteRead().then(function(cur) {
-            const list = (cur && Array.isArray(cur.favorites)) ? cur.favorites : [];
-            // 同一角色 + 相同内容，或同一 id → 视为已收藏（可收藏任意多条不同消息）
-            if (list.some(function(f) { return f.id === favId || (favText && f.content === favText && f.chatId === (chatId || '')); })) return;
-            const takeAvatar = function(avatar) {
+        const baseFavId = msg.id || ('f' + Date.now() + '_' + Math.random().toString(36).slice(2, 6));
+        const favId = (chatId || '') + '::' + baseFavId;
+        const finishFavorite = function(avatar) {
+            enqueueFavoriteUpdate(function() {
+                const localCur = favoriteReadLocal();
+                const list = (localCur && Array.isArray(localCur.favorites)) ? localCur.favorites.slice() : [];
+                if (list.some(function(f) { return f.id === favId || (f.id === baseFavId && (f.chatId || '') === (chatId || '')); })) return;
                 list.unshift({
                     id: favId,
                     content: favText,
@@ -19275,31 +19320,55 @@ if (callCard) {
                     avatar: avatar || '',
                     kind: msg.isImage ? 'image' : (msg.isVoice ? 'voice' : (msg.isCard ? 'card' : 'text'))
                 });
+                const item = list[0];
                 const payload = { favorites: list };
                 try { localStorage.setItem(favoriteKey(), JSON.stringify(payload)); } catch (e) {}
                 favoriteWrite(payload).catch(function() {});
+                // 每条收藏单独写一条 IDB 记录：不同聊天页同时收藏时不会互相覆盖数组。
+                favoriteWriteItemRecord(item);
                 try {
                     window.parent.postMessage({ type: 'refreshFavorites' }, '*');
                 } catch (e) {}
-            };
-            if (!isUser) {
-                takeAvatar(avatarSrc || '');
-                return;
-            }
-            if (currentUserAvatar && currentUserAvatar.trim() !== '') {
-                takeAvatar(currentUserAvatar);
-                return;
-            }
-            getMaskAvatarFromDB(currentUser && currentUser.id ? currentUser.id : '').then(function(url) {
-                takeAvatar(url || '');
             });
-        });
+        };
+        if (!isUser) {
+            finishFavorite(avatarSrc || '');
+            return;
+        }
+        if (currentUserAvatar && currentUserAvatar.trim() !== '') {
+            finishFavorite(currentUserAvatar);
+            return;
+        }
+        if (typeof getMaskAvatarFromDB === 'function') {
+            getMaskAvatarFromDB(currentUser && currentUser.id ? currentUser.id : '').then(function(url) {
+                finishFavorite(url || '');
+            }).catch(function() { finishFavorite(''); });
+        } else {
+            finishFavorite('');
+        }
     }
 
     function removeMsgFromFavorites(msgId) {
-        favoriteRead().then(function(cur) {
+        enqueueFavoriteUpdate(function() {
+            const cur = favoriteReadLocal();
             const list = (cur && Array.isArray(cur.favorites)) ? cur.favorites : [];
-            const payload = { favorites: list.filter(function(f) { return f.id !== msgId; }) };
+            const baseId = String(msgId || '');
+            const keyedId = (chatId || '') + '::' + baseId;
+            const removedItems = list.filter(function(f) {
+                if (!f) return false;
+                if (f.id === keyedId) return true;
+                if (f.id === baseId && (f.chatId || '') === (chatId || '')) return true;
+                return false;
+            });
+            const payload = { favorites: list.filter(function(f) {
+                if (!f) return false;
+                if (f.id === keyedId) return false;
+                if (f.id === baseId && (f.chatId || '') === (chatId || '')) return false;
+                return true;
+            }) };
+            favoriteDeleteItemRecord({ id: keyedId, chatId: chatId || '' });
+            favoriteDeleteItemRecord({ id: baseId, chatId: chatId || '' });
+            removedItems.forEach(function(it) { if (it && it.id !== baseId) favoriteDeleteItemRecord(it); });
             try { localStorage.setItem(favoriteKey(), JSON.stringify(payload)); } catch (e) {}
             favoriteWrite(payload).catch(function() {});
             try {
