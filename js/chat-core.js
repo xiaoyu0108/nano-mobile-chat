@@ -19146,16 +19146,30 @@ if (callCard) {
     function favoriteOpenDb() {
         return new Promise(function(resolve, reject) {
             try {
-                const req = indexedDB.open('nano_api_db', 2);
+                // 收藏单独用一个数据库，避免 nano_api_db 版本升级被其它页面阻塞/缺 store 时整个收藏失效。
+                const req = indexedDB.open('nano_favorite_db', 1);
                 req.onupgradeneeded = function(e) {
                     try {
                         const db = e.target.result;
                         if (!db.objectStoreNames.contains('favorite_data')) db.createObjectStore('favorite_data', { keyPath: 'key' });
                     } catch (e) {}
                 };
-                req.onsuccess = function(e) { resolve(e.target.result); };
+                req.onsuccess = function(e) {
+                    const db = e.target.result;
+                    try { db.onversionchange = function() { try { db.close(); } catch (err) {} }; } catch (e) {}
+                    resolve(db);
+                };
                 req.onerror = function(e) { reject(e.target.error); };
+                req.onblocked = function() { reject(new Error('favorite db blocked')); };
             } catch (e) { reject(e); }
+        });
+    }
+    function favoriteWithTimeout(p, ms) {
+        return new Promise(function(resolve, reject) {
+            let done = false;
+            const timer = setTimeout(function() { if (!done) { done = true; reject(new Error('favorite timeout')); } }, ms || 900);
+            p.then(function(v) { if (!done) { done = true; clearTimeout(timer); resolve(v); } },
+                   function(e) { if (!done) { done = true; clearTimeout(timer); reject(e); } });
         });
     }
 
@@ -19178,27 +19192,18 @@ if (callCard) {
         return out;
     }
     function favoriteRead() {
-        return favoriteOpenDb().then(function(db) {
+        const dbRead = favoriteOpenDb().then(function(db) {
             return new Promise(function(resolve) {
                 try {
                     const store = db.transaction('favorite_data', 'readonly').objectStore('favorite_data');
                     const r = store.get(favoriteKey());
                     r.onsuccess = function() {
+                        try { db.close(); } catch (e) {}
                         if (r.result) { resolve(r.result.value); return; }
-                        // 旧版全局收藏只对「第一个用户」可见，避免串号
-                        const uid = favoriteUid();
-                        let owner = '';
-                        try { owner = localStorage.getItem('nano_favorite_legacy_owner') || ''; } catch (e) {}
-                        if (!owner) { try { localStorage.setItem('nano_favorite_legacy_owner', uid); } catch (e) {} }
-                        if (owner && owner !== uid) { resolve(null); return; }
-                        try {
-                            const r2 = store.get('nano_favorite');
-                            r2.onsuccess = function() { resolve(r2.result ? r2.result.value : null); };
-                            r2.onerror = function() { resolve(null); };
-                        } catch (e2) { resolve(null); }
+                        resolve(null);
                     };
-                    r.onerror = function() { resolve(null); };
-                } catch (e) { resolve(null); }
+                    r.onerror = function() { try { db.close(); } catch (e) {} resolve(null); };
+                } catch (e) { try { db.close(); } catch (err) {} resolve(null); }
             });
         }).then(function (v) {
             // IndexedDB 与 localStorage 取并集，避免任一份为空/偏旧时丢收藏
@@ -19208,19 +19213,24 @@ if (callCard) {
             if (!a.length && !b.length) return v || local;
             return { favorites: favMerge(a, b) };
         }).catch(function () { return favoriteReadLocal(); });
+        return favoriteWithTimeout(dbRead, 900).catch(function () { return favoriteReadLocal(); });
     }
 
     function favoriteWrite(obj) {
-        // 同时镜像到 localStorage，IndexedDB 异常时也不会丢
+        // 先同步镜像到 localStorage（立即生效），IndexedDB 异步双写失败也不影响收藏页读取。
         try { localStorage.setItem(favoriteKey(), JSON.stringify(obj)); } catch (e) {}
-        return favoriteOpenDb().then(function(db) {
+        const writeP = favoriteOpenDb().then(function(db) {
             return new Promise(function(resolve) {
                 try {
-                    db.transaction('favorite_data', 'readwrite').objectStore('favorite_data').put({ key: favoriteKey(), value: obj });
-                } catch (e) {}
-                resolve();
+                    const tx = db.transaction('favorite_data', 'readwrite');
+                    tx.objectStore('favorite_data').put({ key: favoriteKey(), value: obj });
+                    tx.oncomplete = function() { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onerror = function() { try { db.close(); } catch (e) {} resolve(); };
+                    tx.onabort = function() { try { db.close(); } catch (e) {} resolve(); };
+                } catch (e) { try { db.close(); } catch (err) {} resolve(); }
             });
         }).catch(function() {});
+        return favoriteWithTimeout(writeP, 900).catch(function() {});
     }
 
     function favoriteContentText(msg) {

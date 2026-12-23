@@ -119,7 +119,7 @@ const APP_CATEGORIES = [
     {
         id: 'favorite', label: '收藏', color: '#ff9f0a',
         ls: ['nano_favorite'],
-        idb: [{ db: 'nano_api_db', store: 'favorite_data' }]
+        idb: [{ db: 'nano_favorite_db', store: 'favorite_data' }, { db: 'nano_api_db', store: 'favorite_data' }]
     },
     {
         id: 'api', label: 'API 设置', color: '#64d2ff',

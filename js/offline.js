@@ -159,16 +159,29 @@ function favoriteKey() { return 'nano_favorite__' + favoriteUid(); }
 function favoriteOpenDb() {
   return new Promise(function (resolve, reject) {
     try {
-      var req = indexedDB.open('nano_api_db', 2);
+      var req = indexedDB.open('nano_favorite_db', 1);
       req.onupgradeneeded = function (e) {
         try {
           var db = e.target.result;
           if (!db.objectStoreNames.contains('favorite_data')) db.createObjectStore('favorite_data', { keyPath: 'key' });
         } catch (err) {}
       };
-      req.onsuccess = function (e) { resolve(e.target.result); };
+      req.onsuccess = function (e) {
+        var db = e.target.result;
+        try { db.onversionchange = function () { try { db.close(); } catch (err) {} }; } catch (err) {}
+        resolve(db);
+      };
       req.onerror = function (e) { reject(e.target.error); };
+      req.onblocked = function () { reject(new Error('favorite db blocked')); };
     } catch (e) { reject(e); }
+  });
+}
+function favoriteWithTimeout(p, ms) {
+  return new Promise(function (resolve, reject) {
+    var done = false;
+    var timer = setTimeout(function () { if (!done) { done = true; reject(new Error('favorite timeout')); } }, ms || 900);
+    p.then(function (v) { if (!done) { done = true; clearTimeout(timer); resolve(v); } },
+           function (e) { if (!done) { done = true; clearTimeout(timer); reject(e); } });
   });
 }
 function favMergeLists(a, b) {
@@ -189,14 +202,15 @@ async function favoriteReadList() {
     if (local && Array.isArray(local.favorites)) list = local.favorites.slice();
   } catch (e) {}
   try {
-    var db = await favoriteOpenDb();
-    var idbVal = await new Promise(function (resolve) {
-      try {
-        var r = db.transaction('favorite_data', 'readonly').objectStore('favorite_data').get(favoriteKey());
-        r.onsuccess = function () { resolve(r.result ? r.result.value : null); };
-        r.onerror = function () { resolve(null); };
-      } catch (e) { resolve(null); }
-    });
+    var idbVal = await favoriteWithTimeout(favoriteOpenDb().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var r = db.transaction('favorite_data', 'readonly').objectStore('favorite_data').get(favoriteKey());
+          r.onsuccess = function () { try { db.close(); } catch (e) {} resolve(r.result ? r.result.value : null); };
+          r.onerror = function () { try { db.close(); } catch (e) {} resolve(null); };
+        } catch (e) { try { db.close(); } catch (err) {} resolve(null); }
+      });
+    }), 900);
     if (idbVal && Array.isArray(idbVal.favorites)) list = favMergeLists(list, idbVal.favorites);
   } catch (e) {}
   return list;
@@ -205,15 +219,17 @@ async function favoriteWriteList(list) {
   var payload = { favorites: list };
   try { localStorage.setItem(favoriteKey(), JSON.stringify(payload)); } catch (e) {}
   try {
-    var db = await favoriteOpenDb();
-    await new Promise(function (resolve) {
-      try {
-        var tx = db.transaction('favorite_data', 'readwrite');
-        tx.objectStore('favorite_data').put({ key: favoriteKey(), value: payload });
-        tx.oncomplete = resolve;
-        tx.onerror = resolve;
-      } catch (e) { resolve(); }
-    });
+    await favoriteWithTimeout(favoriteOpenDb().then(function (db) {
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction('favorite_data', 'readwrite');
+          tx.objectStore('favorite_data').put({ key: favoriteKey(), value: payload });
+          tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+          tx.onerror = function () { try { db.close(); } catch (e) {} resolve(); };
+          tx.onabort = function () { try { db.close(); } catch (e) {} resolve(); };
+        } catch (e) { try { db.close(); } catch (err) {} resolve(); }
+      });
+    }), 900);
   } catch (e) {}
 }
 function offlineMsgTs(m) {

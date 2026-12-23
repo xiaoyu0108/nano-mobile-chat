@@ -2,9 +2,17 @@
 (function() {
     'use strict';
 
-    const DB_NAME = 'nano_api_db';
-    const DB_VERSION = 2;
+    const DB_NAME = 'nano_favorite_db';
+    const DB_VERSION = 1;
     const FAVORITE_STORE = 'favorite_data';
+    function withTimeout(p, ms) {
+        return new Promise(function(resolve, reject) {
+            var done = false;
+            var timer = setTimeout(function() { if (!done) { done = true; reject(new Error('favorite timeout')); } }, ms || 900);
+            p.then(function(v) { if (!done) { done = true; clearTimeout(timer); resolve(v); } },
+                   function(e) { if (!done) { done = true; clearTimeout(timer); reject(e); } });
+        });
+    }
     // 收藏按当前用户（人设/马甲）隔离：一个 user 一套收藏
     function nanoUid() {
         try {
@@ -31,10 +39,15 @@
                     }
                 };
                 request.onsuccess = function(e) {
-                    resolve(e.target.result);
+                    var db = e.target.result;
+                    try { db.onversionchange = function() { try { db.close(); } catch (err) {} }; } catch (err) {}
+                    resolve(db);
                 };
                 request.onerror = function(e) {
                     reject(e.target.error);
+                };
+                request.onblocked = function() {
+                    reject(new Error('favorite db blocked'));
                 };
             } catch (e) {
                 reject(e);
@@ -100,31 +113,55 @@
         return out;
     }
 
+    // 读取旧版 nano_api_db.favorite_data（带超时，绝不因为旧库被占用而卡住）
+    function readOldIdb(key) {
+        return withTimeout(new Promise(function(resolve) {
+            try {
+                var req = indexedDB.open('nano_api_db');
+                req.onupgradeneeded = function(e) { try { e.target.transaction.abort(); } catch (err) {} resolve(null); };
+                req.onsuccess = function(e) {
+                    var db = e.target.result;
+                    try { db.onversionchange = function() { try { db.close(); } catch (err) {} }; } catch (err) {}
+                    try {
+                        if (!db.objectStoreNames.contains(FAVORITE_STORE)) { try { db.close(); } catch (err) {} resolve(null); return; }
+                        var r = db.transaction(FAVORITE_STORE, 'readonly').objectStore(FAVORITE_STORE).get(key);
+                        r.onsuccess = function() { try { db.close(); } catch (err) {} resolve(r.result ? r.result.value : null); };
+                        r.onerror = function() { try { db.close(); } catch (err) {} resolve(null); };
+                    } catch (err) { try { db.close(); } catch (e2) {} resolve(null); }
+                };
+                req.onerror = function() { resolve(null); };
+                req.onblocked = function() { resolve(null); };
+            } catch (e) { resolve(null); }
+        }), 700).catch(function() { return null; });
+    }
+
     function loadData() {
-        return idbGet(FAVORITE_STORE, FAVORITE_KEY).catch(function () { return null; }).then(function (idbVal) {
+        return withTimeout(idbGet(FAVORITE_STORE, FAVORITE_KEY).catch(function () { return null; }), 900).catch(function () { return null; }).then(function (idbVal) {
             var list = (idbVal && Array.isArray(idbVal.favorites)) ? idbVal.favorites.slice() : [];
             var local = loadLocalNs();
             if (local) list = favMerge(list, local.favorites);
-            if (list.length) {
-                var merged = { favorites: list };
-                console.log('📦 收藏数据（合并 IDB + 本地）：', list.length, '条');
-                idbSet(FAVORITE_STORE, FAVORITE_KEY, merged).catch(function () {});
-                try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(merged)); } catch (e) {}
-                return merged;
-            }
-            // 旧版全局收藏只迁移给「第一个打开的用户」，其他 user 从空收藏开始，绝不再共享
-            var uid = nanoUid();
-            var owner = '';
-            try { owner = localStorage.getItem('nano_favorite_legacy_owner') || ''; } catch (e) {}
-            if (owner && owner !== uid) return { favorites: [] };
-            return idbGet(FAVORITE_STORE, FAVORITE_LEGACY_KEY).catch(function () { return null; }).then(function (legacy) {
-                try { localStorage.setItem('nano_favorite_legacy_owner', uid); } catch (e) {}
-                if (legacy && Array.isArray(legacy.favorites) && legacy.favorites.length) {
-                    idbSet(FAVORITE_STORE, FAVORITE_KEY, legacy).catch(function () {});
-                    try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(legacy)); } catch (e) {}
-                    return legacy;
+            return readOldIdb(FAVORITE_KEY).then(function(oldVal) {
+                if (oldVal && Array.isArray(oldVal.favorites)) list = favMerge(list, oldVal.favorites);
+                if (list.length) {
+                    var merged = { favorites: list };
+                    idbSet(FAVORITE_STORE, FAVORITE_KEY, merged).catch(function () {});
+                    try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(merged)); } catch (e) {}
+                    return merged;
                 }
-                return loadFromLocalStorage();
+                // 旧版全局收藏只迁移给当前用户
+                var uid = nanoUid();
+                var owner = '';
+                try { owner = localStorage.getItem('nano_favorite_legacy_owner') || ''; } catch (e) {}
+                if (owner && owner !== uid) return { favorites: [] };
+                return readOldIdb(FAVORITE_LEGACY_KEY).then(function (legacy) {
+                    try { localStorage.setItem('nano_favorite_legacy_owner', uid); } catch (e) {}
+                    if (legacy && Array.isArray(legacy.favorites) && legacy.favorites.length) {
+                        idbSet(FAVORITE_STORE, FAVORITE_KEY, legacy).catch(function () {});
+                        try { localStorage.setItem(FAVORITE_KEY, JSON.stringify(legacy)); } catch (e) {}
+                        return legacy;
+                    }
+                    return loadFromLocalStorage();
+                });
             });
         }).catch(function (err) {
             console.warn('⚠️ 读取收藏失败，尝试 localStorage:', err);
@@ -153,8 +190,8 @@
             localStorage.setItem(FAVORITE_KEY, JSON.stringify(data));
         } catch(e) {}
         
-        // 再保存到 IndexedDB
-        return idbSet(FAVORITE_STORE, FAVORITE_KEY, data).then(function() {
+        // 再保存到 IndexedDB（带超时；失败不影响 localStorage 里的收藏）
+        return withTimeout(idbSet(FAVORITE_STORE, FAVORITE_KEY, data), 900).then(function() {
             console.log('✅ 收藏数据已保存到 IndexedDB，共', data.favorites.length, '条');
             try {
                 window.parent.postMessage({ type: 'favoritesUpdated', data: data }, '*');
@@ -521,6 +558,11 @@
         }
 
         if (msg.type === 'refreshFavorites') {
+            var localNow = loadFromLocalStorage();
+            if (localNow && localNow.favorites && localNow.favorites.length) {
+                data = localNow;
+                renderFavorites();
+            }
             loadData().then(function(loadedData) {
                 data = loadedData;
                 renderFavorites();
@@ -529,8 +571,13 @@
     });
 
     // ============================================================
-    // 12. 初始化
+    // 12. 初始化（先用 localStorage 立即渲染，避免 IDB 被占用时整页空白）
     // ============================================================
+    var localInit = loadFromLocalStorage();
+    if (localInit && localInit.favorites && localInit.favorites.length) {
+        data = localInit;
+        renderFavorites();
+    }
     loadData().then(function(loadedData) {
         data = loadedData;
         renderFavorites();

@@ -866,12 +866,13 @@
           req.onblocked = function () { finish(local); };
           req.onsuccess = function (e) {
             var db = e.target.result;
+            try { db.onversionchange = function () { try { db.close(); } catch (err) {} }; } catch (err) {}
             try {
-              if (!db.objectStoreNames.contains('api_data')) { finish(local); return; }
+              if (!db.objectStoreNames.contains('api_data')) { try { db.close(); } catch (err) {} finish(local); return; }
               var g = db.transaction('api_data', 'readonly').objectStore('api_data').get('nano_api_prompts');
-              g.onsuccess = function () { finish(g.result ? (g.result.value || g.result) : local); };
-              g.onerror = function () { finish(local); };
-            } catch (err) { finish(local); }
+              g.onsuccess = function () { var v = g.result ? (g.result.value || g.result) : local; try { db.close(); } catch (err) {} finish(v); };
+              g.onerror = function () { try { db.close(); } catch (err) {} finish(local); };
+            } catch (err) { try { db.close(); } catch (e2) {} finish(local); }
           };
         } catch (e) { finish(local); }
       }
