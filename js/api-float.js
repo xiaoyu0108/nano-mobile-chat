@@ -1139,16 +1139,30 @@
 
     function openBeautyDB() {
         return new Promise(function (resolve, reject) {
-            try {
-                var req = indexedDB.open(BEAUTY_DB, 1);
+            var attempts = 0;
+            function open(version) {
+                var req;
+                try { req = version ? indexedDB.open(BEAUTY_DB, version) : indexedDB.open(BEAUTY_DB); }
+                catch (e) { reject(e); return; }
                 req.onupgradeneeded = function (e) {
                     var d = e.target.result;
                     if (!d.objectStoreNames.contains('presets')) d.createObjectStore('presets', { keyPath: 'id', autoIncrement: true });
                     if (!d.objectStoreNames.contains('settings')) d.createObjectStore('settings', { keyPath: 'key' });
                 };
-                req.onsuccess = function (e) { resolve(e.target.result); };
-                req.onerror = function (e) { reject(e.target.error); };
-            } catch (e) { reject(e); }
+                req.onsuccess = function () {
+                    var db = req.result;
+                    if (db.objectStoreNames.contains('presets') && db.objectStoreNames.contains('settings')) { resolve(db); return; }
+                    var next = (db.version || 1) + 1;
+                    try { db.close(); } catch (e) {}
+                    if (attempts++ < 2) { open(next); return; }
+                    reject(new Error('BeautifyAppDB schema missing'));
+                };
+                req.onerror = function () {
+                    if (version && req.error && req.error.name === 'VersionError') { open(0); return; }
+                    reject(req.error || new Error('open failed'));
+                };
+            }
+            open(0);
         });
     }
     function bdbAllPresets() {

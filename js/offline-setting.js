@@ -1535,7 +1535,7 @@ document.getElementById('cssPreset').onchange = function() {
   applyCssPreview(cssText.value);
 };
 
-document.getElementById('clearCssBtn').onclick = function() { document.getElementById('cssText').value = ''; applyCssPreview(''); settings.customCSS = ''; saveSettings(); updateSummary(); notifyOfflineChanged(); showToast('已清空CSS'); };
+document.getElementById('clearCssBtn').onclick = function() { document.getElementById('cssText').value = ''; applyCssPreview(''); settings.customCSS = ''; settings.customCSSUpdatedAt = Date.now(); saveSettings(); updateSummary(); notifyOfflineChanged(); showToast('已清空CSS'); };
 
 // ===== 线下背景图：上传图片作为页面底色背景（不影响卡片 UI）=====
 function fileToBgImage(file) {
@@ -1743,6 +1743,7 @@ function notifyOfflineChanged() {
 }
 document.getElementById('applyCss').onclick = function() {
   settings.customCSS = document.getElementById('cssText').value;
+  settings.customCSSUpdatedAt = Date.now();
   saveSettings();
   updateSummary();
   // 只在预览 iframe 内套用，绝不注入到设置页本身（否则会改掉设置页自己的按钮/顶栏）
@@ -3290,7 +3291,7 @@ document.getElementById('saveBtn').onclick = function() {
   // 文风入口已移除：统一写在「规则」里，不再单独保存文风
   settings.style = '';
   settings.cot = document.getElementById('cotText').value.trim();
-  settings.customCSS = document.getElementById('cssText').value;
+  { const __newCss = document.getElementById('cssText').value; if (__newCss !== settings.customCSS) settings.customCSSUpdatedAt = Date.now(); settings.customCSS = __newCss; }
   { const wc = document.getElementById('wordCount'); if (wc) settings.wordCount = wc.value; }
   settings.person = document.getElementById('person').value;
   { const pu = document.getElementById('predictUser'); if (pu) settings.predictUser = pu.value; }

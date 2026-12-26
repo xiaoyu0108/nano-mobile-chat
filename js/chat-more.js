@@ -367,16 +367,21 @@
         try { localStorage.removeItem('beautify_chat'); localStorage.removeItem('beautify_chat_v2'); localStorage.removeItem('beautify_groups'); localStorage.removeItem('beautify_groups_v2'); } catch (e) {}
         // 同步清掉美化 App 里「已应用」的记录，避免兜底逻辑把已清空的样式又恢复回来
         try {
-            var req = indexedDB.open('BeautifyAppDB', 1);
+            var req = indexedDB.open('BeautifyAppDB');
+            req.onupgradeneeded = function (e) { try { e.target.transaction.abort(); } catch (err) {} };
             req.onsuccess = function (ev) {
+                var db = ev.target.result;
                 try {
-                    var db = ev.target.result;
+                    if (!db.objectStoreNames.contains('settings')) { try { db.close(); } catch (e2) {} return; }
                     var tx = db.transaction('settings', 'readwrite');
                     var st = tx.objectStore('settings');
                     st.put({ key: 'applied_chat', value: '' });
                     st.put({ key: 'applied_groups', value: '' });
-                } catch (e2) {}
+                    tx.oncomplete = function () { try { db.close(); } catch (e2) {} };
+                    tx.onerror = function () { try { db.close(); } catch (e2) {} };
+                } catch (e2) { try { db.close(); } catch (e3) {} }
             };
+            req.onerror = function () {};
         } catch (e) {}
         notifyCleared('已清空线上美化，恢复默认样式');
     }
@@ -389,6 +394,7 @@
     function clearOfflineBeautify() {
         try {
             var req = indexedDB.open('MeetSettingsDB');
+            req.onupgradeneeded = function (e) { try { e.target.transaction.abort(); } catch (err) {} };
             req.onsuccess = function () {
                 try {
                     var db = req.result;

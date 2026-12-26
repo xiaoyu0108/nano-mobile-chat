@@ -9,7 +9,7 @@
 
     <link rel="dns-prefetch" href="https://unpkg.com">
     <script defer src="../js/localforage.min.js?v=20261106a"></script>
-    <script defer src="../js/appearance.js?v=20261222b"></script>
+    <script defer src="../js/appearance.js?v=20261226a"></script>
 </head>
 <body>
 
@@ -823,25 +823,55 @@
     <script defer src="../js/nano-call-bg.js?v=20261025b"></script>
     <script defer src="../js/chat-clear.js?v=20261204a"></script>
     <script defer src="../js/nano-prompts.js?v=20261221g"></script>
-<script defer src="../js/nano-character-prefs.js?v=20261221g"></script>
+<script defer src="../js/nano-character-prefs.js?v=20261226a"></script>
 <script defer src="../js/offline-themes.js?v=20261204a"></script>
 <script defer src="../js/chat-presets.js?v=20261223g"></script>
 <script defer src="../js/inner-setting.js?v=20261222b"></script>
 
-<script defer src="../js/api-float.js?v=20261219a"></script>
+<script defer src="../js/api-float.js?v=20261226a"></script>
 
 <script>
 (function(){
   function ready(fn){ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',fn,{once:true}); else fn(); }
-  function openAll(dbName, storeName){
+  function openAll(dbName, storeName, ensureStores){
     return new Promise(function(resolve){
-      try{
-        var req=indexedDB.open(dbName);
-        req.onupgradeneeded=function(){};
-        req.onsuccess=function(){ try{ var db=req.result; if(!db.objectStoreNames.contains(storeName)){resolve([]);return;} var r=db.transaction(storeName,'readonly').objectStore(storeName).getAll(); r.onsuccess=function(){resolve(Array.isArray(r.result)?r.result:[]);}; r.onerror=function(){resolve([]);}; }catch(e){resolve([]);} };
-        req.onerror=function(){resolve([]);};
-      }catch(e){resolve([]);}
+      var attempts=0;
+      function open(version){
+        try{
+          var req=version?indexedDB.open(dbName,version):indexedDB.open(dbName);
+          req.onupgradeneeded=function(e){
+            try{
+              if(ensureStores){ ensureStores(e.target.result); return; }
+              e.target.transaction.abort();
+            }catch(err){}
+          };
+          req.onsuccess=function(){
+            try{
+              var db=req.result;
+              if(!db.objectStoreNames.contains(storeName)){
+                var next=(db.version||1)+1;
+                try{ db.close(); }catch(err){}
+                if(ensureStores && attempts<2){ attempts++; open(next); return; }
+                resolve([]); return;
+              }
+              var r=db.transaction(storeName,'readonly').objectStore(storeName).getAll();
+              r.onsuccess=function(){ try{db.close();}catch(err){} resolve(Array.isArray(r.result)?r.result:[]); };
+              r.onerror=function(){ try{db.close();}catch(err){} resolve([]); };
+            }catch(e){ resolve([]); }
+          };
+          req.onerror=function(){
+            if(version && req.error && req.error.name==='VersionError'){ open(0); return; }
+            resolve([]);
+          };
+          req.onblocked=function(){ resolve([]); };
+        }catch(e){ resolve([]); }
+      }
+      open(0);
     });
+  }
+  function ensureBeautifyStores(db){
+    if(!db.objectStoreNames.contains('presets')) db.createObjectStore('presets',{keyPath:'id',autoIncrement:true});
+    if(!db.objectStoreNames.contains('settings')) db.createObjectStore('settings',{keyPath:'key'});
   }
   ready(function(){
     var container=document.querySelector('.container');
@@ -930,7 +960,7 @@
     function refreshNick(){ var nick=prefs.nicknameGet(currentChar)||prefs.nicknameGet(charName)||''; var el=document.getElementById('charNicknamePreview'); if(el) el.textContent=nick||'未设置'; }
     function resolveChar(){
       return new Promise(function(resolve){
-        try{ var req=indexedDB.open('nano_characters_db'); req.onupgradeneeded=function(){}; req.onsuccess=function(){ try{ var db=req.result; if(!db.objectStoreNames.contains('characters')){resolve({id:cid,name:charName});return;} var st=db.transaction('characters','readonly').objectStore('characters'); var g=cid?st.get(cid):null; if(g){g.onsuccess=function(){resolve(g.result||{id:cid,name:charName});};g.onerror=function(){resolve({id:cid,name:charName});};} else {var all=st.getAll(); all.onsuccess=function(){var arr=all.result||[]; resolve(arr.find(function(c){return c&&(String(c.id)===String(cid)||c.name===charName);})||{id:cid,name:charName});}; all.onerror=function(){resolve({id:cid,name:charName});};} }catch(e){resolve({id:cid,name:charName});} }; req.onerror=function(){resolve({id:cid,name:charName});}; }catch(e){resolve({id:cid,name:charName});}
+        try{ var req=indexedDB.open('nano_characters_db'); req.onupgradeneeded=function(e){ try{ e.target.transaction.abort(); }catch(err){} }; req.onsuccess=function(){ try{ var db=req.result; if(!db.objectStoreNames.contains('characters')){try{db.close();}catch(err){} resolve({id:cid,name:charName});return;} var st=db.transaction('characters','readonly').objectStore('characters'); var g=cid?st.get(cid):null; if(g){g.onsuccess=function(){try{db.close();}catch(err){} resolve(g.result||{id:cid,name:charName});};g.onerror=function(){try{db.close();}catch(err){} resolve({id:cid,name:charName});};} else {var all=st.getAll(); all.onsuccess=function(){try{db.close();}catch(err){} var arr=all.result||[]; resolve(arr.find(function(c){return c&&(String(c.id)===String(cid)||c.name===charName);})||{id:cid,name:charName});}; all.onerror=function(){try{db.close();}catch(err){} resolve({id:cid,name:charName});};} }catch(e){resolve({id:cid,name:charName});} }; req.onerror=function(){resolve({id:cid,name:charName});}; }catch(e){resolve({id:cid,name:charName});}
       });
     }
     function notifyCharBeautify(scope){
@@ -948,21 +978,23 @@
         var id=sel.value;
         var key=charKey();
         if(!id){
-          prefs.heartSet(scope,key,null);
-          try{ if(cid && String(cid)!==String(key)) prefs.heartSet(scope,cid,null); }catch(e){}
+          var cleared=prefs.heartSet(scope,key,null);
+          try{ if(cid && String(cid)!==String(key)) cleared=prefs.heartSet(scope,cid,null); }catch(e){}
+          if(cleared===false){ sel.value=curId||''; if(window.showToast)showToast('保存失败：本地存储空间不足'); return; }
           notifyCharBeautify(scope);
           if(window.showToast)showToast('已恢复跟随通用');
           return;
         }
         var hit=list.find(function(p){return String(p.id)===String(id);});
         var rec=hit||{id:id,name:id,css:''};
-        prefs.heartSet(scope,key,rec);
-        try{ if(cid && String(cid)!==String(key)) prefs.heartSet(scope,cid,rec); }catch(e){}
+        var saved=prefs.heartSet(scope,key,rec);
+        try{ if(cid && String(cid)!==String(key)) saved=prefs.heartSet(scope,cid,rec); }catch(e){}
+        if(saved===false){ sel.value=curId||''; if(window.showToast)showToast('保存失败：本地存储空间不足'); return; }
         notifyCharBeautify(scope);
         if(window.showToast)showToast('已保存并立即生效：'+((hit&&hit.name)||id));
       };
     }
-    Promise.all([resolveChar(),openAll('BeautifyAppDB','presets'),openAll('MeetSettingsDB','cssPresets'),prefs.heartList()]).then(function(res){
+    Promise.all([resolveChar(),openAll('BeautifyAppDB','presets',ensureBeautifyStores),openAll('MeetSettingsDB','cssPresets'),prefs.heartList()]).then(function(res){
       currentChar=res[0]||currentChar; if(!charName&&currentChar.name) charName=currentChar.name; refreshNick();
       var bp=res[1]||[]; var onlineList=bp.filter(function(p){return p&&p.category==='chat';}).map(function(p){return {id:p.id||p.name,name:p.name||p.id,css:p.code||p.css||''};});
       var offlineList=bp.filter(function(p){return p&&p.category==='offline';}).map(function(p){return {id:p.id||p.name,name:p.name||p.id,css:p.code||p.css||''};});
@@ -988,6 +1020,14 @@
       fillSelect(document.getElementById('charBeautifyOnlineSelect'),onlineList,'beautify_online');
       fillSelect(document.getElementById('charBeautifyOfflineSelect'),offlineList,'beautify_offline');
       fillSelect(document.getElementById('charHeartSelect'),hl,'heart');
+      if(!onlineList.length){
+        setTimeout(function(){
+          openAll('BeautifyAppDB','presets',ensureBeautifyStores).then(function(bp2){
+            var ol=(bp2||[]).filter(function(p){return p&&p.category==='chat';}).map(function(p){return {id:p.id||p.name,name:p.name||p.id,css:p.code||p.css||''};});
+            if(ol.length) fillSelect(document.getElementById('charBeautifyOnlineSelect'),ol,'beautify_online');
+          });
+        },1200);
+      }
       var nickItem=document.getElementById('charNicknameItem');
       if(nickItem) nickItem.onclick=function(){
         var old=document.getElementById('nanoNickEditModal'); if(old) old.remove();
@@ -1029,7 +1069,7 @@
         var cid=sp.get('chat')||sp.get('charId')||'';
         var charName=sp.get('name')||'';
         var _char={id:cid,name:charName};
-        function resolveChar(){ return new Promise(function(resolve){ if(cid||charName){ /* still read db for canonical name */ } try{ var rq=indexedDB.open('nano_characters_db'); rq.onupgradeneeded=function(){}; rq.onsuccess=function(){ try{ var db=rq.result; if(!db.objectStoreNames.contains('characters')){resolve(_char);return;} var st=db.transaction('characters','readonly').objectStore('characters'); var g=cid?st.get(cid):null; if(g){ g.onsuccess=function(){ resolve(g.result||_char); }; g.onerror=function(){resolve(_char);}; } else { var all=st.getAll(); all.onsuccess=function(){ var arr=all.result||[]; resolve(arr.find(function(c){return c&&(String(c.id)===String(cid)||c.name===charName);})||_char); }; all.onerror=function(){resolve(_char);}; } }catch(e){resolve(_char);} }; rq.onerror=function(){resolve(_char);}; }catch(e){resolve(_char);} }); }
+        function resolveChar(){ return new Promise(function(resolve){ if(cid||charName){ /* still read db for canonical name */ } try{ var rq=indexedDB.open('nano_characters_db'); rq.onupgradeneeded=function(e){ try{ e.target.transaction.abort(); }catch(err){} }; rq.onsuccess=function(){ try{ var db=rq.result; if(!db.objectStoreNames.contains('characters')){resolve(_char);return;} var st=db.transaction('characters','readonly').objectStore('characters'); var g=cid?st.get(cid):null; if(g){ g.onsuccess=function(){ resolve(g.result||_char); }; g.onerror=function(){resolve(_char);}; } else { var all=st.getAll(); all.onsuccess=function(){ var arr=all.result||[]; resolve(arr.find(function(c){return c&&(String(c.id)===String(cid)||c.name===charName);})||_char); }; all.onerror=function(){resolve(_char);}; } }catch(e){resolve(_char);} }; rq.onerror=function(){resolve(_char);}; }catch(e){resolve(_char);} }); }
         function keys(){ var a=[]; if(_char.id) a.push(String(_char.id)); if(cid) a.push(String(cid)); if(_char.name) a.push(String(_char.name)); if(charName) a.push(String(charName)); return a.filter(function(v,i,arr){return v&&arr.indexOf(v)===i;}); }
         // 必须保留完整世界书文档（groups / rev 等）：之前只写 {files} 会把分组表冲掉，
         // 导致分组里的全局世界书在世界书 App 里整本消失。这里读取完整文档并合并两边。

@@ -10,7 +10,7 @@
     try { var o = JSON.parse(lsGet(key) || '{}'); return o && typeof o === 'object' ? o : {}; }
     catch (e) { return {}; }
   }
-  function writeMap(key, map) { lsSet(key, JSON.stringify(map || {})); }
+  function writeMap(key, map) { return lsSet(key, JSON.stringify(map || {})); }
   function cleanNick(v) { return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim().slice(0, 24); }
 
   // ===== 网名 =====
@@ -116,8 +116,11 @@
     var map = heartRecords();
     var k1 = scopeScope(scope, chatId);
     if (map[k1]) return map[k1];
-    // 兼容只按 charId 存一份时的旧键
-    if (chatId && map['char:' + String(chatId)]) return map['char:' + String(chatId)];
+    // 旧键只用于心声；不能串到线上/线下美化，否则会把其他局部配置误当成美化覆盖
+    if (String(scope || '') === 'heart' && chatId) {
+      var legacyKey = 'char:' + String(chatId);
+      if (map[legacyKey]) return map[legacyKey];
+    }
     return null;
   }
   function heartGetCss(scope, chatId) {
@@ -130,15 +133,15 @@
     var map = heartRecords();
     var key = scopeScope(scope, chatId);
     if (!preset || (!preset.id && !preset.css)) {
-      if (preset && preset.follow === true) { delete map[key]; }
-      else delete map[key];
-      writeMap(HEART_KEY, map);
+      delete map[key];
+      if (String(scope || '') === 'heart' && chatId) delete map['char:' + String(chatId)];
+      if (!writeMap(HEART_KEY, map)) return false;
       try { window.dispatchEvent(new CustomEvent('nano-char-heart-updated', { detail: { scope: scope, chatId: chatId } })); } catch (e) {}
       return null;
     }
     var rec = { id: String(preset.id || ''), name: String(preset.name || ''), css: String(preset.css || ''), updatedAt: Date.now() };
     map[key] = rec;
-    writeMap(HEART_KEY, map);
+    if (!writeMap(HEART_KEY, map)) return false;
     try { window.dispatchEvent(new CustomEvent('nano-char-heart-updated', { detail: { scope: scope, chatId: chatId, preset: rec } })); } catch (e) {}
     return rec;
   }

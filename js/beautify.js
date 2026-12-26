@@ -1796,18 +1796,37 @@ let db = null;
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VER);
-    req.onupgradeneeded = e => {
-      const d = e.target.result;
-      if (!d.objectStoreNames.contains("presets")) {
-        d.createObjectStore("presets", { keyPath: "id", autoIncrement: true });
-      }
-      if (!d.objectStoreNames.contains("settings")) {
-        d.createObjectStore("settings", { keyPath: "key" });
-      }
-    };
-    req.onsuccess = () => { db = req.result; resolve(); };
-    req.onerror = () => reject(req.error);
+    let attempts = 0;
+    function open(version) {
+      let req;
+      try { req = version ? indexedDB.open(DB_NAME, version) : indexedDB.open(DB_NAME); }
+      catch (e) { reject(e); return; }
+      req.onupgradeneeded = e => {
+        const d = e.target.result;
+        if (!d.objectStoreNames.contains("presets")) {
+          d.createObjectStore("presets", { keyPath: "id", autoIncrement: true });
+        }
+        if (!d.objectStoreNames.contains("settings")) {
+          d.createObjectStore("settings", { keyPath: "key" });
+        }
+      };
+      req.onsuccess = () => {
+        const d = req.result;
+        if (d.objectStoreNames.contains("presets") && d.objectStoreNames.contains("settings")) {
+          d.onversionchange = () => { try { d.close(); } catch (e) {} if (db === d) db = null; };
+          db = d; resolve(); return;
+        }
+        const next = (d.version || 1) + 1;
+        try { d.close(); } catch (e) {}
+        if (attempts++ < 2) { open(next); return; }
+        reject(new Error("BeautifyAppDB schema missing"));
+      };
+      req.onerror = () => {
+        if (version && req.error && req.error.name === "VersionError") { open(0); return; }
+        reject(req.error);
+      };
+    }
+    open(0);
   });
 }
 

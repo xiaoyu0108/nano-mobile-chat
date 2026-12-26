@@ -1062,52 +1062,14 @@ function applyChatCss(css) {
         return null;
     }
 
-    // 从 beautify 的 IndexedDB 读取已保存字体（文件字体数据较大，用 IDB 持久化）
-    function loadFontCfgFromIDB() {
-        return new Promise(function(resolve) {
-            try {
-                var req = indexedDB.open('BeautifyAppDB', 1);
-                req.onupgradeneeded = function(e) {
-                    try {
-                        var d = e.target.result;
-                        if (!d.objectStoreNames.contains('presets')) d.createObjectStore('presets', { keyPath: 'id', autoIncrement: true });
-                        if (!d.objectStoreNames.contains('settings')) d.createObjectStore('settings', { keyPath: 'key' });
-                    } catch (e2) {}
-                };
-                req.onsuccess = function(e) {
-                    var db = e.target.result;
-                    var get;
-                    try { get = db.transaction('settings', 'readonly').objectStore('settings').get('appliedFont'); }
-                    catch (e2) { resolve(null); return; }
-                    get.onsuccess = function() {
-                        var v = get.result ? get.result.value : null;
-                        if (v && v.name) {
-                            resolve({
-                                family: 'NanoBeautifyFont',
-                                name: v.name,
-                                source: v.source || '',
-                                type: v.type || '',
-                                size: v.size || 16,
-                                format: fontFormatFor(v.source || v.name),
-                                cssFamily: v.cssFamily || '',
-                                cssText: v.cssText || '',
-                                data: v.data || null
-                            });
-                        } else resolve(null);
-                    };
-                    get.onerror = function() { resolve(null); };
-                };
-                req.onerror = function() { resolve(null); };
-            } catch (e) { resolve(null); }
-        });
-    }
-
-    // 兜底：如果 localStorage 里的美化被清掉/写入失败，但 IndexedDB 里还存着「已应用」的 CSS，
-    // 就把它补回 localStorage 并重新应用，避免返回/重进后样式恢复初始。
-    function readBeautyAppliedFromIDB(key) {
-        return new Promise(function (resolve) {
-            try {
-                var req = indexedDB.open('BeautifyAppDB', 1);
+    // 打开 BeautifyAppDB：兼容历史空库（v1 但没有任何 store），缺表时自动升级补表
+    function openBeautifyDB() {
+        return new Promise(function (resolve, reject) {
+            var attempts = 0;
+            function open(version) {
+                var req;
+                try { req = version ? indexedDB.open('BeautifyAppDB', version) : indexedDB.open('BeautifyAppDB'); }
+                catch (e) { reject(e); return; }
                 req.onupgradeneeded = function (e) {
                     try {
                         var d = e.target.result;
@@ -1115,15 +1077,66 @@ function applyChatCss(css) {
                         if (!d.objectStoreNames.contains('settings')) d.createObjectStore('settings', { keyPath: 'key' });
                     } catch (e2) {}
                 };
-                req.onsuccess = function (e) {
-                    var db = e.target.result, get;
-                    try { get = db.transaction('settings', 'readonly').objectStore('settings').get(key); }
-                    catch (e2) { resolve(''); return; }
-                    get.onsuccess = function () { resolve(get.result && typeof get.result.value === 'string' ? get.result.value : ''); };
-                    get.onerror = function () { resolve(''); };
+                req.onsuccess = function () {
+                    var db = req.result;
+                    if (db.objectStoreNames.contains('presets') && db.objectStoreNames.contains('settings')) { resolve(db); return; }
+                    var next = (db.version || 1) + 1;
+                    try { db.close(); } catch (e2) {}
+                    if (attempts++ < 2) { open(next); return; }
+                    reject(new Error('BeautifyAppDB schema missing'));
                 };
-                req.onerror = function () { resolve(''); };
-            } catch (e) { resolve(''); }
+                req.onerror = function () {
+                    if (version && req.error && req.error.name === 'VersionError') { open(0); return; }
+                    reject(req.error || new Error('open failed'));
+                };
+            }
+            open(0);
+        });
+    }
+
+    // 从 beautify 的 IndexedDB 读取已保存字体（文件字体数据较大，用 IDB 持久化）
+    function loadFontCfgFromIDB() {
+        return new Promise(function(resolve) {
+            openBeautifyDB().then(function(db) {
+                var get;
+                try { get = db.transaction('settings', 'readonly').objectStore('settings').get('appliedFont'); }
+                catch (e2) { try { db.close(); } catch (e3) {} resolve(null); return; }
+                get.onsuccess = function() {
+                    try { db.close(); } catch (e3) {}
+                    var v = get.result ? get.result.value : null;
+                    if (v && v.name) {
+                        resolve({
+                            family: 'NanoBeautifyFont',
+                            name: v.name,
+                            source: v.source || '',
+                            type: v.type || '',
+                            size: v.size || 16,
+                            format: fontFormatFor(v.source || v.name),
+                            cssFamily: v.cssFamily || '',
+                            cssText: v.cssText || '',
+                            data: v.data || null
+                        });
+                    } else resolve(null);
+                };
+                get.onerror = function() { try { db.close(); } catch (e3) {} resolve(null); };
+            }).catch(function () { resolve(null); });
+        });
+    }
+
+    // 兜底：如果 localStorage 里的美化被清掉/写入失败，但 IndexedDB 里还存着「已应用」的 CSS，
+    // 就把它补回 localStorage 并重新应用，避免返回/重进后样式恢复初始。
+    function readBeautyAppliedFromIDB(key) {
+        return new Promise(function (resolve) {
+            openBeautifyDB().then(function (db) {
+                var get;
+                try { get = db.transaction('settings', 'readonly').objectStore('settings').get(key); }
+                catch (e2) { try { db.close(); } catch (e3) {} resolve(''); return; }
+                get.onsuccess = function () {
+                    try { db.close(); } catch (e3) {}
+                    resolve(get.result && typeof get.result.value === 'string' ? get.result.value : '');
+                };
+                get.onerror = function () { try { db.close(); } catch (e3) {} resolve(''); };
+            }).catch(function () { resolve(''); });
         });
     }
     var _appliedSyncing = false;

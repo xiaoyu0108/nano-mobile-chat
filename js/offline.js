@@ -409,6 +409,7 @@ async function loadSettingsFromDB() {
           person: data.person || 'third',
           predictUser: data.predictUser || 'medium',
           customCSS: data.customCSS || '',
+          customCSSUpdatedAt: Number(data.customCSSUpdatedAt) || 0,
           bgImage: data.bgImage || '',
           memThreshold: data.memThreshold || 5,
           autoSummary: data.autoSummary !== false,
@@ -417,7 +418,7 @@ async function loadSettingsFromDB() {
           statusBars: Array.isArray(data.statusBars) ? data.statusBars : []
         });
       };
-      req.onerror = () => resolve({ userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', cot: '', wordCount: 1500, maxTokens: '', person: 'third', predictUser: 'medium', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false, statusBars: [] });
+      req.onerror = () => resolve({ userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', cot: '', wordCount: 1500, maxTokens: '', person: 'third', predictUser: 'medium', customCSS: '', customCSSUpdatedAt: 0, bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false, statusBars: [] });
     });
   } catch { return { userName: 'user', charName: 'char', userAvatar: '', charAvatar: '', style: '', cot: '', wordCount: 1500, maxTokens: '', person: 'third', predictUser: 'medium', customCSS: '', bgImage: '', memThreshold: 5, autoSummary: true, nsfw: false, builtinBody: false }; }
 }
@@ -2675,28 +2676,36 @@ function offlineCharKeys() {
   add(settings && settings.charName);
   return out;
 }
-function offlineLocalCharCss() {
+function offlineCharLocalPreset(scope) {
   try {
     if (window.NanoCharPrefs && !(typeof offlineIsGroup !== 'undefined' && offlineIsGroup)) {
       const keys = offlineCharKeys();
-      // 1) 角色专属「线下美化」
       for (let i = 0; i < keys.length; i++) {
-        const raw = NanoCharPrefs.heartGetCss('beautify_offline', keys[i]);
-        if (raw != null && String(raw).trim() !== '') return String(raw);
-      }
-      // 2) 没单独设线下时，沿用角色当前的局部「线上美化」，避免线上换了美化进线下又变回旧通用样式
-      for (let i = 0; i < keys.length; i++) {
-        const raw = NanoCharPrefs.heartGetCss('beautify_online', keys[i]);
-        if (raw != null && String(raw).trim() !== '') return String(raw);
+        const hit = NanoCharPrefs.heartGet(scope, keys[i]);
+        if (!hit) continue;
+        const css = typeof hit === 'string' ? hit : String(hit.css == null ? '' : hit.css);
+        if (css.trim() === '') continue;
+        return { css: css, at: Number(hit && hit.updatedAt) || 0 };
       }
     }
   } catch (e) {}
   return null;
 }
+function offlineLocalCharCss() {
+  const localOffline = offlineCharLocalPreset('beautify_offline');
+  if (localOffline) return localOffline.css;
+  return null;
+}
 function offlineEffectiveCss() {
-  const local = offlineLocalCharCss();
-  if (local != null) return local;
-  return (settings && settings.customCSS) || '';
+  // 1) 角色专属「线下美化」始终最高优先级（选「跟随通用」才删除）
+  const localOffline = offlineCharLocalPreset('beautify_offline');
+  if (localOffline) return localOffline.css;
+  const generic = (settings && settings.customCSS) || '';
+  const genericAt = Number(settings && settings.customCSSUpdatedAt) || 0;
+  // 2) 没单独设线下时，沿用角色局部「线上美化」；但如果之后用户主动切换/还原过线下美化，以线下为准
+  const localOnline = offlineCharLocalPreset('beautify_online');
+  if (localOnline && (!genericAt || localOnline.at > genericAt)) return localOnline.css;
+  return generic;
 }
 // 统一写入线下样式标签，并始终移到 body 末尾，避免被内置/其他美化后加载的样式盖住
 function setOfflineCustomCssTag(css) {
@@ -7849,18 +7858,20 @@ async function omRunTidy(ov, fromEl, toEl, delEl) {
 
 async function omClearBeautify() {
   try {
+    const now = Date.now();
     const db = await openDB();
     await new Promise(function (resolve) {
       try {
         const tx = db.transaction(SETTINGS_STORE, 'readwrite');
         const store = tx.objectStore(SETTINGS_STORE);
         const g = store.get('main_settings');
-        g.onsuccess = function () { const rec = g.result || { id: 'main_settings' }; rec.customCSS = ''; store.put(rec); };
+        g.onsuccess = function () { const rec = g.result || { id: 'main_settings' }; rec.customCSS = ''; rec.customCSSUpdatedAt = now; store.put(rec); };
         tx.oncomplete = function () { resolve(); };
         tx.onerror = function () { resolve(); };
       } catch (e) { resolve(); }
     });
     settings.customCSS = '';
+    settings.customCSSUpdatedAt = now;
     const eff = offlineEffectiveCss();
     setOfflineCustomCssTag(eff);
     runOfflineJs(eff);
@@ -7908,6 +7919,7 @@ function offlineCssWithV2(css) {
 // ===== 头像菜单 → 美化弹窗：切换美化预设 / 切换头像框预设 / 还原美化 / 还原头像框 =====
 function omSaveCustomCss(css) {
   settings.customCSS = String(css || '');
+  settings.customCSSUpdatedAt = Date.now();
   const eff = offlineEffectiveCss();
   setOfflineCustomCssTag(eff);
   runOfflineJs(eff);
@@ -7918,7 +7930,7 @@ function omSaveCustomCss(css) {
         const tx = db.transaction(SETTINGS_STORE, 'readwrite');
         const store = tx.objectStore(SETTINGS_STORE);
         const g = store.get('main_settings');
-        g.onsuccess = function () { const rec = g.result || { id: 'main_settings' }; rec.customCSS = settings.customCSS; store.put(rec); };
+        g.onsuccess = function () { const rec = g.result || { id: 'main_settings' }; rec.customCSS = settings.customCSS; rec.customCSSUpdatedAt = settings.customCSSUpdatedAt; store.put(rec); };
       } catch (e) {}
     }).catch(function () {});
   } catch (e) {}

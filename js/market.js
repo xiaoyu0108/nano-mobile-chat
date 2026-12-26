@@ -978,14 +978,30 @@
   // 而不是只改了已应用样式、预设列表里什么都没有。
   function openBeautifyDb() {
     return new Promise(function (res, rej) {
-      var req = indexedDB.open('BeautifyAppDB');
-      req.onupgradeneeded = function (e) {
-        var d = e.target.result;
-        if (!d.objectStoreNames.contains('presets')) d.createObjectStore('presets', { keyPath: 'id', autoIncrement: true });
-        if (!d.objectStoreNames.contains('settings')) d.createObjectStore('settings', { keyPath: 'key' });
-      };
-      req.onsuccess = function () { res(req.result); };
-      req.onerror = function () { rej(req.error); };
+      var attempts = 0;
+      function open(version) {
+        var req;
+        try { req = version ? indexedDB.open('BeautifyAppDB', version) : indexedDB.open('BeautifyAppDB'); }
+        catch (e) { rej(e); return; }
+        req.onupgradeneeded = function (e) {
+          var d = e.target.result;
+          if (!d.objectStoreNames.contains('presets')) d.createObjectStore('presets', { keyPath: 'id', autoIncrement: true });
+          if (!d.objectStoreNames.contains('settings')) d.createObjectStore('settings', { keyPath: 'key' });
+        };
+        req.onsuccess = function () {
+          var d = req.result;
+          if (d.objectStoreNames.contains('presets') && d.objectStoreNames.contains('settings')) { res(d); return; }
+          var next = (d.version || 1) + 1;
+          try { d.close(); } catch (e) {}
+          if (attempts++ < 2) { open(next); return; }
+          rej(new Error('BeautifyAppDB schema missing'));
+        };
+        req.onerror = function () {
+          if (version && req.error && req.error.name === 'VersionError') { open(0); return; }
+          rej(req.error);
+        };
+      }
+      open(0);
     });
   }
   function putBeautifyPreset(rec) {

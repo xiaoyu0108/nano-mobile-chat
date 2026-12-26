@@ -2319,7 +2319,19 @@ const CHAR_BACKUP_STORE_SCHEMAS = {
     'NanoMomentsDB': { moments: { keyPath: 'id' } },
     'nano_imessage_db': { chats: { keyPath: 'id' }, meta: { keyPath: 'key' } },
     'NanoCoupleSpaceV10': { state: {} },
-    'nano_app_storage': { kv: { keyPath: 'key' } }
+    'nano_app_storage': { kv: { keyPath: 'key' } },
+    'BeautifyAppDB': {
+        presets: { keyPath: 'id', autoIncrement: true },
+        settings: { keyPath: 'key' }
+    },
+    'MeetSettingsDB': {
+        messages: { keyPath: 'id' },
+        settings: { keyPath: 'id' },
+        rules: { keyPath: 'id' },
+        stylePresets: { keyPath: 'id' },
+        cssPresets: { keyPath: 'id' },
+        cotPresets: { keyPath: 'id' }
+    }
 };
 
 function storeSchemaFor(dbName, storeName) {

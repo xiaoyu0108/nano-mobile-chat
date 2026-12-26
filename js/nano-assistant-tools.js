@@ -208,6 +208,36 @@
       catch (e) { rej(e); }
     });
   }
+  function openBeautifyDB() {
+    return new Promise(function (resolve) {
+      var attempts = 0;
+      function open(version) {
+        var req;
+        try { req = version ? indexedDB.open('BeautifyAppDB', version) : indexedDB.open('BeautifyAppDB'); }
+        catch (e) { resolve(null); return; }
+        req.onupgradeneeded = function (e) {
+          try {
+            var d = e.target.result;
+            if (!d.objectStoreNames.contains('presets')) d.createObjectStore('presets', { keyPath: 'id', autoIncrement: true });
+            if (!d.objectStoreNames.contains('settings')) d.createObjectStore('settings', { keyPath: 'key' });
+          } catch (x) {}
+        };
+        req.onsuccess = function () {
+          var db = req.result;
+          if (db.objectStoreNames.contains('presets') && db.objectStoreNames.contains('settings')) { resolve(db); return; }
+          var next = (db.version || 1) + 1;
+          try { db.close(); } catch (x) {}
+          if (attempts++ < 2) { open(next); return; }
+          resolve(null);
+        };
+        req.onerror = function () {
+          if (version && req.error && req.error.name === 'VersionError') { open(0); return; }
+          resolve(null);
+        };
+      }
+      open(0);
+    });
+  }
   function idbGet(dbName, store, key) {
     return idbOpen(dbName).then(function (db) {
       return new Promise(function (res) {
@@ -226,36 +256,26 @@
   // 同名预设直接覆盖（更新），不存在才新建 —— 这样用户说「改我的某个预设」时，
   // 纳米是修改那一个预设，而不是每问一次就多出一个新预设。
   function savePreset(category, name, code, append) {
-    try {
-      var req = indexedDB.open('BeautifyAppDB', 1);
-      req.onupgradeneeded = function (e) {
-        var d = e.target.result;
-        // 和 beautify.js 保持一致，两个 store 都要建，否则先由纳米创建库时美化页会缺 settings
-        if (!d.objectStoreNames.contains('presets')) d.createObjectStore('presets', { keyPath: 'id', autoIncrement: true });
-        if (!d.objectStoreNames.contains('settings')) d.createObjectStore('settings', { keyPath: 'key' });
-      };
-      req.onsuccess = function () {
-        var db = req.result;
-        try {
-          if (!db.objectStoreNames.contains('presets')) { db.close(); return; }
-          var tx = db.transaction('presets', 'readwrite');
-          var store = tx.objectStore('presets');
-          var name2 = name || '纳米预设';
-          var all = store.getAll();
-          all.onsuccess = function () {
-            var list = all.result || [];
-            var found = null;
-            for (var i = 0; i < list.length; i++) {
-              if (list[i] && list[i].category === category && list[i].name === name2) { found = list[i]; break; }
-            }
-            if (found) { found.code = append ? appendText(found.code, code) : code; found.updatedAt = Date.now(); store.put(found); }
-            else store.put({ category: category, name: name2, code: code, createdAt: Date.now() });
-          };
-          tx.oncomplete = function () { db.close(); };
-          tx.onerror = function () { db.close(); };
-        } catch (e) { try { db.close(); } catch (err) {} }
-      };
-    } catch (e) {}
+    openBeautifyDB().then(function (db) {
+      if (!db) return;
+      try {
+        var tx = db.transaction('presets', 'readwrite');
+        var store = tx.objectStore('presets');
+        var name2 = name || '纳米预设';
+        var all = store.getAll();
+        all.onsuccess = function () {
+          var list = all.result || [];
+          var found = null;
+          for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].category === category && list[i].name === name2) { found = list[i]; break; }
+          }
+          if (found) { found.code = append ? appendText(found.code, code) : code; found.updatedAt = Date.now(); store.put(found); }
+          else store.put({ category: category, name: name2, code: code, createdAt: Date.now() });
+        };
+        tx.oncomplete = function () { try { db.close(); } catch (err) {} };
+        tx.onerror = function () { try { db.close(); } catch (err) {} };
+      } catch (e) { try { db.close(); } catch (err) {} }
+    });
   }
 
   // 心声预设存在它自己的库（NanoVoiceDB/templates），必须写这里，心声面板下拉才会出现该预设。
@@ -870,17 +890,16 @@
     } catch (e) {}
   }
   function clearAppliedKeysInIDB(keys) {
-    try {
-      var req = indexedDB.open('BeautifyAppDB', 1);
-      req.onsuccess = function (ev) {
-        try {
-          var db = ev.target.result;
-          var tx = db.transaction('settings', 'readwrite');
-          var st = tx.objectStore('settings');
-          (keys || []).forEach(function (k) { st.put({ key: k, value: '' }); });
-        } catch (e) {}
-      };
-    } catch (e) {}
+    openBeautifyDB().then(function (db) {
+      if (!db) return;
+      try {
+        var tx = db.transaction('settings', 'readwrite');
+        var st = tx.objectStore('settings');
+        (keys || []).forEach(function (k) { st.put({ key: k, value: '' }); });
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} };
+        tx.onerror = function () { try { db.close(); } catch (e) {} };
+      } catch (e) { try { db.close(); } catch (err) {} }
+    });
   }
   function clearBeautifyScope(scope) {
     scope = String(scope || '').trim();
@@ -1209,7 +1228,7 @@
       return [];
     }
     if (scope === 'global' || scope === 'chat' || scope === 'chat-avatar' || scope === 'offline') {
-      var bdb = await openVersionedDB('BeautifyAppDB', 1, ensureBeautifyStores);
+      var bdb = await openBeautifyDB();
       var all = await idbAll(bdb, 'presets');
       if (bdb) bdb.close();
       return all.filter(function (p) { return p && p.category === scope; }).map(function (p) { return { name: p.name || '', content: p.code || '' }; });
@@ -1265,7 +1284,7 @@
       return true;
     }
     if (scope === 'global' || scope === 'chat' || scope === 'chat-avatar' || scope === 'offline') {
-      var bdb = await openVersionedDB('BeautifyAppDB', 1, ensureBeautifyStores);
+      var bdb = await openBeautifyDB();
       var all = await idbAll(bdb, 'presets');
       var ex = all.find(function (p) { return p && p.category === scope && p.name === name; });
       if (ex) { ex.code = append ? appendText(ex.code, content) : content; ex.updatedAt = Date.now(); await idbPut(bdb, 'presets', ex); }
@@ -1318,7 +1337,7 @@
       if (hit) { await idbDelete(vdb, 'templates', hit.id); removed = true; }
       if (vdb) vdb.close();
     } else if (scope === 'global' || scope === 'chat' || scope === 'chat-avatar' || scope === 'offline') {
-      var bdb = await openVersionedDB('BeautifyAppDB', 1, ensureBeautifyStores);
+      var bdb = await openBeautifyDB();
       var all = await idbAll(bdb, 'presets');
       var hit2 = all.filter(function (p) { return p && p.category === scope && p.name === name; });
       for (var i = 0; i < hit2.length; i++) { await idbDelete(bdb, 'presets', hit2[i].id); removed = true; }
