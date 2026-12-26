@@ -107,19 +107,165 @@
     return '【你的网名（线上社交平台通用）】\n你现在的网名是「' + cur + '」。你可以自主修改自己的网名：当你想换网名、或用户要求你改名时，在回复中单独一行输出 [网名:新网名]（只写新网名，≤12字；只想改社交平台网名时也可以）。系统会自动更新你在 Ins / Halo / 朋友圈等社交平台使用的网名，并把它作为你之后的网名。不要频繁无故改名。';
   }
 
-  // ===== 心声美化（按角色覆盖） =====
+  // ===== 心声/线上/线下美化（按角色覆盖） =====
+  // 覆盖记录可能包含整份美化 CSS（体积大），localStorage 容易写满导致“选了没反应”。
+  // 现在以 IndexedDB（NanoCharPrefsDB / overrides）为准，localStorage 仅作为同步缓存；
+  // 页面启动时异步水合缓存，通知各页面重新套用。
+  var OVERRIDE_DB = 'NanoCharPrefsDB';
+  var OVERRIDE_STORE = 'overrides';
+  var _overrideCache = null;
+
   function scopeScope(scope, chatId) {
     return String(scope || 'online') + ':' + String(chatId || '');
   }
-  function heartRecords() { var o = readMap(HEART_KEY); return o && typeof o === 'object' ? o : {}; }
+  function normOverride(rec) {
+    if (!rec) return null;
+    if (typeof rec === 'string') return { id: '', name: '', css: rec, updatedAt: 0, deleted: false };
+    if (typeof rec !== 'object') return null;
+    return {
+      id: String(rec.id || ''),
+      name: String(rec.name || ''),
+      css: String(rec.css || ''),
+      updatedAt: Number(rec.updatedAt) || 0,
+      deleted: !!rec.deleted
+    };
+  }
+  function readLegacyRecords() {
+    var map = readMap(HEART_KEY);
+    var out = {};
+    Object.keys(map || {}).forEach(function (k) {
+      var r = normOverride(map[k]);
+      if (r && !r.deleted) out[k] = r;
+    });
+    return out;
+  }
+  function overrideCache() {
+    if (!_overrideCache) _overrideCache = readLegacyRecords();
+    return _overrideCache;
+  }
+  function openOverrideDB() {
+    return new Promise(function (resolve) {
+      try {
+        if (!window.indexedDB) { resolve(null); return; }
+        var req = indexedDB.open(OVERRIDE_DB, 1);
+        req.onupgradeneeded = function (e) {
+          try {
+            var d = e.target.result;
+            if (!d.objectStoreNames.contains(OVERRIDE_STORE)) d.createObjectStore(OVERRIDE_STORE, { keyPath: 'key' });
+          } catch (err) {}
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { resolve(null); };
+        req.onblocked = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    });
+  }
+  function idbAllOverrides() {
+    return openOverrideDB().then(function (db) {
+      if (!db) return {};
+      return new Promise(function (resolve) {
+        var out = {};
+        try {
+          var r = db.transaction(OVERRIDE_STORE, 'readonly').objectStore(OVERRIDE_STORE).getAll();
+          r.onsuccess = function () {
+            (Array.isArray(r.result) ? r.result : []).forEach(function (rec) {
+              if (!rec || !rec.key) return;
+              var n = normOverride(rec);
+              if (n) out[rec.key] = n;
+            });
+            try { db.close(); } catch (e) {}
+            resolve(out);
+          };
+          r.onerror = function () { try { db.close(); } catch (e) {} resolve({}); };
+        } catch (e) { try { db.close(); } catch (e2) {} resolve({}); }
+      });
+    });
+  }
+  function idbPutOverride(key, rec) {
+    return openOverrideDB().then(function (db) {
+      if (!db) return false;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(OVERRIDE_STORE, 'readwrite');
+          tx.objectStore(OVERRIDE_STORE).put(Object.assign({ key: key }, rec));
+          tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(true); };
+          tx.onerror = function () { try { db.close(); } catch (e) {} resolve(false); };
+          tx.onabort = function () { try { db.close(); } catch (e) {} resolve(false); };
+        } catch (e) { try { db.close(); } catch (e2) {} resolve(false); }
+      });
+    });
+  }
+  function idbPutManyOverrides(list) {
+    return openOverrideDB().then(function (db) {
+      if (!db || !list || !list.length) return false;
+      return new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(OVERRIDE_STORE, 'readwrite');
+          var st = tx.objectStore(OVERRIDE_STORE);
+          list.forEach(function (item) { try { st.put(item); } catch (e) {} });
+          tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(true); };
+          tx.onerror = function () { try { db.close(); } catch (e) {} resolve(false); };
+          tx.onabort = function () { try { db.close(); } catch (e) {} resolve(false); };
+        } catch (e) { try { db.close(); } catch (e2) {} resolve(false); }
+      });
+    });
+  }
+  function syncCacheToLocalStorage() {
+    var cache = overrideCache();
+    var clean = {};
+    Object.keys(cache).forEach(function (k) {
+      var r = cache[k];
+      if (!r || r.deleted) return;
+      clean[k] = { id: r.id, name: r.name, css: r.css, updatedAt: r.updatedAt || 0 };
+    });
+    if (writeMap(HEART_KEY, clean)) return true;
+    // 本地存储已满：清掉旧缓存，后续统一由 IndexedDB 读取，避免旧数据盖住新配置
+    try { localStorage.removeItem(HEART_KEY); } catch (e) {}
+    return false;
+  }
+  function heartRefresh() {
+    var prevSig = JSON.stringify(overrideCache());
+    return idbAllOverrides().then(function (idbMap) {
+      var lsMap = readLegacyRecords();
+      var merged = {};
+      var allKeys = {};
+      Object.keys(lsMap).forEach(function (k) { allKeys[k] = 1; });
+      Object.keys(idbMap).forEach(function (k) { allKeys[k] = 1; });
+      Object.keys(allKeys).forEach(function (k) {
+        var a = lsMap[k] || null;
+        var b = idbMap[k] || null;
+        var pick;
+        if (!a) pick = b;
+        else if (!b) pick = a;
+        else pick = (b.updatedAt || 0) >= (a.updatedAt || 0) ? b : a;
+        if (pick && !pick.deleted) merged[k] = pick;
+      });
+      _overrideCache = merged;
+      // 把 localStorage 里的旧记录 / 更新记录补写进 IDB
+      var backfill = [];
+      Object.keys(merged).forEach(function (k) {
+        var r = merged[k];
+        var idbRec = idbMap[k];
+        if (!idbRec || (r.updatedAt || 0) > (idbRec.updatedAt || 0) || idbRec.deleted) {
+          backfill.push({ key: k, id: r.id, name: r.name, css: r.css, updatedAt: r.updatedAt || 0, deleted: false });
+        }
+      });
+      if (backfill.length) idbPutManyOverrides(backfill);
+      syncCacheToLocalStorage();
+      if (JSON.stringify(merged) !== prevSig) {
+        try { window.dispatchEvent(new CustomEvent('nano-char-heart-updated', { detail: { refresh: true } })); } catch (e) {}
+      }
+      return merged;
+    });
+  }
   function heartGet(scope, chatId) {
-    var map = heartRecords();
+    var cache = overrideCache();
     var k1 = scopeScope(scope, chatId);
-    if (map[k1]) return map[k1];
+    if (cache[k1]) return cache[k1];
     // 旧键只用于心声；不能串到线上/线下美化，否则会把其他局部配置误当成美化覆盖
     if (String(scope || '') === 'heart' && chatId) {
       var legacyKey = 'char:' + String(chatId);
-      if (map[legacyKey]) return map[legacyKey];
+      if (cache[legacyKey]) return cache[legacyKey];
     }
     return null;
   }
@@ -130,20 +276,33 @@
     return hit.css != null ? String(hit.css) : null;
   }
   function heartSet(scope, chatId, preset) {
-    var map = heartRecords();
-    var key = scopeScope(scope, chatId);
-    if (!preset || (!preset.id && !preset.css)) {
-      delete map[key];
-      if (String(scope || '') === 'heart' && chatId) delete map['char:' + String(chatId)];
-      if (!writeMap(HEART_KEY, map)) return false;
-      try { window.dispatchEvent(new CustomEvent('nano-char-heart-updated', { detail: { scope: scope, chatId: chatId } })); } catch (e) {}
-      return null;
-    }
-    var rec = { id: String(preset.id || ''), name: String(preset.name || ''), css: String(preset.css || ''), updatedAt: Date.now() };
-    map[key] = rec;
-    if (!writeMap(HEART_KEY, map)) return false;
-    try { window.dispatchEvent(new CustomEvent('nano-char-heart-updated', { detail: { scope: scope, chatId: chatId, preset: rec } })); } catch (e) {}
-    return rec;
+    return new Promise(function (resolve) {
+      var cache = overrideCache();
+      var key = scopeScope(scope, chatId);
+      var isClear = !preset || (!preset.id && !preset.css);
+      var now = Date.now();
+      var rec = null;
+      var tomb = { id: '', name: '', css: '', deleted: true, updatedAt: now };
+      if (isClear) {
+        delete cache[key];
+        if (String(scope || '') === 'heart' && chatId) delete cache['char:' + String(chatId)];
+      } else {
+        rec = { id: String(preset.id || ''), name: String(preset.name || ''), css: String(preset.css || ''), updatedAt: now, deleted: false };
+        cache[key] = rec;
+      }
+      var lsOk = syncCacheToLocalStorage();
+      var idbWork = idbPutOverride(key, isClear ? tomb : rec);
+      if (isClear && String(scope || '') === 'heart' && chatId) {
+        idbWork = Promise.all([idbWork, idbPutOverride('char:' + String(chatId), tomb)]).then(function (arr) { return arr[0] && arr[1]; });
+      }
+      idbWork.then(function (idbOk) {
+        try { window.dispatchEvent(new CustomEvent('nano-char-heart-updated', { detail: { scope: scope, chatId: chatId, preset: rec, refresh: true } })); } catch (e) {}
+        resolve((lsOk || idbOk) ? (isClear ? null : rec) : false);
+      }).catch(function () {
+        try { window.dispatchEvent(new CustomEvent('nano-char-heart-updated', { detail: { scope: scope, chatId: chatId, preset: rec, refresh: true } })); } catch (e) {}
+        resolve(lsOk ? (isClear ? null : rec) : false);
+      });
+    });
   }
   function heartList() {
     return new Promise(function (resolve) {
@@ -185,6 +344,7 @@
     heartGet: heartGet,
     heartGetCss: heartGetCss,
     heartSet: heartSet,
+    heartRefresh: heartRefresh,
     heartList: heartList,
     transformHeartCssForOffline: transformHeartCssForOffline
   };
@@ -195,4 +355,5 @@
     extractAndApply: stripAndApply,
     promptBlock: nicknamePrompt
   };
+  try { heartRefresh(); } catch (e) {}
 })();

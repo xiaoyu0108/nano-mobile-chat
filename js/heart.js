@@ -767,6 +767,11 @@ function setupThoughtExpand(el) {
       return;
     }
     // 每次打开心声前重新读取：局部心声 > 全局心声
+    try {
+      if (window.NanoCharPrefs && typeof NanoCharPrefs.heartRefresh === 'function') {
+        NanoCharPrefs.heartRefresh().then(function () { try { reloadHeartCss(); } catch (e) {} }).catch(function () { try { reloadHeartCss(); } catch (e) {} });
+      }
+    } catch (e) {}
     try { reloadHeartCss(); } catch (e) {}
 
     // 更新发件人
@@ -1160,7 +1165,15 @@ function setupThoughtExpand(el) {
       if (!e || !e.detail || !e.detail.scope || e.detail.scope === 'heart') { try { reloadHeartCss(); } catch (err) {} }
     });
     window.addEventListener('message', function (e) {
-      if (e && e.data && e.data.type === 'charBeautifyChanged') { try { reloadHeartCss(); } catch (err) {} }
+      if (e && e.data && e.data.type === 'charBeautifyChanged') {
+        try {
+          if (window.NanoCharPrefs && typeof NanoCharPrefs.heartRefresh === 'function') {
+            NanoCharPrefs.heartRefresh().then(function () { try { reloadHeartCss(); } catch (err) {} }).catch(function () { try { reloadHeartCss(); } catch (err) {} });
+            return;
+          }
+        } catch (err) {}
+        try { reloadHeartCss(); } catch (err) {}
+      }
     });
     window.addEventListener('nano-chat-theme-applied', function () {
       try { const c = loadAppliedCss(); if (c) applyCustomCSS(c); } catch (err) {}

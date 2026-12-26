@@ -9,7 +9,7 @@
 
     <link rel="dns-prefetch" href="https://unpkg.com">
     <script defer src="../js/localforage.min.js?v=20261106a"></script>
-    <script defer src="../js/appearance.js?v=20261226a"></script>
+    <script defer src="../js/appearance.js?v=20261226b"></script>
 </head>
 <body>
 
@@ -823,7 +823,7 @@
     <script defer src="../js/nano-call-bg.js?v=20261025b"></script>
     <script defer src="../js/chat-clear.js?v=20261204a"></script>
     <script defer src="../js/nano-prompts.js?v=20261221g"></script>
-<script defer src="../js/nano-character-prefs.js?v=20261226a"></script>
+<script defer src="../js/nano-character-prefs.js?v=20261226b"></script>
 <script defer src="../js/offline-themes.js?v=20261204a"></script>
 <script defer src="../js/chat-presets.js?v=20261223g"></script>
 <script defer src="../js/inner-setting.js?v=20261222b"></script>
@@ -881,6 +881,17 @@
     var cid=sp.get('chat')||sp.get('charId')||'';
     var charName=sp.get('name')||'';
     var prefs=window.NanoCharPrefs;
+    if(!window.showToast){
+      window.showToast=function(msg){
+        try{
+          var t=document.getElementById('nanoInnerToast');
+          if(!t){ t=document.createElement('div'); t.id='nanoInnerToast'; t.style.cssText='position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:100000;background:rgba(28,28,30,.92);color:#fff;font-size:13px;font-weight:600;padding:9px 16px;border-radius:999px;max-width:80vw;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.2);pointer-events:none;transition:opacity .2s;'; document.body.appendChild(t); }
+          t.textContent=String(msg||''); t.style.opacity='1';
+          clearTimeout(window.__nanoInnerToastTimer);
+          window.__nanoInnerToastTimer=setTimeout(function(){ t.style.opacity='0'; },1800);
+        }catch(e){}
+      };
+    }
     var hints={remarkItem:'给 TA 的备注，优先于网名显示',relationsItem:'关系与近况共享',cotToggleItem:'思维链开关',streamOutputItem:'逐字显示回复',cotItem:'思维链提示词预设',bgItem:'聊天背景图',callSettingItem:'语音 / 视频通话',timeAwareItem:'让 TA 知道当前时间',ttsEnableItem:'自动朗读回复',voiceItem:'选择音色',voiceFreqItem:'语音消息出现频率',bubbleLimitItem:'每轮回复最少/最多几条气泡（语音气泡也计入）',allowTakeoverItem:'允许接管手机',transItem:'翻译回复内容',forceTranslateItem:'强制翻译',forceTranslateLangItem:'目标语言',autoMsgItem:'TA 主动发消息',autoMsgIntervalItem:'主动发消息频率',autoMomentItem:'自动发朋友圈',autoMomentIntervalItem:'自动发动态频率',autoSocialItem:'自动社交互动',allowImageItem:'允许发送图片',allowTravelInviteItem:'允许邀请旅行',allowMomentImageItem:'朋友圈允许生图',momentImageFreqItem:'朋友圈生图频率',actionNarrationItem:'动作旁白',altProbeItem:'小号试探',promptItem:'角色生图外貌提示词',userPromptItem:'用户生图外貌提示词',faceItem:'锁脸参考图',coupleFaceItem:'情侣锁脸模式',coupleUserFaceItem:'用户锁脸参考',coupleCharFaceItem:'角色锁脸参考',tokenItem:'Token 消耗统计',searchItem:'搜索聊天记录',clearItem:'清空当前聊天',blockItem:'拉黑联系人',unblockItem:'取消拉黑',charBlockItem:'角色拉黑状态'};
     function addHint(item,id){
       if(!item||item.querySelector('.item-sub')) return;
@@ -974,27 +985,27 @@
       var cur=prefs.heartGet(scope,charKey()); var curId=cur&&cur.id?String(cur.id):'';
       sel.innerHTML='<option value="">跟随通用</option>'+list.map(function(p){return '<option value="'+String(p.id).replace(/"/g,'&quot;')+'">'+String(p.name||p.id).replace(/</g,'&lt;')+'</option>';}).join('');
       sel.value=curId;
-      sel.onchange=function(){
+      sel.onchange=async function(){
         var id=sel.value;
         var key=charKey();
         if(!id){
-          var cleared=prefs.heartSet(scope,key,null);
-          try{ if(cid && String(cid)!==String(key)) cleared=prefs.heartSet(scope,cid,null); }catch(e){}
-          if(cleared===false){ sel.value=curId||''; if(window.showToast)showToast('保存失败：本地存储空间不足'); return; }
+          var cleared=await prefs.heartSet(scope,key,null);
+          try{ if(cid && String(cid)!==String(key)) cleared=await prefs.heartSet(scope,cid,null); }catch(e){}
+          if(cleared===false){ sel.value=curId||''; if(window.showToast)showToast('保存失败，请检查存储空间'); return; }
           notifyCharBeautify(scope);
           if(window.showToast)showToast('已恢复跟随通用');
           return;
         }
         var hit=list.find(function(p){return String(p.id)===String(id);});
         var rec=hit||{id:id,name:id,css:''};
-        var saved=prefs.heartSet(scope,key,rec);
-        try{ if(cid && String(cid)!==String(key)) saved=prefs.heartSet(scope,cid,rec); }catch(e){}
-        if(saved===false){ sel.value=curId||''; if(window.showToast)showToast('保存失败：本地存储空间不足'); return; }
+        var saved=await prefs.heartSet(scope,key,rec);
+        try{ if(cid && String(cid)!==String(key)) saved=await prefs.heartSet(scope,cid,rec); }catch(e){}
+        if(saved===false){ sel.value=curId||''; if(window.showToast)showToast('保存失败，请检查存储空间'); return; }
         notifyCharBeautify(scope);
         if(window.showToast)showToast('已保存并立即生效：'+((hit&&hit.name)||id));
       };
     }
-    Promise.all([resolveChar(),openAll('BeautifyAppDB','presets',ensureBeautifyStores),openAll('MeetSettingsDB','cssPresets'),prefs.heartList()]).then(function(res){
+    Promise.all([resolveChar(),openAll('BeautifyAppDB','presets',ensureBeautifyStores),openAll('MeetSettingsDB','cssPresets'),prefs.heartList(),prefs.heartRefresh()]).then(function(res){
       currentChar=res[0]||currentChar; if(!charName&&currentChar.name) charName=currentChar.name; refreshNick();
       var bp=res[1]||[]; var onlineList=bp.filter(function(p){return p&&p.category==='chat';}).map(function(p){return {id:p.id||p.name,name:p.name||p.id,css:p.code||p.css||''};});
       var offlineList=bp.filter(function(p){return p&&p.category==='offline';}).map(function(p){return {id:p.id||p.name,name:p.name||p.id,css:p.code||p.css||''};});

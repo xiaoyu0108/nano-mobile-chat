@@ -2722,22 +2722,11 @@ function setOfflineCustomCssTag(css) {
 
 function applyOfflineCharHeartCss() {
   try {
-    let el = document.getElementById('nano-char-heart-offline');
-    if (!el) {
-      el = document.createElement('style');
-      el.id = 'nano-char-heart-offline';
-      (document.head || document.documentElement).appendChild(el);
-    }
-    let css = '';
-    if (window.NanoCharPrefs) {
-      const keys = offlineCharKeys();
-      for (let i = 0; i < keys.length; i++) {
-        const raw = NanoCharPrefs.heartGetCss('heart', keys[i]);
-        if (raw != null) { if (raw) css = NanoCharPrefs.transformHeartCssForOffline(raw); break; }
-      }
-    }
-    if (el.textContent !== css) el.textContent = css;
-    try { (document.body || document.head || document.documentElement).appendChild(el); } catch (e2) {}
+    // 线上心声弹窗（heart.js / nano-voice-modal）与线下心声状态栏是两个独立通道。
+    // 线下状态栏的「心声」样式只由线下美化 / 状态栏模板里的 .nano-status[data-status="心声"] 控制，
+    // 不再把线上局部心声美化转换后套到线下，避免两套心声样式互相污染。
+    const oldEl = document.getElementById('nano-char-heart-offline');
+    if (oldEl) oldEl.textContent = '';
     // 旧版曾把局部线下美化单独叠在通用样式上；现在统一由 offline-custom-css 接管，清掉旧节点避免叠加污染。
     const oldB = document.getElementById('nano-char-beautify-offline');
     if (oldB) oldB.textContent = '';
@@ -9986,6 +9975,14 @@ async function reloadSettings() {
     try { applySceneLabels(); } catch (e) {}
   } catch (e) {} finally { __settingsReloading = false; }
 }
+window.addEventListener('nano-char-heart-updated', function () {
+  try {
+    const eff = offlineEffectiveCss();
+    setOfflineCustomCssTag(eff);
+    runOfflineJs(eff);
+    applyOfflineSkin(eff, { rerender: false });
+  } catch (e) {}
+});
 window.addEventListener('pageshow', function (e) { if (e.persisted) reloadSettings(); });
 document.addEventListener('visibilitychange', function () { if (!document.hidden) reloadSettings(); });
 window.addEventListener('focus', reloadSettings);
@@ -9995,8 +9992,16 @@ window.addEventListener('message', function (e) {
   if (d && d.type === 'charBeautifyChanged') {
     try {
       // 不校验 chatId（聊天设置里可能用角色库 id，线下 URL 用会话 id）；直接重新套用当前角色局部美化
-      applyOfflineCharHeartCss();
-      reloadSettings();
+      if (window.NanoCharPrefs && typeof NanoCharPrefs.heartRefresh === 'function') {
+        NanoCharPrefs.heartRefresh().then(function () {
+          try { applyOfflineCharHeartCss(); reloadSettings(); } catch (err) {}
+        }).catch(function () {
+          try { applyOfflineCharHeartCss(); reloadSettings(); } catch (err) {}
+        });
+      } else {
+        applyOfflineCharHeartCss();
+        reloadSettings();
+      }
     } catch (err) {}
   }
   // 美化预览：接收设置页发来的草稿 CSS，实时套用到预览页

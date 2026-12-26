@@ -1377,7 +1377,7 @@ function applyChatCss(css) {
         applyMessage: function(data) {
             if (!data || !data.type) return;
             if (data.type === 'charBeautifyChanged') {
-                try { applySaved(); } catch (e) {}
+                refreshAndApply();
                 return;
             }
             if (data.type === 'beautify:apply') {
@@ -1407,6 +1407,20 @@ function applyChatCss(css) {
         reloadFont: reloadFontFromSaved
     };
 
+    function refreshAndApply() {
+        try {
+            if (window.NanoCharPrefs && typeof NanoCharPrefs.heartRefresh === 'function') {
+                NanoCharPrefs.heartRefresh().then(function () {
+                    try { applySaved(); } catch (e) {}
+                }).catch(function () {
+                    try { applySaved(); } catch (e) {}
+                });
+                return;
+            }
+        } catch (e) {}
+        try { applySaved(); } catch (e) {}
+    }
+
     // 角色局部美化在聊天设置里修改后，同文档/通知事件都立即重新套用
     window.addEventListener('nano-char-heart-updated', function () { try { applySaved(); } catch (e) {} });
 
@@ -1414,7 +1428,7 @@ function applyChatCss(css) {
         var d = e.data;
         if (!d || !d.type) return;
         if (d.type === 'charBeautifyChanged') {
-            try { applySaved(); } catch (e) {}
+            refreshAndApply();
             return;
         }
         if (window.__NANO_FONT_ONLY && d.type !== 'beautify:font') return;
@@ -1462,8 +1476,12 @@ function applyChatCss(css) {
     });
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', applySaved);
+        document.addEventListener('DOMContentLoaded', function () {
+            applySaved();
+            try { if (window.NanoCharPrefs && typeof NanoCharPrefs.heartRefresh === 'function') NanoCharPrefs.heartRefresh(); } catch (e) {}
+        });
     } else {
         applySaved();
+        try { if (window.NanoCharPrefs && typeof NanoCharPrefs.heartRefresh === 'function') NanoCharPrefs.heartRefresh(); } catch (e) {}
     }
 })();
