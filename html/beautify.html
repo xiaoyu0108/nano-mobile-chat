@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>美化</title>
-<link rel="stylesheet" href="../css/beautify.css?v=20261204a">
+<link rel="stylesheet" href="../css/beautify.css?v=20261230f">
 </head>
 <body>
 <div id="app">
@@ -14,7 +14,7 @@
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></svg>
 </button>
 <div class="title">美化</div>
-<div class="header-right"></div>
+<div class="header-right"><button class="header-icon-btn" id="openStyleRef" type="button" aria-label="样式类名参考" title="样式类名参考"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16"/><path d="M4 12h16"/><path d="M4 18.5h10"/><circle cx="19" cy="18.5" r="1.1" fill="currentColor" stroke="none"/></svg></button></div>
 </header>
 
 <main class="content">
@@ -59,7 +59,7 @@
 <button class="builtin-theme" type="button" data-theme="gray-pink">
 <span class="bt-name">灰粉</span><span class="bt-sub">gray-pink</span>
 </button>
-</div>
+    </div>
 </div>
 <div class="group">
 <div class="labelrow"><span class="label">CSS代码</span><span class="import-actions"><button class="import" id="chatExport" aria-label="导出预设">
@@ -144,6 +144,37 @@
 </div>
 <div class="toast" id="toast"></div>
 
+<!-- ===== 样式类名参考（内置全屏页，不跳转独立 HTML） ===== -->
+<div class="sr-page" id="styleRefPage" aria-hidden="true">
+  <header class="sr-header">
+    <button class="sr-back" id="styleRefBack" type="button" aria-label="返回美化">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5 8 12l7 7"/></svg>
+    </button>
+    <div class="sr-header-title">样式类名参考</div>
+    <div class="sr-header-space"></div>
+  </header>
+  <div class="sr-scroll" id="styleRefScroll">
+    <div class="sr-inner">
+      <div class="sr-eyebrow">STYLE LIBRARY</div>
+      <div class="sr-hero-row">
+        <div class="sr-hero-title" id="styleRefScopeTitle">线上 · 私聊</div>
+        <select class="sr-scope-select" id="styleRefScope" aria-label="选择页面范围"></select>
+      </div>
+      <div class="sr-hero-desc">Nano 稳定类名与旧类名兼容参考。点击任意类名展开查看选择器与说明；所有 .nano-* 都是额外别名，旧类名全部保留。</div>
+      <div class="sr-toolbar">
+        <div class="sr-search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="sr-search" id="styleRefSearch" type="search" placeholder="搜索全部类名、功能或说明" autocomplete="off">
+        </div>
+        <button class="sr-copy-all" id="styleRefCopyAll" type="button">复制给 AI</button>
+      </div>
+      <div class="sr-list" id="styleRefList"></div>
+      <div class="sr-empty" id="styleRefEmpty" style="display:none">没有匹配的类名</div>
+      <div class="sr-footnote">提示：写 CSS 时建议以 <code>body.nano-chat-inner</code>（线上）/ <code>body.nano-groups</code>（群聊）/ 页面根节点作为前缀。顶栏双头像：<code>.nano-topbar-avatar--char</code> 与 <code>.nano-topbar-avatar--user</code>（默认隐藏，写 display:flex!important 显示）。</div>
+    </div>
+  </div>
+</div>
+
 <script src="../js/nano-global-template.js?v=20261204a"></script>
 <script src="../js/nano-chat-template.js?v=20261204a"></script>
         <script src="../js/nano-chat-theme-gray-pink.js?v=20261204a"></script>
@@ -151,6 +182,7 @@
 <script src="../js/nano-export.js?v=20261222a"></script>
 <script src="../js/beautify.js?v=20261226a"></script>
         <script src="../js/api-float.js?v=20261226a"></script>
+<script src="../js/nano-style-ref.js?v=20261230f"></script>
 <script>
 (function () {
   function fill() {

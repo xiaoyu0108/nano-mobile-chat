@@ -561,6 +561,9 @@
     $('cpMain').value = p ? p.main : '';
     $('cpRules').value = p ? p.rules : '';
     $('cpPost').value = p ? p.post : '';
+    if ($('cpWordCount')) $('cpWordCount').value = p ? (p.wordCount || '') : '';
+    if ($('cpPerson')) $('cpPerson').value = p ? (p.person || '') : '';
+    if ($('cpCot')) $('cpCot').value = p ? (p.cot || '') : '';
     $('cpTemp').value = p ? p.temperature : '';
     $('cpMaxTokens').value = p ? p.maxTokens : '';
     $('cpTopP').value = p ? p.topP : '';
@@ -585,6 +588,9 @@
       main: $('cpMain').value,
       rules: $('cpRules').value,
       post: $('cpPost').value,
+      wordCount: $('cpWordCount') ? $('cpWordCount').value : '',
+      person: $('cpPerson') ? $('cpPerson').value : '',
+      cot: $('cpCot') ? $('cpCot').value : '',
       temperature: $('cpTemp').value,
       maxTokens: $('cpMaxTokens').value,
       topP: $('cpTopP').value,
@@ -646,6 +652,29 @@
     renderBlocks();
     schedulePersist();
     toast('已套用酒馆预设模板（可按顺序编辑 / 拖动上下移动）');
+  }
+
+  function nanoTemplateBlocks() {
+    var raw = [
+      { identifier: 'nanoMain', name: 'Nano · 主指令', role: 'system', content: '你是 {{char}}，一个真实的人，不是 AI。请严格按下面的顺序逐项读取：对话预设 → 人设 → 长期记忆 → 世界书 → 最近对话，然后再回复 {{user}}。只输出角色本人的回复，禁止跳出角色或解释规则。' },
+      { identifier: 'nanoPresetRules', name: 'Nano · 预设规则', role: 'system', content: '严格遵守对话框预设、字数、人称与思维链要求；如果预设与默认习惯冲突，以预设为准。' },
+      { identifier: 'charSetting', name: '角色人设', marker: true },
+      { identifier: 'userSetting', name: '用户人设', marker: true },
+      { identifier: 'worldbook', name: '世界书', marker: true },
+      { identifier: 'charState', name: '动态状态', marker: true },
+      { identifier: 'nanoMemory', name: '长期记忆', role: 'system', content: '【长期记忆 · 必须读取】\n{{memory}}' },
+      { identifier: 'chatHistory', name: '聊天记录', marker: true },
+      { identifier: 'nanoPost', name: 'Nano · 末尾强指令', role: 'system', content: '回复前先在 <think> 里按 内置提示词 → 预设 → 人设 → 记忆 → 世界书 → 场景 的顺序逐项核对；再输出正文。正文必须完整，不得只输出思维链或标签。' }
+    ];
+    return raw.map(function (b, i) { return CP.normalizeBlock(b, i); });
+  }
+
+  function applyNanoTemplate() {
+    if (editingBlocks.length && !confirm('用 Nano 专用模板替换当前 Prompt 块？')) return;
+    editingBlocks = nanoTemplateBlocks();
+    renderBlocks();
+    schedulePersist();
+    toast('已套用 Nano 专用模板（字数/人称/COT 留空时跟随线上线下设置）');
   }
 
   function newPreset() {
@@ -955,6 +984,13 @@
       });
     }
     if ($('cpTavernTpl')) $('cpTavernTpl').addEventListener('click', applyTavernTemplate);
+    if ($('cpNanoTpl')) $('cpNanoTpl').addEventListener('click', applyNanoTemplate);
+    ['cpWordCount', 'cpPerson', 'cpCot'].forEach(function (id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('input', schedulePersist);
+      el.addEventListener('change', schedulePersist);
+    });
     if ($('cpRegexEnabled')) $('cpRegexEnabled').addEventListener('change', schedulePersist);
     $('cpViewDebug').addEventListener('click', showDebug);
     $('cpDebugClose').addEventListener('click', function () { $('cpDebugModal').classList.remove('show'); });

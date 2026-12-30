@@ -6,30 +6,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>聊天</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" media="print" onload="this.media='all'">
-    <link rel="stylesheet" href="../css/chat-inner.css?v=20261222b">
+    <link rel="stylesheet" href="../css/chat-inner.css?v=20261230e">
     <link rel="stylesheet" href="../css/heart.css?v=20261204a">
 
     <link rel="dns-prefetch" href="https://unpkg.com">
     <!-- 聊天页最重的两个脚本提前下载，减少第一次进入时的“正在加载”。 -->
     <link rel="preload" href="../js/localforage.min.js?v=20261106a" as="script">
-    <script src="../js/nano-char-state.js?v=20261226a"></script>
-    <script src="../js/nano-character-prefs.js?v=20261226b"></script>
-<script src="../js/chat-alts.js?v=20261217f"></script>
-    <link rel="preload" href="../js/chat-core.js?v=20261223g" as="script">
+    <link rel="preload" href="../js/chat-core.js?v=20261230g" as="script">
+    <!-- 首屏只按顺序加载聊天必需脚本；其余功能脚本在 chat-core 启动后并行注入，不再阻塞「正在打开…」 -->
+    <script defer src="../js/nano-char-state.js?v=20261226a"></script>
+    <script defer src="../js/nano-character-prefs.js?v=20261226b"></script>
+    <script defer src="../js/chat-alts.js?v=20261217f"></script>
     <script defer src="../js/localforage.min.js?v=20261106a"></script>
-    <script defer src="../js/appearance.js?v=20261226b"></script>
-<script defer src="../js/nano-notify.js?v=20261220i"></script>
-<script defer src="../js/reroll-reason.js?v=20261204a"></script>
-<script defer src="../js/cycle-store.js?v=20261204a"></script>
-<script defer src="../js/nano-badge.js?v=20261219a"></script>
-    <script defer src="../js/keep-alive.js?v=20261220e"></script>
-<script defer src="../js/nano-call-audio.js?v=20261024f"></script>
-<script defer src="../js/group-store.js?v=20261123a"></script>
-    <script defer src="../js/nano-gallery.js?v=20261207a"></script>
-    <script defer src="../js/jszip.min.js?v=20261204a"></script>
-    <script defer src="../js/live-photo.js?v=20261221a"></script>
-    <script defer src="../js/nano-nai.js?v=20261207a"></script>
-    <script defer src="../js/nano-image.js?v=20261222g"></script>
+    <script defer src="../js/appearance.js?v=20261230e"></script>
+    <script defer src="../js/nano-card-ui.js?v=20261230f"></script>
+    <script defer fetchpriority="high" src="../js/chat-core.js?v=20261230g"></script>
+    <script defer src="../js/chat-extras-loader.js?v=20261230a"></script>
     <script>
     (function () {
         try {
@@ -50,12 +42,16 @@
     <!-- 背景图专用底层：位于气泡之下，绝不跨层级遮挡气泡 -->
     <div class="chat-bg" id="chatBg" aria-hidden="true"></div>
 
-    <header class="topbar" id="topbar">
-        <button class="back-btn" id="backBtn" data-back><i class="fas fa-chevron-left"></i></button>
-        <span class="topbar-title" id="chatTitle">聊天</span>
-        <div class="topbar-avatar" id="topbarAvatar">
+    <header class="topbar nano-topbar" id="topbar" data-role="topbar">
+        <button class="back-btn nano-topbar-back" id="backBtn" data-back><i class="fas fa-chevron-left"></i></button>
+        <span class="topbar-title nano-topbar-title" id="chatTitle">聊天</span>
+        <div class="topbar-avatar nano-topbar-avatar nano-topbar-avatar--char" id="topbarAvatar" data-role="char" aria-label="角色头像">
             <span id="avatarPlaceholder">L</span>
             <img id="avatarImage" style="display:none;" alt="头像">
+        </div>
+        <div class="topbar-avatar nano-topbar-avatar nano-topbar-avatar--user topbar-user-avatar" id="topbarUserAvatar" data-role="user" aria-label="我的头像">
+            <span id="topbarUserAvatarPlaceholder">U</span>
+            <img id="topbarUserAvatarImage" style="display:none;" alt="我的头像">
         </div>
     </header>
 
@@ -78,31 +74,31 @@
         </div>
     </div>
 
-    <footer class="bottom-bar">
+    <footer class="bottom-bar nano-bottom-bar">
         <div class="emoji-recommend hidden" id="emojiRecommend"></div>
-        <button class="more-btn" id="moreBtn">
+        <button class="more-btn nano-more-btn" id="moreBtn">
             <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="12" y1="5" x2="12" y2="19"/>
                 <line x1="5" y1="12" x2="19" y2="12"/>
             </svg>
         </button>
-        <div class="input-shell">
+        <div class="input-shell nano-input-shell">
             <div class="above-input" id="aboveInput">
-                <div class="quote-bar" id="quoteBar">
-                    <span class="quote-name" id="quoteName"></span>
-                    <span class="quote-text" id="quoteText">引用内容</span>
-                    <button class="quote-cancel" id="quoteCancel">&times;</button>
+                <div class="quote-bar nano-quote-bar" id="quoteBar">
+                    <span class="quote-name nano-quote-name" id="quoteName"></span>
+                    <span class="quote-text nano-quote-text" id="quoteText">引用内容</span>
+                    <button class="quote-cancel nano-quote-cancel" id="quoteCancel">&times;</button>
                 </div>
             </div>
             <div class="input-row">
-                <input class="input" id="messageInput" type="text" placeholder="iMessage" autocomplete="off">
+                <input class="input nano-input" id="messageInput" type="text" placeholder="iMessage" autocomplete="off">
                 <div class="emoji-voice-group">
-                    <button class="emoji-btn" id="emojiBtn"><i class="far fa-smile"></i></button>
-                    <button class="voice-btn" id="voiceBtn"><i class="fas fa-microphone"></i></button>
+                    <button class="emoji-btn nano-emoji-btn" id="emojiBtn"><i class="far fa-smile"></i></button>
+                    <button class="voice-btn nano-voice-btn" id="voiceBtn"><i class="fas fa-microphone"></i></button>
                 </div>
             </div>
         </div>
-        <button class="send-btn" id="sendBtn"><i class="fas fa-arrow-up"></i></button>
+        <button class="send-btn nano-send-btn" id="sendBtn"><i class="fas fa-arrow-up"></i></button>
     </footer>
 
     <!-- 更多菜单 - 由 chat-more.js 动态渲染，这里留空 -->
@@ -529,42 +525,7 @@
 </div>
 
 <!-- ===== 引入拆分后的 JS 文件 ===== -->
-    <script defer src="../js/nano-tts.js?v=20261222b"></script>
-<script defer src="../js/nano-assistant-knowledge.js?v=20261222a"></script>
-<script defer src="../js/nano-files.js?v=20261222a"></script>
-<script defer src="../js/nano-assistant-tools.js?v=20261226a"></script>
-<script defer src="../js/nano-idb.js?v=20261112a"></script>
-<script defer src="../js/char-wealth.js?v=20261116a"></script>
-<script defer src="../js/family-card-store.js?v=20261116a"></script>
-<script defer src="../js/nano-pay.js?v=20261204a"></script>
-    <script defer src="../js/mem-link.js?v=20261220c"></script>
-    <script defer src="../js/nano-holiday.js?v=20261219a"></script>
-<script defer src="../js/builtin-worldbook.js?v=20261025b"></script>
-<script defer src="../js/nano-mcp-runtime.js?v=20261124c"></script>
-<script defer src="../js/nano-mcp-chat.js?v=20261219a"></script>
-<script defer src="../js/schedule-bridge.js?v=20261215b"></script>
-        <script defer src="../js/nano-card-ui.js?v=20261210b"></script>
-        <script defer src="../js/xinsu.js?v=20261222a"></script>
-        <script defer src="../js/chat-forward.js?v=20261204a"></script>
-    <script defer src="../js/nano-prompts.js?v=20261221g"></script>
-    <script defer src="../js/chat-presets.js?v=20261223g"></script>
-<script defer src="../js/social-graph.js?v=20261123a"></script>
-    <script defer src="../js/album-store.js?v=20261222c"></script>
-    <script defer src="../js/nano-translate.js?v=20261122a"></script>
-    <script defer fetchpriority="high" src="../js/chat-core.js?v=20261223g"></script>
-    <script defer src="../js/travel-store.js?v=20261222a"></script>
-    <script defer src="../js/travel-api.js?v=20261204a"></script>
-    <script defer src="../js/travel-bridge.js?v=20261222c"></script>
-    <script defer src="../js/roleplay-prompt.js?v=20261208b"></script>
-<script defer src="../js/chat-transfer.js?v=20261020j"></script>
-<script defer src="../js/chat-gift.js"></script>
-    <script defer src="../js/chat-image.js?v=20261222a"></script>
-    <script defer src="../js/chat-more.js?v=20261226a"></script>
-<script defer src="../js/chat-place.js"></script>
-<script defer src="../js/chat-voice.js"></script>
-    <script defer src="../js/nano-export.js?v=20261222a"></script>
-    <script defer src="../js/nano-heart-builtin.js?v=20261110l"></script>
-    <script defer src="../js/heart.js?v=20261226b"></script>
+
 
 
 <!-- ===== 心声弹窗 ===== -->
@@ -735,7 +696,6 @@
 // 顶栏昵称（#chatTitle）的点击由 js/chat-core.js 绑定：打开心声弹窗，
 // 没有可展示的心声时回退为「返回聊天列表」。这里不再重复绑定，避免冲突。
 </script>
-<script defer src="../js/avatar-frame.js?v=20261111b"></script>
 <script>
 // iOS / 安卓键盘：收缩聊天容器，让输入栏紧贴键盘上沿（父页面也会 postMessage 同步）
 (function () {

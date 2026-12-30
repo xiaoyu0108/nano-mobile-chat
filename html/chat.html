@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <script src="../js/nano-runtime.js?v=20261223a"></script>
   <script src="../js/group-store.js?v=20261123a"></script>
-  <script src="../js/appearance.js?v=20261226b"></script>
+  <script src="../js/appearance.js?v=20261230e"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <link rel="icon" href="../icons/icon-bunny-192.png" />
   <title>纳米 · 聊天</title>
@@ -535,6 +535,12 @@
       font-size: 14px;
       color: var(--text);
       line-height: 1.45;
+    }
+
+    .profile-name:empty::before,
+    .profile-bio:empty::before {
+      content: attr(data-placeholder);
+      color: #b0b0b0;
     }
 
     .profile-actions {
@@ -1937,8 +1943,10 @@
     const bioEl = $('profile-bio');
     if (!av || !nameEl || !bioEl) return;
 
-    const name = currentUser ? (currentUser.name || '未命名') : '选择面具';
-    const bio = currentUser ? (currentUser.caption || '认真生活，偶尔摸鱼。') : '先选择一个面具，再开始聊天。';
+    const name = currentUser ? (currentUser.nickname || currentUser.name || '未命名') : '选择面具';
+    const bio = currentUser ? (('signature' in currentUser) ? (currentUser.signature || '') : (currentUser.caption || '')) : '先选择一个面具，再开始聊天。';
+    nameEl.dataset.placeholder = '输入网名';
+    bioEl.dataset.placeholder = '写一句个签…';
 
     if (document.activeElement !== nameEl) nameEl.textContent = name;
     if (document.activeElement !== bioEl) bioEl.textContent = bio;
@@ -2444,12 +2452,13 @@
     if (nameEl) {
       nameEl.addEventListener('blur', function () {
         if (!currentUser) return;
-        let v = nameEl.textContent.trim();
-        if (!v) { v = '未命名'; nameEl.textContent = v; }
-        currentUser.name = v;
+        const v = nameEl.textContent.trim();
+        currentUser.nickname = v;
         const m = (maskData.masks || []).find(function (x) { return String(x.id) === String(currentUser.id); });
-        if (m) m.name = v;
+        if (m) m.nickname = v;
         saveMaskData();
+        // 没有网名时回退显示本名
+        if (!nameEl.textContent.trim()) nameEl.textContent = currentUser.name || '未命名';
         post({ type: 'currentMaskChanged', maskId: currentUser.id, data: maskData });
         post({ type: 'homeDataUpdated', data: maskData });
         renderAvatarSwitcher();
@@ -2462,9 +2471,10 @@
       bioEl.addEventListener('blur', function () {
         if (!currentUser) return;
         const v = bioEl.textContent.trim();
+        currentUser.signature = v;
         currentUser.caption = v;
         const m = (maskData.masks || []).find(function (x) { return String(x.id) === String(currentUser.id); });
-        if (m) m.caption = v;
+        if (m) { m.signature = v; m.caption = v; }
         saveMaskData();
         post({ type: 'currentMaskChanged', maskId: currentUser.id, data: maskData });
         post({ type: 'homeDataUpdated', data: maskData });

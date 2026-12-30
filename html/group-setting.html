@@ -10,7 +10,7 @@
     <script defer src="../js/group-store.js?v=20261123a"></script>
     <script defer src="../js/friend-requests.js"></script>
 
-<script defer src="../js/appearance.js?v=20261226b"></script>
+<script defer src="../js/appearance.js?v=20261230e"></script>
 </head>
 <body>
 
@@ -77,6 +77,18 @@
         <div class="list-item">
             <div class="li-left"><i class="fas fa-magic li-icon" style="color:#007aff;"></i>允许生图</div>
             <div class="li-right"><input type="checkbox" class="ios-switch" id="imageSwitch"></div>
+        </div>
+        <div class="list-item">
+            <div class="li-left"><i class="fas fa-hand-paper li-icon" style="color:#ff9500;"></i>拍一拍</div>
+            <div class="li-right"><span id="nudgeStatus" class="li-sub" style="font-size:12px;color:#8e8e93;margin-right:6px;">关闭</span><input type="checkbox" class="ios-switch" id="nudgeSwitch"></div>
+        </div>
+        <div class="list-item" id="nudgeUserSuffixItem" style="display:none;">
+            <div class="li-left"><i class="fas fa-pen li-icon" style="color:#ff9500;"></i>我的拍一拍后缀</div>
+            <div class="li-right"><span id="nudgeUserSuffixPreview" style="font-size:12px;color:#8e8e93;margin-right:6px;">未设置</span><i class="fas fa-chevron-right chev"></i></div>
+        </div>
+        <div class="list-item" id="nudgeCharSuffixItem" style="display:none;">
+            <div class="li-left"><i class="fas fa-pen li-icon" style="color:#ff9500;"></i>TA 的拍一拍后缀</div>
+            <div class="li-right"><span id="nudgeCharSuffixPreview" style="font-size:12px;color:#8e8e93;margin-right:6px;">未设置</span><i class="fas fa-chevron-right chev"></i></div>
         </div>
     </div>
 
@@ -284,7 +296,7 @@
 </div>
 
 <script defer src="../js/chat-clear.js?v=20261204a"></script>
-<script defer src="../js/group-setting.js?v=20261204a"></script>
+<script defer src="../js/group-setting.js?v=20261230a"></script>
 <script defer src="../js/api-float.js?v=20261226a"></script>
 </body>
 </html>

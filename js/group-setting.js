@@ -333,6 +333,7 @@
         $('bgStatus').textContent = localStorage.getItem(BG_KEY) ? '已设置' : '默认';
         $('timeSwitch').checked = !!settings.timeAware;
         $('imageSwitch').checked = !!settings.allowImage;
+        try { refreshNudgeSettings(); } catch (e) {}
 
         // 只有群主能转让/解散：被角色邀请进群的用户永远不是群主
         var owner = isUserOwner();
@@ -592,6 +593,47 @@
         settings.allowImage = this.checked;
         saveSettings(settings);
     });
+
+    // ========== 拍一拍（与私聊共用 chat_setting_nudge*_<chatId>） ==========
+    function nudgeGet(key, def){
+        try {
+            var raw = localStorage.getItem('chat_setting_' + key + '_' + chatId);
+            if (raw === null) return def;
+            try { return JSON.parse(raw); } catch(e){ return raw; }
+        } catch(e){ return def; }
+    }
+    function nudgeSet(key, val){
+        try { localStorage.setItem('chat_setting_' + key + '_' + chatId, JSON.stringify(val)); } catch(e){}
+    }
+    function refreshNudgeSettings(){
+        var on = nudgeGet('nudgeEnabled', false) === true;
+        var sw = $('nudgeSwitch');
+        if (sw) sw.checked = on;
+        if ($('nudgeStatus')) $('nudgeStatus').textContent = on ? '开启' : '关闭';
+        if ($('nudgeUserSuffixItem')) $('nudgeUserSuffixItem').style.display = on ? '' : 'none';
+        if ($('nudgeCharSuffixItem')) $('nudgeCharSuffixItem').style.display = on ? '' : 'none';
+        if ($('nudgeUserSuffixPreview')) $('nudgeUserSuffixPreview').textContent = String(nudgeGet('nudgeUserSuffix', '') || '').trim() || '未设置';
+        if ($('nudgeCharSuffixPreview')) $('nudgeCharSuffixPreview').textContent = String(nudgeGet('nudgeCharSuffix', '') || '').trim() || '未设置';
+    }
+    if ($('nudgeSwitch')) $('nudgeSwitch').addEventListener('change', function(){
+        nudgeSet('nudgeEnabled', !!this.checked);
+        refreshNudgeSettings();
+    });
+    if ($('nudgeUserSuffixItem')) $('nudgeUserSuffixItem').addEventListener('click', function(){
+        var cur = String(nudgeGet('nudgeUserSuffix', '') || '');
+        openEditModal('我的拍一拍后缀', '「TA 拍了拍 你的名字的xxx」里属于你的后缀（留空清除）', cur, function(val){
+            nudgeSet('nudgeUserSuffix', String(val || '').trim().slice(0, 30));
+            refreshNudgeSettings();
+        });
+    });
+    if ($('nudgeCharSuffixItem')) $('nudgeCharSuffixItem').addEventListener('click', function(){
+        var cur = String(nudgeGet('nudgeCharSuffix', '') || '');
+        openEditModal('TA 的拍一拍后缀', '「你的名字 拍了拍 TA的xxx」里属于 TA 的后缀（留空清除）', cur, function(val){
+            nudgeSet('nudgeCharSuffix', String(val || '').trim().slice(0, 30));
+            refreshNudgeSettings();
+        });
+    });
+    refreshNudgeSettings();
 
     // ========== 邀请成员 ==========
     var inviteSelected = new Set();

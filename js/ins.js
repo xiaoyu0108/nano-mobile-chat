@@ -2005,7 +2005,19 @@ function buildPersonaBlock(allChars) {
 // 用户本人人设（生成帖子/评论/私信时必须读取，但禁止替用户发言）
 function userPersonaBlock() {
   const s = userProfile.setting || '';
-  return s ? ('【用户本人的人设/背景（仅供理解语境，禁止替用户发言；如含敏感词请自然改写，不要复述）】\n' + String(s).slice(0, 700)) : '';
+  let prof = '';
+  try {
+    const m = getCurrentMask && getCurrentMask();
+    const real = String((m && m.name) || userProfile.name || '').trim();
+    const nick = String((m && m.nickname) || '').trim();
+    const sig = String((m && (m.signature || m.caption)) || userProfile.bio || '').trim();
+    const parts = [];
+    if (real) parts.push('本名：' + real);
+    if (nick) parts.push('网名：' + nick + (nick !== real ? '（优先用网名称呼/显示）' : ''));
+    if (sig) parts.push('个签：' + sig);
+    if (parts.length) prof = '【用户资料】' + parts.join('；') + '\n';
+  } catch (e) {}
+  return prof + (s ? ('【用户本人的人设/背景（仅供理解语境，禁止替用户发言；如含敏感词请自然改写，不要复述）】\n' + String(s).slice(0, 700)) : '');
 }
 
 function dbNpcs() {
@@ -4151,8 +4163,9 @@ function writeBackToMask() {
     if (!home || !userProfile.id) return;
     const idx = (home.masks || []).findIndex(m => m.id === userProfile.id);
     if (idx > -1) {
-      home.masks[idx].name = userProfile.name;
+      home.masks[idx].nickname = userProfile.name;
       home.masks[idx].signature = userProfile.bio;  // 个性签名，不是人设
+      home.masks[idx].caption = userProfile.bio;
       localStorage.setItem(MASK_HOME_KEY, JSON.stringify(home));
     }
   } catch (e) {}
@@ -5756,8 +5769,8 @@ async function loadInsData() {
   const mask = getCurrentMask();
   if (mask) {
     userProfile.id = mask.id;
-    userProfile.name = mask.name || '我';
-    userProfile.handle = '@' + (mask.name || 'me').toLowerCase();
+    userProfile.name = mask.nickname || mask.name || '我';
+    userProfile.handle = '@' + (mask.nickname || mask.name || 'me').toLowerCase();
     userProfile.setting = mask.setting || '';           // 人设：只用于生成内容
     userProfile.bio = mask.signature || '';             // 个性签名：展示用的短句
   } else {

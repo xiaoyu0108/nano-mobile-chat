@@ -43,6 +43,48 @@
     let allCharacters = [];
     let characterData = null;
 
+    // 首屏只按 id 取当前角色，避免把整个角色库（含大头像/长设定）全读出来拖慢聊天打开
+    function loadCharacterByIdFromDB(id) {
+        return new Promise(function (resolve) {
+            try {
+                if (!id) return resolve(null);
+                const request = indexedDB.open('nano_characters_db', 1);
+                request.onupgradeneeded = function (e) {
+                    try {
+                        const d = e.target.result;
+                        if (!d.objectStoreNames.contains('characters')) d.createObjectStore('characters', { keyPath: 'id' });
+                    } catch (e) {}
+                };
+                request.onsuccess = function (e) {
+                    try {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains('characters')) return resolve(null);
+                        const tx = db.transaction('characters', 'readonly');
+                        const store = tx.objectStore('characters');
+                        const keys = [id];
+                        const num = Number(id);
+                        if (String(id).trim() !== '' && isFinite(num)) keys.push(num);
+                        let ki = 0;
+                        function tryNext() {
+                            if (ki >= keys.length) return resolve(null);
+                            const key = keys[ki++];
+                            try {
+                                const req = store.get(key);
+                                req.onsuccess = function () {
+                                    if (req.result) resolve(req.result);
+                                    else tryNext();
+                                };
+                                req.onerror = function () { tryNext(); };
+                            } catch (err) { tryNext(); }
+                        }
+                        tryNext();
+                    } catch (e) { resolve(null); }
+                };
+                request.onerror = function () { resolve(null); };
+            } catch (e) { resolve(null); }
+        });
+    }
+
     function loadAllCharactersFromDB() {
         return new Promise(function(resolve) {
             try {
@@ -152,6 +194,112 @@
     const currentUserName = currentUser ? currentUser.name : '我';
     let currentUserAvatar = currentUser ? (currentUser.avatar || '') : '';
 
+    // 用户资料（网名 / 个签）：每次拼提示词实时从当前面具读取，换面具/改名后角色立即知道。
+    function getFreshUserMask() {
+        try { return getCurrentUser(); } catch (e) { return currentUser; }
+    }
+    function getUserPatDisplayName() {
+        var m = getFreshUserMask();
+        return String((m && (m.nickname || m.name)) || currentUserName || '我').trim() || '我';
+    }
+    function getUserProfilePromptBlock() {
+        var m = getFreshUserMask();
+        if (!m) return '';
+        var realName = String(m.name || '').trim();
+        var nick = String(m.nickname || '').trim();
+        var sig = String(m.signature || m.caption || '').trim();
+        if (!realName && !nick && !sig) return '';
+        var lines = ['【用户的资料 · 必须读取】'];
+        if (realName) lines.push('- 本名：' + realName);
+        if (nick) lines.push('- 网名：' + nick + (nick !== realName ? '（线上优先用网名「' + nick + '」称呼/显示，本名也知道）' : ''));
+        if (sig) lines.push('- 个签：' + sig);
+        return lines.join('\n');
+    }
+    let lastSeenUserNickname = String((currentUser && (currentUser.nickname || '')) || '');
+    let lastSeenUserSignature = String((currentUser && (currentUser.signature || currentUser.caption || '')) || '');
+
+    // ===== 拍一拍 =====
+    function nudgeGet(key, def) {
+        try {
+            var raw = localStorage.getItem('chat_setting_' + key + '_' + chatId);
+            if (raw === null || raw === undefined) return def;
+            try { return JSON.parse(raw); } catch (e) { return raw; }
+        } catch (e) { return def; }
+    }
+    function nudgeSet(key, val) {
+        try { localStorage.setItem('chat_setting_' + key + '_' + chatId, JSON.stringify(val)); } catch (e) {}
+        try { if (window.parent !== window) window.parent.postMessage({ type: 'nudgeChanged', chatId: chatId }, '*'); } catch (e) {}
+    }
+    function nudgeEnabled() { return nudgeGet('nudgeEnabled', false) === true; }
+    function nudgeUserSuffix() { return String(nudgeGet('nudgeUserSuffix', '') || '').trim().slice(0, 30); }
+    function nudgeCharSuffix() { return String(nudgeGet('nudgeCharSuffix', '') || '').trim().slice(0, 30); }
+    function charPatDisplayName() {
+        try {
+            if (window.NanoNickname) {
+                var nn = NanoNickname.get(chatId) || NanoNickname.get(chatName);
+                if (nn) return String(nn).trim();
+            }
+        } catch (e) {}
+        try {
+            if (characterData && characterData.nickname) return String(characterData.nickname).trim();
+            if (characterData && characterData.name) return String(characterData.name).trim();
+        } catch (e) {}
+        return String(displayName || chatName || 'TA').trim();
+    }
+    function nudgeText(actorName, targetName, suffix) {
+        var s = String(suffix || '').trim();
+        return actorName + ' 拍了拍 ' + targetName + (s ? ('的' + s) : '');
+    }
+    function triggerUserPatChar() {
+        if (!nudgeEnabled()) return false;
+        var text = nudgeText(getUserPatDisplayName(), charPatDisplayName(), nudgeCharSuffix());
+        try { addSystemNotice(text); } catch (e) {}
+        return true;
+    }
+    function triggerUserPatSelf() {
+        if (!nudgeEnabled()) return false;
+        var me = getUserPatDisplayName();
+        var text = me + ' 拍了拍自己' + (nudgeUserSuffix() ? ('的' + nudgeUserSuffix()) : '');
+        try { addSystemNotice(text); } catch (e) {}
+        return true;
+    }
+    function triggerCharPatUser(suffixOverride) {
+        if (!nudgeEnabled()) return false;
+        var us = String(suffixOverride || '').trim() || nudgeUserSuffix();
+        if (us && suffixOverride) nudgeSet('nudgeUserSuffix', us);
+        var text = nudgeText(charPatDisplayName(), getUserPatDisplayName(), us);
+        try { addSystemNotice(text); } catch (e) {}
+        return true;
+    }
+    // 角色回复里的拍一拍标签：[拍一拍] / [拍一拍:后缀] / [拍一拍后缀:xxx] / [拍一拍我的后缀:xxx]
+    function settleNudgeFromReplyText(text) {
+        var s = String(text == null ? '' : text);
+        if (!/拍一拍/.test(s)) return s;
+        var hadPat = false, patPayload = '';
+        var mySuffixChanged = false, userSuffixChanged = false;
+        s = s.replace(/[\[【]\s*(?:拍一拍我的后缀|我的拍一拍后缀)\s*[:：]\s*([^\]】\n]{0,30})\s*[\]】]/g, function (m, v) {
+            nudgeSet('nudgeCharSuffix', String(v || '').trim().slice(0, 30));
+            mySuffixChanged = true;
+            return '';
+        });
+        s = s.replace(/[\[【]\s*(?:拍一拍后缀|拍一拍对方后缀|对方拍一拍后缀|拍一拍TA的后缀)\s*[:：]\s*([^\]】\n]{0,30})\s*[\]】]/g, function (m, v) {
+            nudgeSet('nudgeUserSuffix', String(v || '').trim().slice(0, 30));
+            userSuffixChanged = true;
+            return '';
+        });
+        s = s.replace(/[\[【]\s*拍一拍(?:\s*[:：]\s*([^\]】\n]{0,30}))?\s*[\]】]/g, function (m, v) {
+            hadPat = true;
+            if (v != null) patPayload = String(v || '').trim().slice(0, 30);
+            return '';
+        });
+        if (mySuffixChanged) { try { if (window.showToast) window.showToast('TA 修改了自己的拍一拍后缀'); } catch (e) {} }
+        if (userSuffixChanged) { try { if (window.showToast) window.showToast('TA 修改了你的拍一拍后缀'); } catch (e) {} }
+        if (hadPat && nudgeEnabled()) {
+            setTimeout(function () { try { triggerCharPatUser(patPayload || ''); } catch (e) {} }, 240);
+        }
+        return s.replace(/^\s+|\s+$/g, '');
+    }
+
     // 用户头像只由用户自己设置（人设头像），角色无权更换。
     // 清掉旧版本里角色可能写下的「聊天内用户头像覆盖」，避免它继续生效。
     function applyUserAvatarOverride() {
@@ -163,6 +311,7 @@
         } catch (e) {}
     }
     applyUserAvatarOverride();
+    try { updateTopbarUserAvatar(); } catch (e) {}
 
     // 用户人设头像存在 MaskAvatarDB，需异步读取并同步到消息头像
     function getMaskAvatarFromDB(maskId) {
@@ -193,11 +342,35 @@
                 currentUserAvatar = dataUrl;
                 applyUserAvatarOverride();
                 const cu = getCurrentUser();
+                try { updateTopbarUserAvatar(); } catch (e) {}
                 if (cu && cu.id === currentUser.id) {
                     try { renderMessages(); } catch (e) {}
                 }
             }
         });
+    }
+
+    // 顶栏用户头像（Nano 稳定别名 .nano-topbar-avatar--user）：供美化同时显示 char + user 头像
+    function updateTopbarUserAvatar() {
+        try {
+            var wrap = document.getElementById('topbarUserAvatar');
+            if (!wrap) return;
+            var img = document.getElementById('topbarUserAvatarImage');
+            var ph = document.getElementById('topbarUserAvatarPlaceholder');
+            var cu = getCurrentUser() || currentUser || {};
+            var src = String(currentUserAvatar || cu.avatar || '').trim();
+            var nm = String(cu.nickname || cu.name || currentUserName || 'U').trim() || 'U';
+            if (img && src) {
+                if (img.getAttribute('src') !== src) img.src = src;
+                img.style.display = 'block';
+                if (ph) ph.style.display = 'none';
+            } else if (img && ph) {
+                img.style.display = 'none';
+                img.removeAttribute('src');
+                ph.textContent = nm.charAt(0).toUpperCase();
+                ph.style.display = 'flex';
+            }
+        } catch (e) {}
     }
 
     // 用户头像（人设/面具头像）热更新：切换面具或换头像后，聊天内的用户头像立即平滑换上
@@ -207,12 +380,14 @@
         try {
             const cu = getCurrentUser();
             if (cu && cu.avatar) currentUserAvatar = cu.avatar;
+            updateTopbarUserAvatar();
             const maskId = cu ? cu.id : (currentUser ? currentUser.id : '');
             if (!maskId) return;
             getMaskAvatarFromDB(maskId).then(function (dataUrl) {
                 if (dataUrl && String(dataUrl).trim() !== '') currentUserAvatar = dataUrl;
                 // 聊天内由用户自己确认过「用这张当情头」时，优先显示聊天覆盖，不改人设头像。
                 applyUserAvatarOverride();
+                updateTopbarUserAvatar();
                 const shown = currentUserAvatar || dataUrl;
                 if (!shown) return;
                 try {
@@ -231,6 +406,37 @@
         if (d && (d.type === 'currentMaskChanged' || d.type === 'userAvatarChanged')) {
             userAvatarChangedNote = true;
             refreshUserAvatar();
+            try { updateTopbarUserAvatar(); } catch (e) {}
+            if (d.type === 'currentMaskChanged') {
+                try {
+                    var __nm = getFreshUserMask() || {};
+                    var __nick2 = String(__nm.nickname || '').trim();
+                    var __sig2 = String(__nm.signature || __nm.caption || '').trim();
+                    if (__nick2 !== lastSeenUserNickname) {
+                        lastSeenUserNickname = __nick2;
+                        addSystemNotice('用户把网名改成了「' + (__nick2 || String(__nm.name || '未命名')) + '」');
+                    }
+                    if (__sig2 !== lastSeenUserSignature) {
+                        lastSeenUserSignature = __sig2;
+                        addSystemNotice('用户更新了个签：' + (__sig2 || '（清空）'));
+                    }
+                } catch (err) {}
+            }
+        }
+        if (d && d.type === 'homeDataUpdated' && d.data && Array.isArray(d.data.masks)) {
+            try {
+                var __nm3 = getFreshUserMask() || {};
+                var __nick3 = String(__nm3.nickname || '').trim();
+                var __sig3 = String(__nm3.signature || __nm3.caption || '').trim();
+                if (__nick3 !== lastSeenUserNickname) {
+                    lastSeenUserNickname = __nick3;
+                    addSystemNotice('用户把网名改成了「' + (__nick3 || String(__nm3.name || '未命名')) + '」');
+                }
+                if (__sig3 !== lastSeenUserSignature) {
+                    lastSeenUserSignature = __sig3;
+                    addSystemNotice('用户更新了个签：' + (__sig3 || '（清空）'));
+                }
+            } catch (err) {}
         }
     });
 
@@ -815,6 +1021,119 @@
         document.getElementById('alertTitle').textContent = title || '提示';
         document.getElementById('alertMessage').textContent = message || '未知错误';
         overlay.classList.add('active');
+    }
+
+    // 点击待处理卡片弹出的「接受 / 退还」确认弹窗。
+    // 美化卡片上自带的 data-act 接受/退还按钮仍然优先由事件委托处理，保持兼容。
+    function openCardActionModal(msg, spec) {
+        try {
+            var old = document.getElementById('nanoCardActionModal');
+            if (old && old.parentNode) old.parentNode.removeChild(old);
+            var overlay = document.createElement('div');
+            overlay.id = 'nanoCardActionModal';
+            overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.38);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;';
+            var box = document.createElement('div');
+            box.style.cssText = 'width:100%;max-width:320px;background:#fff;border-radius:16px;padding:20px 18px 14px;box-sizing:border-box;box-shadow:0 12px 40px rgba(0,0,0,.22);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;text-align:center;';
+            var title = document.createElement('div');
+            title.style.cssText = 'font-size:17px;font-weight:700;color:#1c1c1e;margin-bottom:6px;';
+            title.textContent = spec.title || '处理卡片';
+            var desc = document.createElement('div');
+            desc.style.cssText = 'font-size:13.5px;color:#6b6b70;line-height:1.5;margin-bottom:16px;word-break:break-word;';
+            desc.textContent = spec.desc || '';
+            box.appendChild(title);
+            if (spec.desc) box.appendChild(desc);
+            var actions = document.createElement('div');
+            actions.style.cssText = 'display:flex;gap:10px;';
+            function mkBtn(label, primary, bg, color) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.textContent = label;
+                b.style.cssText = 'flex:1;height:42px;border:none;border-radius:11px;font-size:15px;font-weight:600;cursor:pointer;background:' + (bg || '#f2f2f7') + ';color:' + (color || '#1c1c1e') + ';';
+                return b;
+            }
+            var rejectBtn = mkBtn(spec.rejectLabel || '退还', false, '#f2f2f7', '#1c1c1e');
+            var acceptBtn = mkBtn(spec.acceptLabel || '接受', true, '#07c160', '#fff');
+            actions.appendChild(rejectBtn);
+            actions.appendChild(acceptBtn);
+            box.appendChild(actions);
+            var cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.textContent = '取消';
+            cancel.style.cssText = 'width:100%;height:38px;margin-top:8px;border:none;border-radius:11px;background:transparent;color:#8e8e93;font-size:14px;cursor:pointer;';
+            box.appendChild(cancel);
+            overlay.appendChild(box);
+            overlay.addEventListener('click', function (e) { if (e.target === overlay) { try { overlay.parentNode.removeChild(overlay); } catch (er) {} } });
+            cancel.addEventListener('click', function (e) { e.stopPropagation(); try { overlay.parentNode.removeChild(overlay); } catch (er) {} });
+            rejectBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                try { overlay.parentNode.removeChild(overlay); } catch (er) {}
+                try { runCardAction(msg, spec.rejectAct); } catch (er) {}
+            });
+            acceptBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                try { overlay.parentNode.removeChild(overlay); } catch (er) {}
+                try { runCardAction(msg, spec.acceptAct); } catch (er) {}
+            });
+            document.body.appendChild(overlay);
+        } catch (e) {}
+    }
+
+    function getCardActionSpec(msg) {
+        if (!msg || !msg.cardData) return null;
+        var cd = msg.cardData;
+        var t = String(cd.cardType || '');
+        var st = cd.status || 'pending';
+        if (st !== 'pending') return null;
+        if (msg.type === 'right' && (t === 'transfer' || t === 'gift')) return null;
+        if (t === 'transfer') {
+            return {
+                title: '接收转账',
+                desc: String(cd.amount || '') + (cd.title ? (' · ' + cd.title) : '') + '。要接受这笔转账，还是退还？',
+                acceptAct: 'receive', acceptLabel: '接受', rejectAct: 'return', rejectLabel: '退还'
+            };
+        }
+        if (t === 'gift') {
+            return {
+                title: '接收礼物',
+                desc: (String(cd.title || '礼物')) + '。要收下这份礼物，还是拒收？',
+                acceptAct: 'receive', acceptLabel: '收下', rejectAct: 'return', rejectLabel: '拒收'
+            };
+        }
+        if (t === 'familycard' && cd.issuer === 'char') {
+            return { title: '亲属卡邀请', desc: '对方邀请你使用亲属卡（额度 ¥' + (Number(cd.limit || 0)).toFixed(2) + '）。接受还是拒绝？', acceptAct: 'family-accept', acceptLabel: '接受', rejectAct: 'family-reject', rejectLabel: '拒绝' };
+        }
+        if (t === 'addfriend') {
+            return { title: '好友申请', desc: '「' + String(cd.altName || '对方') + '」想加你为好友。', acceptAct: 'altfriend-accept', acceptLabel: '接受', rejectAct: 'altfriend-reject', rejectLabel: '拒绝' };
+        }
+        if (t === 'friendRec') {
+            return { title: '好友推荐', desc: '「' + String(cd.fromName || '角色') + '」向你推荐了「' + String(cd.recName || '朋友') + '」。', acceptAct: 'recfriend-accept', acceptLabel: '加好友', rejectAct: 'recfriend-reject', rejectLabel: '忽略' };
+        }
+        if (t === 'invite' && cd.direction !== 'user') {
+            return { title: '群聊邀请', desc: '「' + String(cd.fromName || '角色') + '」邀请你加入群聊「' + String(cd.groupName || '') + '」。', acceptAct: 'accept', acceptLabel: '同意', rejectAct: 'reject', rejectLabel: '拒绝' };
+        }
+        if (t === 'listen' && (cd.direction || 'user') === 'char') {
+            return { title: '一起听邀请', desc: (cd.title ? ('《' + cd.title + '》') : '对方邀请你一起听歌') + '。要接受还是婉拒？', acceptAct: 'listen-accept', acceptLabel: '接收', rejectAct: 'listen-reject', rejectLabel: '婉拒' };
+        }
+        if (t === 'offline' && (cd.direction || 'char') === 'char') {
+            return { title: '线下邀请', desc: String(cd.note || '对方想见到你。'), acceptAct: 'offline-accept', acceptLabel: '同意', rejectAct: 'offline-reject', rejectLabel: '拒绝' };
+        }
+        if (t === 'takeout' && cd.direction === 'char') {
+            var isErrand = cd.mode === 'errand' || cd.errand === true;
+            return { title: isErrand ? '跑腿请求' : '外卖请求', desc: String(cd.food || '') + (cd.note ? (' · ' + cd.note) : ''), acceptAct: 'takeout-accept', acceptLabel: isErrand ? '确认接单' : '确认外卖', rejectAct: 'takeout-reject', rejectLabel: '拒收' };
+        }
+        if (t === 'store') {
+            var kind = cd.storeKind || 'pay_request';
+            var dir = cd.direction || (kind.indexOf('char_') === 0 ? 'user' : 'char');
+            if (dir === 'user') {
+                if (kind === 'char_gift') return { title: '礼物订单', desc: 'TA 送给你的礼物：' + String(cd.title || ''), acceptAct: 'store-gift-confirm', acceptLabel: '确认收货', rejectAct: 'store-gift-reject', rejectLabel: '拒收' };
+                if (kind === 'char_share') return { title: '商城请求', desc: 'TA 想买：' + String(cd.title || ''), acceptAct: 'store-buy-char', acceptLabel: '帮他买', rejectAct: 'store-reject-char', rejectLabel: '拒绝' };
+                return { title: '代付请求', desc: 'TA 想让你代付：' + String(cd.title || ''), acceptAct: 'store-pay-char', acceptLabel: '帮他付', rejectAct: 'store-reject-char', rejectLabel: '拒绝' };
+            }
+        }
+        if (t === 'travelInvite' && (cd.direction || 'char') === 'char') {
+            return { title: '一起旅行邀请', desc: '「一起去 · ' + String(cd.dest || '') + '」。要同意还是婉拒？', acceptAct: 'travel-accept', acceptLabel: '同意', rejectAct: 'travel-reject', rejectLabel: '婉拒' };
+        }
+        return null;
     }
 
     // ===== 构建 System Prompt（新提示词） =====
@@ -1434,6 +1753,23 @@
         } catch (e) { return ''; }
     }
 
+    // 对话预设（Nano 专用项）覆盖：预设里填了字数/人称/COT 时优先于线上设置；留空读取线上设置。
+    function getOnlinePresetOverrides() {
+        try {
+            if (!window.NanoChatPresets || !NanoChatPresets.getActiveFor || !NanoChatPresets.getNanoOverrides) return {};
+            var p = NanoChatPresets.getActiveFor('online', chatId);
+            if (!p) return {};
+            return NanoChatPresets.getNanoOverrides(p, {
+                char: (typeof displayName !== 'undefined' && displayName) || chatName || '',
+                user: getUserPatDisplayName()
+            }) || {};
+        } catch (e) { return {}; }
+    }
+    function isOnlinePresetCotOn() {
+        var ov = getOnlinePresetOverrides();
+        return !!(ov && ov.cot);
+    }
+
     function buildSystemPrompt() {
         // 纳米助手：使用专属系统提示词（前端知识库 + 动作协议）
         if (isNanoChat && window.NanoAssistant) {
@@ -1515,11 +1851,14 @@
         }
 
         // 读取对方（user）的人设信息
-        if (currentUser && currentUser.setting && String(currentUser.setting).trim()) {
-            prompt += '\n【你正在聊天的人 · 对方的设定】\n' + String(currentUser.setting).trim() + '\n';
+        var __freshMask = getFreshUserMask();
+        if (__freshMask && __freshMask.setting && String(__freshMask.setting).trim()) {
+            prompt += '\n【你正在聊天的人 · 对方的设定】\n' + String(__freshMask.setting).trim() + '\n';
         }
+        var __userProfileBlock = getUserProfilePromptBlock();
+        if (__userProfileBlock) prompt += '\n' + __userProfileBlock + '\n';
 
-        prompt += '\n【你正在和谁说话】你正在和「' + (currentUserName || '用户') + '」对话，称呼对方时用对方的名字或亲昵自然的称呼，禁止用泛称“对方、这女人、这丫头、这姑娘、那人”。\n';
+        prompt += '\n【你正在和谁说话】你正在和「' + getUserPatDisplayName() + '」对话，称呼对方时用对方的名字或亲昵自然的称呼，禁止用泛称“对方、这女人、这丫头、这姑娘、那人”。\n';
         // 读取用户给角色设置的备注：让角色认识自己的备注名，避免在群里被喊备注名时不认识。
         try {
             var __rawRemark = localStorage.getItem('chat_setting_remark_' + chatId);
@@ -1530,7 +1869,8 @@
             }
         } catch (e) {}
         prompt += '\n【记忆要求】\n';
-        prompt += '【必读·每一轮都执行】阅读顺序：先读【对话预设】，再通读【角色人设】【对方设定】【长期记忆】，最后阅读系统提示末尾的【世界书】。世界书是世界观与关系硬设定（世界观、身份关系、称呼、禁忌、尺度、专有名词），必须逐条认真读取并严格遵守，绝对不许忽略、不许跳条、不许读一半；人设决定你的性格、语气与说话方式；长期记忆里你应当知道的事必须记得，并在相关话题里自然提起。\n';
+        prompt += '【必读 · 每一轮都按顺序逐项读取并执行，禁止跳读】①【对话预设】（主指令/规则文风/Prompt块/末尾强指令，含预设里的字数/人称/COT覆盖）→ ② 全局内置提示词与红线 → ③【角色人设】【对方设定】→ ④【长期记忆】【关系锚点】→ ⑤ 系统提示末尾的【世界书】→ ⑥ 时间与最近对话。每一项都要真的读进去并在回复里体现，不能只当背景扫一眼。\n';
+        prompt += '【世界书】是世界观与关系硬设定（世界观、身份关系、称呼、禁忌、尺度、专有名词），必须逐条认真读取并严格遵守，绝对不许忽略、不许跳条、不许读一半；【人设】决定你的性格、语气与说话方式；【长期记忆】里你应当知道的事必须记得，并在相关话题里自然提起。\n';
         prompt += '以上给出的【角色人设】【对方设定】【长期记忆】【世界书】都是硬设定，任何时候都要严格遵守、代入；此前聊过的话题、对方说过的话、发生过的事都要记住并自然承接，不许重复提问已知内容，也不许装作不认识。\n';
         prompt += '【设定优先级】对话预设 > 角色人设/对方设定/长期记忆 > 世界书 > 通用聊天习惯；相互冲突时，以优先级更高的为准，对话预设的文风与禁令必须优先执行。\n';
         prompt += '【记忆完整性 · 重中之重】记忆必须完善、完整，绝不能随时失忆；线上、线下以及各类 App（朋友圈、短信、电话、群聊等）的记忆大多互通，聊过的事、说过的话、发生过的关系都要记得并自然承接。记忆宫殿是调节记忆的地方，要主动读取其中较重要的、分门别类的记忆线索，让它们真正影响你的回应。\n';
@@ -2023,15 +2363,17 @@
             }
         } catch (e) {}
 
-        // 思维链（COT）：由「思维链」开关控制；开着才思考，思考必须在说话之前
-        const cotPrompt = getChatSetting('cotPrompt', '');
+        // 思维链（COT）：预设里填了 COT 则预设优先（强制开启）；否则读取线上思维链开关。
+        const __onlineOv = getOnlinePresetOverrides();
+        const cotPrompt = (__onlineOv && __onlineOv.cot) || getChatSetting('cotPrompt', '');
         const cotSaved = getChatSetting('cotEnabled', null);
         // 新用户默认开启思维链，并使用内置的 1~7 结构化自检；老用户显式关闭仍尊重。
-        const cotOn = (cotSaved === null || cotSaved === undefined) ? true : !!cotSaved;
+        const cotOn = (__onlineOv && __onlineOv.cot) ? true : ((cotSaved === null || cotSaved === undefined) ? true : !!cotSaved);
         if (cotOn) {
-            prompt += '\n【思维链 · 已开启（推荐先想再写；不擅长格式时可以省略思考，直接写正文）】\n';
-        prompt += '如果本轮要思考，把思考放在最前面的 <think> 和 </think> 之间，思考结束后再写正文。\n';
-        prompt += '格式尽量用 <think>...</think>；实在写不出可省略，优先保证正文自然、完整。\n';
+            prompt += '\n【思维链 · 已开启（必写，必须先思考再写正文）】\n';
+        prompt += '本轮必须把思考放在最前面的 <think> 和 </think> 之间，思考结束后再写正文；禁止省略 <think>，也禁止只写标签或只写思考不写正文。\n';
+        prompt += '写 <think> 前必须按顺序逐项读取并核对，不能跳读、不能只写“已读”：\n';
+        prompt += '　① 内置提示词 / 全局规则 / 红线与功能格式 → ② 对话预设（主指令、规则文风、Prompt 块、末尾强指令、字数/人称/COT 覆盖）→ ③ 人设（角色卡与用户资料）→ ④ 长期记忆 / 关系锚点 / 动态状态 → ⑤ 世界书（全局 + 角色，命中了哪些条目）→ ⑥ 时间与最近对话/场景 → ⑦ 落笔计划 → ⑧ 红线自检。\n';
             if (cotPrompt) {
                 const __builtinCotText = (window.NanoBuiltinCot && window.NanoBuiltinCot.content) || '';
                 const __builtinCotName = (window.NanoBuiltinCot && window.NanoBuiltinCot.name) || '';
@@ -2045,22 +2387,22 @@
                 }
             }
             // 不管有没有自定义预设，thinking 都必须是一份逐项自检清单，而不是心声。
-            prompt += 'thinking 尽量按 1~8 的顺序逐条写「检查结论 + 决定」，每条一行、用编号开头：\n';
-            prompt += '1. 读设定：角色卡人设/性格底色/身份/说话习惯；【当前动态状态】与卡面初始冲突时以动态状态为准；再读全局 prompt、文风、额外规则、人称、字数、回复条数与禁词。\n';
-            prompt += '2. 读世界书：先全局世界书，再本角色单人世界书；哪些关键词触发了哪些条目？世界观、身份关系、称呼、禁忌、尺度、专有名词分别是什么？\n';
-            prompt += '3. 读对话预设：主指令、规则/文风、末尾强指令、Prompt 块顺序；本轮具体文风要求（句长、分段、对白比例、节奏、意象密度），不能只写文风名。\n';
-            prompt += '4. 读剧情与场景：上一轮发生了什么、时间地点、在场人物、未完成动作、信息差；对方这句话的表面意思、潜台词和真正在意什么（只判断不替对方决定）。\n';
-            prompt += '5. 角色本位与 OOC 判定：我是谁、此刻情绪与处境；以我的性格底色和共同经历第一反应会怎么做；有没有 OOC、串角、变成通用温柔 AI/客服/旁白的风险。\n';
-            prompt += '6. 关系与推进：当前关系阶段、称呼与边界；本轮必须发生什么具体变化（关系、信息、情绪、位置或决定），不复述上一轮。\n';
-            prompt += '7. 落笔计划：开头切入的动作/声音/触感、中段 2~3 个节拍、结尾停点；可观察细节，不贴情绪标签，不写总结升华套路。\n';
+            prompt += 'thinking 必须按 1~8 的顺序逐条写「具体读到了什么 + 决定」，每条一行、用编号开头；读到什么就写出具体要点（称呼、禁忌、约定、世界书条目等），不允许只写「已读」或空泛复述：\n';
+            prompt += '1. 内置提示词与规则：先读全局内置提示词 / 系统规则 / 红线 / 功能格式，关键约束是什么？再读文风、额外规则、人称、字数、回复条数与禁词。\n';
+            prompt += '2. 读对话预设：主指令、规则/文风、末尾强指令、Prompt 块顺序依次读；预设里的字数 / 人称 / 思维链是否覆盖了设置？本轮具体文风要求（句长、分段、对白比例、节奏、意象密度）是什么，不能只写文风名。\n';
+            prompt += '3. 读人设：角色卡人设/性格底色/身份/说话习惯 + 用户资料（本名、网名、个签、设定）；【当前动态状态】与卡面初始冲突时以动态状态为准。\n';
+            prompt += '4. 读长期记忆与关系：长期记忆里有哪些相关事实/约定/称呼？关系锚点与已确认的关系阶段是什么？不能忽略或倒退。\n';
+            prompt += '5. 读世界书：全局世界书与角色单人世界书逐条核对，写清哪些关键词触发了哪些条目；世界观、身份关系、称呼、禁忌、尺度、专有名词分别是什么？\n';
+            prompt += '6. 读剧情与场景：上一轮发生了什么、时间地点、在场人物、未完成动作、信息差；对方这句话的表面意思、潜台词和真正在意什么（只判断不替对方决定）。\n';
+            prompt += '7. 落笔计划（含角色本位与 OOC）：我是谁、此刻情绪与处境，以我的性格底色第一反应会怎么做，如何避免 OOC/串角/通用客服；开头动作/声音/触感、中段 2~3 个节拍、结尾停点，本轮要带来什么具体变化；可观察细节，不贴情绪标签。\n';
             prompt += '8. 红线自检：称呼（姑娘/女人/女孩等）、油腻词、命令/催办、AI 腔、客服式确认（我听见了/我记住了/我接住你/我接着你）、三连排比、替对方说话/写心理、重复前文、讨论内容政策/审查；发现就改。\n';
-            prompt += '尽量套用下面的骨架，只把冒号后的内容换成你本轮的检查结论；写不全就少写，不要硬凑：\n';
-            prompt += '<think>\n1. 设定：…\n2. 世界书：…\n3. 预设/文风：…\n4. 剧情与场景：…\n5. 角色与 OOC：…\n6. 关系与推进：…\n7. 落笔计划：…\n8. 红线：…\n</think>\n';
-            prompt += '如果某一项没有可检查的内容，就写「无 / 未触发」，尽量保留 1~8 编号；如果实在写不全，宁可少写，也不能空回或把思考写成正文。\n';
+            prompt += '必须套用下面的骨架，只把冒号后的内容换成你本轮具体读到的内容；没有命中的项写「未触发」：\n';
+            prompt += '<think>\n1. 内置规则：…\n2. 预设/文风（字数/人称/COT 优先级）：…\n3. 人设：…\n4. 记忆/关系：…\n5. 世界书：…\n6. 剧情与场景：…\n7. 落笔/OOC：…\n8. 红线：…\n</think>\n';
+            prompt += '保留 1~8 编号，禁止跳项；绝不能空回或把思考写成正文，也不能只输出思考而不写正文。\n';
             prompt += 'thinking 只写分析、判断、计划和下一步，绝对不要写成心声、情绪独白、身体感受或第一人称抒情；thinking ≠ heart，heart 才是此刻的情绪/心理状态。禁止在 thinking 里写「我有点… / 心里一沉 / 突然觉得… / 好想… / 看着他…」这类句子。thinking 一律用中文写（即使角色是外国人），不要用英文分析。\n';
             prompt += 'thinking 与正文必须遵守同一套内置禁词/红线（称呼、油腻、命令、重复），出现就改掉。\n';
         prompt += '</think> 之后再按【对话规则】正常输出对话气泡；思考内容不会展示给对方。\n';
-        prompt += '顺序尽量为「<think>…</think> → 正文 → [heart:…]」：思维链在最前，正文在中间，心声在最后；不要重复输出 <think>。缺少 <think> 不影响正文，但绝不能空回或只输出标签。\n';
+        prompt += '顺序必须为「<think>…</think> → 正文 → [heart:…]」：思维链在最前，正文在中间，心声在最后；不要重复输出 <think>。绝不能空回或只输出标签。\n';
         prompt += '写完 </think> 后必须先输出真正的正文（含卡片、心愫、特殊格式），最后再输出 [heart:…]；绝不能停在思维链或只输出标签，也不允许空回。\n';
         } else {
             // 思维链关闭：明确禁止任何思考标记，避免模型把 [think] 当作口头禅漏进正文
@@ -2265,42 +2607,111 @@
     const typingAvatar = document.getElementById('typingAvatar');
     const typingStop = document.getElementById('typingStop');
 
-    // 头像点击（心声）用事件委托，避免每次整体重建消息列表后最后几条的消息头像点不动（安卓）
+    // 头像点击（心声）/ 双击（拍一拍）用事件委托，避免每次整体重建消息列表后最后几条的消息头像点不动（安卓）
     if (messageContainer) {
+        let __avLastId = null, __avLastTs = 0, __avSingleTimer = null;
         messageContainer.addEventListener('click', function (e) {
             const av = e.target && e.target.closest ? e.target.closest('.message-avatar') : null;
-            if (av && messageContainer.contains(av)) {
-                handleAvatarClick(e, av.dataset.msgId);
+            if (!av || !messageContainer.contains(av)) return;
+            const avId = av.dataset.msgId || '';
+            const now = Date.now();
+            if (avId && __avLastId === avId && now - __avLastTs < 330) {
+                // 双击头像：拍一拍
+                __avLastId = null; __avLastTs = 0;
+                if (__avSingleTimer) { clearTimeout(__avSingleTimer); __avSingleTimer = null; }
+                try {
+                    if (av.dataset.side === 'right') triggerUserPatSelf();
+                    else triggerUserPatChar();
+                } catch (err) {}
+                return;
             }
+            __avLastId = avId;
+            __avLastTs = now;
+            if (__avSingleTimer) clearTimeout(__avSingleTimer);
+            __avSingleTimer = setTimeout(function () {
+                __avSingleTimer = null;
+                __avLastId = null; __avLastTs = 0;
+                handleAvatarClick({ stopPropagation: function () { try { e.stopPropagation(); } catch (err) {} }, preventDefault: function () {} }, avId);
+            }, 260);
         });
     }
-    // 左滑引用也用事件委托：挂在容器上 1 组监听，而不是给每一行都加 3 个（历史多时滚动很卡）
+    // 右滑引用也用事件委托：挂在容器上 1 组监听，而不是给每一行都加 3 个（历史多时滚动很卡）
+    // 滑动时让消息气泡跟随手指移动，松手过阈值即引用，未过阈值回弹。
     (function () {
         if (!messageContainer) return;
-        let sx = null, sy = null, sid = null;
-        function reset() { sx = null; sy = null; sid = null; }
+        let sx = null, sy = null, sid = null, contentEl = null, dragging = false, swiped = false;
+        const MAX_DRAG = 92;
+        function clearTransform(smooth) {
+            if (!contentEl) return;
+            try {
+                contentEl.style.transition = smooth ? 'transform .18s cubic-bezier(.2,.9,.3,1)' : '';
+                contentEl.style.transform = '';
+            } catch (e) {}
+            if (smooth) {
+                const el = contentEl;
+                setTimeout(function () { try { if (el && !el.classList.contains('swipe-quote-active')) el.style.transition = ''; } catch (e) {} }, 200);
+            }
+        }
+        function reset(keepEl) {
+            const el = contentEl;
+            if (dragging || swiped) { try { if (el) { el.style.transition = 'transform .18s cubic-bezier(.2,.9,.3,1)'; el.style.transform = ''; } } catch (e) {} }
+            sx = null; sy = null; sid = null; dragging = false; swiped = false;
+            if (!keepEl) contentEl = null;
+        }
         messageContainer.addEventListener('touchstart', function (e) {
-            if (!e.touches || e.touches.length !== 1) { reset(); return; }
+            if (!e.touches || e.touches.length !== 1) { reset(false); return; }
             const row = e.target && e.target.closest ? e.target.closest('.message-row') : null;
-            if (!row || !messageContainer.contains(row)) { reset(); return; }
+            if (!row || !messageContainer.contains(row) || row.classList.contains('sys-notice') || row.classList.contains('centered') || row.classList.contains('recalled')) { reset(false); return; }
             sid = row.dataset.id || null;
+            contentEl = row.querySelector('.message-content');
             sx = e.touches[0].clientX;
             sy = e.touches[0].clientY;
+            dragging = false; swiped = false;
         }, { passive: true });
         messageContainer.addEventListener('touchmove', function (e) {
-            if (sx === null || !sid || !e.touches || e.touches.length !== 1) return;
+            if (sx === null || !sid || !contentEl || !e.touches || e.touches.length !== 1) return;
             const dx = e.touches[0].clientX - sx;
             const dy = e.touches[0].clientY - sy;
-            if (dx < -60 && Math.abs(dy) < Math.abs(dx) * 0.6) {
-                const rowId = sid;
-                reset();
-                const m = findMessageById(rowId);
-                if (!m || m.recalled) return;
-                setQuote(m.id, msgSwipeQuoteText(m));
+            if (Math.abs(dy) > Math.abs(dx) * 0.7) return;
+            if (dx > 6) {
+                dragging = true;
+                swiped = dx >= 56;
+                const offset = Math.min(MAX_DRAG, dx * 0.92);
+                try {
+                    contentEl.style.transition = 'none';
+                    contentEl.style.transform = 'translateX(' + offset.toFixed(1) + 'px)';
+                } catch (e) {}
+            } else if (dragging && dx <= 6) {
+                swiped = false;
+                try {
+                    const offset = Math.max(0, Math.min(MAX_DRAG, dx * 0.92));
+                    contentEl.style.transform = 'translateX(' + offset.toFixed(1) + 'px)';
+                } catch (e) {}
             }
         }, { passive: true });
-        messageContainer.addEventListener('touchend', reset, { passive: true });
-        messageContainer.addEventListener('touchcancel', reset, { passive: true });
+        function finish(e) {
+            if (sx === null || !sid) { reset(false); return; }
+            const rowId = sid;
+            const shouldQuote = swiped || dragging && (function () {
+                try { return parseFloat((contentEl && contentEl.style.transform || '').replace(/[^-\d.]/g, '')) >= 56; } catch (err) { return false; }
+            })();
+            const el = contentEl;
+            sx = null; sy = null; sid = null; dragging = false; swiped = false;
+            if (el) {
+                try {
+                    el.style.transition = 'transform .18s cubic-bezier(.2,.9,.3,1)';
+                    el.style.transform = '';
+                    setTimeout(function () { try { el.style.transition = ''; } catch (err) {} }, 200);
+                } catch (err) {}
+            }
+            contentEl = null;
+            if (!shouldQuote) return;
+            const m = findMessageById(rowId);
+            if (!m || m.recalled) return;
+            setQuote(m.id, msgSwipeQuoteText(m));
+        }
+        messageContainer.addEventListener('touchend', finish, { passive: true });
+        messageContainer.addEventListener('touchcancel', function () { reset(false); }, { passive: true });
     })();
     // 纳米助手：输入框换成可自适应的 textarea（仍然复用同一个 id / 值读写逻辑）
     if (isNanoChat) {
@@ -4891,14 +5302,18 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             const title = cardData.title || '转账';
             const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>';
             const returnIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 14 4 9 9 4"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+            const __doneFooter = function (txt) {
+                return '<div class="card-footer nano-card-footer" style="display:flex!important;align-items:center;width:100%;"><span class="card-footer-text nano-card-footer-text" style="display:inline-block!important;visibility:visible!important;opacity:1!important;">' + txt + '</span></div>';
+            };
             if (isResponse && st === 'received') {
-                return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + amount + '</div><div class="card-sub">已收下</div></div></div><div class="card-footer"><span class="card-footer-text">' + (cardData.responseSide === 'user' ? '你已收下' : '对方已收下') + '</span></div>';
+                return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + amount + '</div><div class="card-sub">已接收</div></div></div>' + __doneFooter('已接收');
             }
             if (isResponse && st === 'returned') {
-                return '<div class="card-main"><div class="icon-wrap">' + returnIcon + '</div><div><div class="card-title">' + amount + '</div><div class="card-sub">已退还</div></div></div><div class="card-footer"><span class="card-footer-text">' + (cardData.responseSide === 'user' ? '你已退还' : '对方已退还') + '</span></div>';
+                return '<div class="card-main"><div class="icon-wrap">' + returnIcon + '</div><div><div class="card-title">' + amount + '</div><div class="card-sub">已退还</div></div></div>' + __doneFooter('已退还');
             }
             const footerText = (st === 'pending') ? '已发出' : (st === 'received' ? '已接收' : '已退还');
             const footerBtn = (st === 'pending') ? '<span class="card-actions"><button class="card-btn" data-act="receive">接收</button><button class="card-btn return-btn" data-act="return">退还</button></span>' : '';
+            if (st !== 'pending') return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + amount + '</div><div class="card-sub">' + title + '</div></div></div>' + __doneFooter(footerText);
             return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + amount + '</div><div class="card-sub">' + title + '</div></div></div><div class="card-footer"><span class="card-footer-text">' + footerText + '</span>' + footerBtn + '</div>';
         } else if (cardData.cardType === 'gift') {
             const st = cardData.status || 'pending';
@@ -4907,14 +5322,18 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             const sub = cardData.sub || ('来自 ' + (cardData.from || '好友'));
             const icon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 12h18"/><path d="M12 8v13"/><path d="M12 8C12 8 10.5 3 8 3a2.5 2.5 0 0 0 0 5h4z"/><path d="M12 8c0 0 1.5-5 4-5a2.5 2.5 0 0 1 0 5h-4z"/></svg>';
             const returnIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 14 4 9 9 4"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
+            const __doneFooterG = function (txt) {
+                return '<div class="card-footer nano-card-footer" style="display:flex!important;align-items:center;width:100%;"><span class="card-footer-text nano-card-footer-text" style="display:inline-block!important;visibility:visible!important;opacity:1!important;">' + txt + '</span></div>';
+            };
             if (isResponse && st === 'received') {
-                return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + title + '</div><div class="card-sub">已查收</div></div></div><div class="card-footer"><span class="card-footer-text">' + (cardData.responseSide === 'user' ? '你已查收' : '对方已查收') + '</span></div>';
+                return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + title + '</div><div class="card-sub">已接收</div></div></div>' + __doneFooterG('已接收');
             }
             if (isResponse && st === 'returned') {
-                return '<div class="card-main"><div class="icon-wrap">' + returnIcon + '</div><div><div class="card-title">' + title + '</div><div class="card-sub">已拒收</div></div></div><div class="card-footer"><span class="card-footer-text">' + (cardData.responseSide === 'user' ? '你已拒收' : '对方已拒收') + '</span></div>';
+                return '<div class="card-main"><div class="icon-wrap">' + returnIcon + '</div><div><div class="card-title">' + title + '</div><div class="card-sub">已退还</div></div></div>' + __doneFooterG('已退还');
             }
-            const footerText = (st === 'pending') ? '已发出' : (st === 'received' ? '已收下' : '已拒收');
+            const footerText = (st === 'pending') ? '已发出' : (st === 'received' ? '已接收' : '已退还');
             const footerBtn = (st === 'pending') ? '<span class="card-actions"><button class="card-btn return-btn" data-act="return">拒收</button><button class="card-btn" data-act="receive">收下</button></span>' : '';
+            if (st !== 'pending') return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + title + '</div><div class="card-sub">' + sub + '</div></div></div>' + __doneFooterG(footerText);
             return '<div class="card-main"><div class="icon-wrap">' + icon + '</div><div><div class="card-title">' + title + '</div><div class="card-sub">' + sub + '</div></div></div><div class="card-footer"><span class="card-footer-text">' + footerText + '</span>' + footerBtn + '</div>';
        } else if (cardData.cardType === 'store') {
             const st = cardData.status || 'pending';
@@ -5588,6 +6007,84 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             }
         } catch (e) {}
     }
+    // Nano 稳定美化别名：只做「额外加 class」，旧类名全部保留兼容全局美化。
+    function decorateNanoAliases(root, recentOnly) {
+        if (!root) return;
+        try {
+            var isRowRoot = root.classList && root.classList.contains('message-row');
+            if (root.classList && root.classList.contains('chat-time-divider')) root.classList.add('nano-day-label');
+            var divs = isRowRoot ? [] : Array.prototype.slice.call(root.querySelectorAll('.chat-time-divider'));
+            divs.forEach(function (d) {
+                if (recentOnly && d.classList.contains('nano-day-label')) return;
+                d.classList.add('nano-day-label');
+            });
+            var allRows = isRowRoot ? [root] : Array.prototype.slice.call(root.querySelectorAll('.message-row'));
+            var rows = allRows;
+            if (recentOnly && !isRowRoot) {
+                // 追加消息时只处理新行 + 末尾 3 行（连发首/中/尾只会影响相邻行），避免长聊天每次全量扫描
+                var cut = Math.max(0, allRows.length - 3);
+                rows = allRows.filter(function (r, i) { return i >= cut || !r.classList.contains('nano-row'); });
+            }
+            rows.forEach(function (row) {
+                var isOut = row.classList.contains('right');
+                row.classList.remove('nano-row--head', 'nano-row--mid', 'nano-row--tail', 'nano-row--single');
+                row.classList.add('nano-row', isOut ? 'nano-row--out' : 'nano-row--in');
+                row.classList.toggle('nano-row--recalled', row.classList.contains('recalled'));
+                row.classList.toggle('nano-row--system', row.classList.contains('sys-notice') || row.classList.contains('centered'));
+                row.classList.toggle('nano-row--grouped', row.classList.contains('grouped-row'));
+                var isSys = row.classList.contains('sys-notice') || row.classList.contains('centered') || row.classList.contains('recalled');
+                var prev = row.previousElementSibling;
+                while (prev && !prev.classList.contains('message-row') && !prev.classList.contains('chat-time-divider')) prev = prev.previousElementSibling;
+                var next = row.nextElementSibling;
+                while (next && !next.classList.contains('message-row') && !next.classList.contains('chat-time-divider')) next = next.nextElementSibling;
+                var sideClass = isOut ? 'right' : 'left';
+                var samePrev = !isSys && prev && prev.classList.contains('message-row') && prev.classList.contains(sideClass) && !prev.classList.contains('sys-notice') && !prev.classList.contains('centered') && !prev.classList.contains('recalled');
+                var sameNext = !isSys && next && next.classList.contains('message-row') && next.classList.contains(sideClass) && !next.classList.contains('sys-notice') && !next.classList.contains('centered') && !next.classList.contains('recalled');
+                if (!samePrev && !sameNext) row.classList.add('nano-row--head', 'nano-row--tail', 'nano-row--single');
+                else if (!samePrev) row.classList.add('nano-row--head');
+                else if (!sameNext) row.classList.add('nano-row--tail');
+                else row.classList.add('nano-row--mid');
+                var av = row.querySelector('.message-avatar');
+                if (av) av.classList.add('nano-avatar', isOut ? 'nano-avatar--out' : 'nano-avatar--in');
+                var content = row.querySelector('.message-content');
+                if (content) content.classList.add('nano-message');
+                row.querySelectorAll('.bubble').forEach(function (b) {
+                    b.classList.add('nano-bubble', isOut ? 'nano-bubble--out' : 'nano-bubble--in');
+                    if (b.classList.contains('grouped')) b.classList.add('nano-bubble--grouped');
+                });
+                row.querySelectorAll('.bubble-card').forEach(function (c) {
+                    c.classList.add('nano-card');
+                    var types = ['transfer', 'gift', 'store', 'familycard', 'takeout', 'addfriend', 'friendSent', 'friendRec', 'invite', 'call', 'listen', 'offline', 'charSecretChat', 'couple', 'fanfic', 'travelInvite', 'travelReport', 'travelShare'];
+                    types.forEach(function (t) { if (c.classList.contains(t)) c.classList.add('nano-card--' + t); });
+                    var st = c.classList.contains('received') || c.classList.contains('returned') || c.classList.contains('accepted') || c.classList.contains('rejected') || c.classList.contains('claimed') || c.classList.contains('expired') || c.classList.contains('opened') ? 'done' : 'pending';
+                    c.classList.add('nano-card--' + st);
+                    if (c.classList.contains('received')) c.classList.add('nano-card--received');
+                    if (c.classList.contains('returned')) c.classList.add('nano-card--returned');
+                    if (c.classList.contains('accepted')) c.classList.add('nano-card--accepted');
+                    if (c.classList.contains('rejected')) c.classList.add('nano-card--rejected');
+                });
+                row.querySelectorAll('.card-footer').forEach(function (el) { el.classList.add('nano-card-footer'); });
+                row.querySelectorAll('.card-footer-text').forEach(function (el) { el.classList.add('nano-card-footer-text'); });
+                row.querySelectorAll('.card-actions').forEach(function (el) { el.classList.add('nano-card-actions'); });
+                row.querySelectorAll('.card-btn').forEach(function (el) {
+                    el.classList.add('nano-card-btn');
+                    if (el.dataset && el.dataset.act) el.classList.add('nano-card-btn--' + String(el.dataset.act).replace(/[^a-z0-9_-]/gi, ''));
+                });
+                row.querySelectorAll('.quote-block').forEach(function (el) { el.classList.add('nano-quote'); });
+                row.querySelectorAll('.quote-name').forEach(function (el) { el.classList.add('nano-quote-name'); });
+                row.querySelectorAll('.quote-text').forEach(function (el) { el.classList.add('nano-quote-text'); });
+                row.querySelectorAll('.voice-bubble').forEach(function (el) { el.classList.add('nano-voice'); });
+                row.querySelectorAll('.voice-line').forEach(function (el) { el.classList.add('nano-voice-line'); });
+                row.querySelectorAll('.image-bubble').forEach(function (el) { el.classList.add('nano-image'); });
+                row.querySelectorAll('.translation-text').forEach(function (el) { el.classList.add('nano-translation'); });
+                row.querySelectorAll('.recall-notice').forEach(function (el) { el.classList.add('nano-system-note'); });
+                if (row.querySelector('.message-content .think-wrap, .message-content .think-block, .message-content .nano-think-block')) {
+                    row.querySelectorAll('.message-content .think-wrap, .message-content .think-block, .message-content .nano-think-block').forEach(function (el) { el.classList.add('nano-think'); });
+                }
+            });
+        } catch (e) {}
+    }
+
     function createMessageRow(type, text, time, status, id, recalled, isCard, cardData, transcript, translation, quote, isVoice, voiceData, isImage, imageData, grouped, linkPreview) {
         if (type === 'think') {
             const thinkMsg = id ? findMessageById(id) : null;
@@ -6208,7 +6705,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             row.classList.add('nano-user-row');
         }
 
-        // 左滑直接引用：由 messageContainer 上的事件委托统一处理（不再逐行绑定）
+        try { decorateNanoAliases(row); } catch (e) {}
+        // 右滑直接引用：由 messageContainer 上的事件委托统一处理（不再逐行绑定）
         return row;
     }
 
@@ -7364,6 +7862,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             frag.appendChild(row);
         }
         messageContainer.appendChild(frag);
+        try { decorateNanoAliases(messageContainer); } catch (e) {}
         renderMsgIndex = null;
         // 同侧连发：最后一条带尾巴（tail-end），前面几条不带
         try {
@@ -7468,6 +7967,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                 r.classList.toggle('tail-end', !same);
             }
         } catch (e) {}
+        try { decorateNanoAliases(messageContainer, true); } catch (e) {}
         // 不再自动为撤回消息补翻译，避免打开聊天时额外触发 API。
         try {
             if (typingIndicator && typingIndicator.classList.contains('active')) {
@@ -10175,7 +10675,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             } catch (e) {}
             // 一次调用同时产出：思维链 + 心声 + 1~3 条气泡；必须和上下文强相关
             let cotOn = false;
-            try { const s = getChatSetting('cotEnabled', null); cotOn = (s === null || s === undefined) ? true : !!s; } catch (e) {}
+            try { cotOn = isOnlinePresetCotOn() || (function(){ const s = getChatSetting('cotEnabled', null); return (s === null || s === undefined) ? true : !!s; })(); } catch (e) {}
             let instr = '（现在没有对方的新消息。请你以角色身份，主动给对方发消息。）\n【硬性要求】\n';
             instr += '- 必须和你们【最近的聊天】强相关：接住上一次的话题、情绪或还没说完的事，或就你们最近聊过的内容/约定/共同经历发起；不要凭空另起无关话题。\n';
             instr += '- 严禁口水话与空话：禁止“在吗/在干嘛/吃了吗/睡了吗/忙不忙”“想你了”却没有下文这类没信息量的句子；禁止汇报与话题无关的日常流水账（上课/下课/写作业/做卷子/吃饭睡觉等）；禁止编造不存在的日程；禁止括号旁白；禁止复述设定或系统提示。\n';
@@ -11374,7 +11874,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             const beforeIds = {}; messages.forEach(function (m) { if (m && m.id) beforeIds[m.id] = 1; });
             // 思维链（开关开启才展示）
             let cotOn = false;
-            try { const s = getChatSetting('cotEnabled', null); cotOn = (s === null || s === undefined) ? true : !!s; } catch (e) {}
+            try { cotOn = isOnlinePresetCotOn() || (function(){ const s = getChatSetting('cotEnabled', null); return (s === null || s === undefined) ? true : !!s; })(); } catch (e) {}
             if (cotOn && obj.think && String(obj.think).trim()) addThinkMessage(String(obj.think).trim(), nowHHMM());
             const sendBubble = function (line) {
                 if (!addCharSaid(line)) addMessage('left', line, nowHHMM(), null, false, false, null, null, null, null);
@@ -14548,6 +15048,20 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
                     const __nnCur = NanoNickname.get(chatId) || NanoNickname.get(displayName || chatName) || (displayName || chatName || '');
                     __sys += '\n\n' + NanoNickname.promptBlock(displayName || chatName || '', __nnCur);
                 }
+                if (nudgeEnabled()) {
+                    var __nudgeMe = charPatDisplayName();
+                    var __nudgeUser = getUserPatDisplayName();
+                    var __nudgeUserSuf = nudgeUserSuffix();
+                    __sys += '\n\n【拍一拍（已开启）】\n'
+                        + '你的显示名：' + __nudgeMe + '；用户的显示名：' + __nudgeUser + '（名字优先用网名，没有网名才用本名）。\n'
+                        + '拍一拍显示格式：「A 拍了拍 B的<后缀>」（B 的后缀，没有后缀就不显示“的…”）。\n'
+                        + '你可以单独一行输出以下标记（系统会执行并隐藏标记，正文照常写）：\n'
+                        + '- [拍一拍]：你拍一拍用户（显示「' + __nudgeMe + ' 拍了拍 ' + __nudgeUser + '的xxx」）。\n'
+                        + '- [拍一拍我的后缀:xxx]：修改你自己的拍一拍后缀（也就是用户双击你头像时显示在“的”后面的内容，≤12字，自然有趣）。\n'
+                        + '- [拍一拍后缀:xxx]：修改用户的拍一拍后缀。'
+                        + (__nudgeUserSuf ? '' : '用户目前还没有设置自己的后缀，你可以在合适的时候随意帮 TA 设一个（≤12字）。')
+                        + '\n不要每轮都拍，只在想逗对方、提醒对方或气氛合适时偶尔用一次。';
+                }
             } catch (e) {}
             // 预设放最前：先读预设 → 人设及记忆 → 世界书最后核对
             if (__nanoCpTop) __sys = __nanoCpTop + '\n\n' + __sys;
@@ -16237,7 +16751,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         }
         // 思维链开关关闭时：仍然把思考内容从正文里删掉，但不展示思维区块
         const cotSavedP = getChatSetting('cotEnabled', null);
-        const cotOnP = (cotSavedP === null || cotSavedP === undefined) ? true : !!cotSavedP;
+        const cotOnP = isOnlinePresetCotOn() || ((cotSavedP === null || cotSavedP === undefined) ? true : !!cotSavedP);
         // 正文里没有思考标签时，用接口单独返回的 reasoning_content 兜底（推理模型常见）。
         const __standaloneThink = scrubBannedAck(cotOnP ? (roundThink || lastReplyReasoning || '') : '');
         pendingTurnThink = '';
@@ -16327,6 +16841,8 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         replyBody = settleWechatFromReplyText(replyBody);
         // 角色自己设置 / 更换网名：[网名:新网名]
         replyBody = settleOnlineNameFromReplyText(replyBody);
+        // 拍一拍：角色拍用户 / 修改双方拍一拍后缀
+        replyBody = settleNudgeFromReplyText(replyBody);
         // 不再为「一起听」表态单独补一次 API 调用：本轮主回复一次到位，
         // 没表态时让卡片保持 pending，等下一次正常回复再结算，避免一轮多次调用。
         if (replyBody.indexOf('[邀请一起听]') !== -1) {
@@ -18950,6 +19466,75 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         document.getElementById('iosAlert').classList.remove('active');
     });
 
+    // 卡片点击弹窗（捕获阶段统一处理，避免美化/其它委托提前拦截）：
+    // 点卡片本体 → 弹窗选择接受/退还；点卡片自带的 data-act 按钮 → 放行给原按钮逻辑（兼容旧美化）。
+    (function () {
+        var __cardClickTarget = messageContainer || messageScroll;
+        if (!__cardClickTarget) return;
+        __cardClickTarget.addEventListener('click', function (e) {
+            try {
+                if (e.target && e.target.closest && e.target.closest('.card-btn[data-act], .tk-bubble-btn[data-act]')) return;
+                if (isMultiSelect) return;
+                var card = e.target && e.target.closest ? e.target.closest('.bubble-card') : null;
+                if (!card) return;
+                var row = card.closest('.message-row');
+                if (!row) return;
+                var msg = messages.find(function (m) { return m.id === row.dataset.id; });
+                var spec = getCardActionSpec(msg);
+                if (!spec) return;
+                e.preventDefault();
+                e.stopPropagation();
+                openCardActionModal(msg, spec);
+            } catch (err) {}
+        }, true);
+    })();
+
+    function runCardAction(msg, act) {
+        if (!msg || !msg.cardData || !act) return;
+        const st = msg.cardData.status || 'pending';
+        if (st !== 'pending') return;
+        if (act === 'receive') receiveCard(msg);
+        else if (act === 'return') returnCard(msg);
+        else if (act === 'schedule-allow') allowScheduleChange(msg);
+        else if (act === 'schedule-deny') denyScheduleChange(msg);
+        else if (act === 'accept') acceptGroupInvite(msg);
+        else if (act === 'reject') rejectGroupInvite(msg);
+        else if (act === 'listen-accept') { setListenStatus(msg, 'accepted'); addSystemNotice('你接受了一起听邀请'); notifyListenAccepted(msg); }
+        else if (act === 'listen-reject') { setListenStatus(msg, 'rejected'); addSystemNotice('你婉拒了一起听邀请'); }
+        else if (act === 'offline-accept') {
+            msg.cardData.status = 'accepted';
+            try { renderMessages(); saveMessages(); } catch (e) {}
+            addSystemNotice('你同意了线下邀请');
+            setTimeout(function () { try { openOfflineFromChat(true, false); } catch (e) {} }, 320);
+        }
+        else if (act === 'offline-reject') {
+            msg.cardData.status = 'rejected';
+            try { renderMessages(); saveMessages(); } catch (e) {}
+            addSystemNotice('你拒绝了线下邀请');
+        }
+        else if (act === 'family-accept') acceptFamilyCard(msg);
+        else if (act === 'family-reject') rejectFamilyCard(msg);
+        else if (act === 'altfriend-accept') acceptAltFriend(msg);
+        else if (act === 'altfriend-reject') rejectAltFriend(msg);
+        else if (act === 'recfriend-accept') acceptRecommendFriend(msg);
+        else if (act === 'recfriend-reject') rejectRecommendFriend(msg);
+        else if (act === 'takeout-accept') acceptTakeout(msg);
+        else if (act === 'takeout-reject') rejectTakeout(msg);
+        else if (act === 'store-gift-confirm') confirmStoreGift(msg);
+        else if (act === 'store-gift-reject') rejectStoreGift(msg);
+        else if (act === 'store-buy-char') buyForChar(msg, 'share');
+        else if (act === 'store-pay-char') buyForChar(msg, 'pay');
+        else if (act === 'store-reject-char') rejectCharStore(msg);
+        else if (act === 'open-fanfic') {
+            var fanficUrl = 'fanfic-read.html?id=' + encodeURIComponent(msg.cardData.storyId || '');
+            try {
+                if (window.parent !== window) {
+                    window.parent.postMessage({ type: 'openFullscreen', url: fanficUrl, title: 'Fanfic', showBack: true, source: 'chat_inner' }, '*');
+                } else { location.href = fanficUrl; }
+            } catch (e) {}
+        }
+    }
+
     messageScroll.addEventListener('click', function(e) {
         // 点输入框上方的消息区：收起键盘，让底栏重新贴回屏幕底部
         if (document.documentElement.classList.contains('keyboard-open')) {
@@ -18964,57 +19549,7 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
             if (!row) return;
             const msg = messages.find(m => m.id === row.dataset.id);
             if (!msg || !msg.cardData) return;
-            const st = msg.cardData.status || 'pending';
-            if (st !== 'pending') return;
-            const act = actionBtn.dataset.act;
-            if (act === 'receive') receiveCard(msg);
-            else if (act === 'return') returnCard(msg);
-            else if (act === 'schedule-allow') allowScheduleChange(msg);
-            else if (act === 'schedule-deny') denyScheduleChange(msg);
-            else if (act === 'accept') acceptGroupInvite(msg);
-            else if (act === 'reject') rejectGroupInvite(msg);
-            else if (act === 'listen-accept') { setListenStatus(msg, 'accepted'); addSystemNotice('你接受了一起听邀请'); notifyListenAccepted(msg); }
-            else if (act === 'listen-reject') { setListenStatus(msg, 'rejected'); addSystemNotice('你婉拒了一起听邀请'); }
-            else if (act === 'offline-accept') {
-                msg.cardData.status = 'accepted';
-                try { renderMessages(); saveMessages(); } catch (e) {}
-                addSystemNotice('你同意了线下邀请');
-                setTimeout(function () { try { openOfflineFromChat(true, false); } catch (e) {} }, 320);
-            }
-            else if (act === 'offline-reject') {
-                msg.cardData.status = 'rejected';
-                try { renderMessages(); saveMessages(); } catch (e) {}
-                addSystemNotice('你拒绝了线下邀请');
-            }
-            else if (act === 'family-accept') acceptFamilyCard(msg);
-            else if (act === 'family-reject') rejectFamilyCard(msg);
-            else if (act === 'altfriend-accept') acceptAltFriend(msg);
-            else if (act === 'altfriend-reject') rejectAltFriend(msg);
-            else if (act === 'recfriend-accept') acceptRecommendFriend(msg);
-            else if (act === 'recfriend-reject') rejectRecommendFriend(msg);
-            else if (act === 'takeout-accept') acceptTakeout(msg);
-            else if (act === 'takeout-reject') rejectTakeout(msg);
-            else if (act === 'store-gift-confirm') confirmStoreGift(msg);
-            else if (act === 'store-gift-reject') rejectStoreGift(msg);
-            else if (act === 'store-buy-char') buyForChar(msg, 'share');
-            else if (act === 'store-pay-char') buyForChar(msg, 'pay');
-            else if (act === 'store-reject-char') rejectCharStore(msg);
-            else if (act === 'open-fanfic') {
-                var fanficUrl = 'fanfic-read.html?id=' + encodeURIComponent(msg.cardData.storyId || '');
-                try {
-                    if (window.parent !== window) {
-                        window.parent.postMessage({
-                            type: 'openFullscreen',
-                            url: fanficUrl,
-                            title: 'Fanfic',
-                            showBack: true,
-                            source: 'chat_inner'
-                        }, '*');
-                    } else {
-                        location.href = fanficUrl;
-                    }
-                } catch (e) {}
-            }
+            runCardAction(msg, actionBtn.dataset.act);
             return;
         }
         
@@ -19157,19 +19692,16 @@ if (callCard) {
             return;
         }
 
-        const card = e.target.closest('.bubble-card.transfer.left, .bubble-card.gift.left');
-        if (!card || card.classList.contains('claimed')) return;
-        const row = card.closest('.message-row');
-        if (!row) return;
-        const msg = messages.find(m => m.id === row.dataset.id);
-        if (!msg || !msg.cardData) return;
-        if (msg.cardData.status === 'pending') {
-            receiveCard(msg);
-        } else {
-            claimCard(msg);
-            renderMessages();
-            saveMessages();
-        }
+        // 点击待处理卡片：弹出「接受 / 退还」弹窗（卡片上自带的美化按钮仍由上面的 data-act 分支优先处理）
+        if (isMultiSelect) return;
+        const pendingCard = e.target.closest('.bubble-card');
+        if (!pendingCard) return;
+        const pRow = pendingCard.closest('.message-row');
+        if (!pRow) return;
+        const pMsg = messages.find(m => m.id === pRow.dataset.id);
+        const spec = getCardActionSpec(pMsg);
+        if (!spec) return;
+        openCardActionModal(pMsg, spec);
     });
 
     sendBtn.addEventListener('click', function() {
@@ -21085,9 +21617,27 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
         // 角色库必须先读（决定当前角色）；表情包只有打开表情面板才用得到，
         // 放到后台加载，别再让首屏消息等表情数据。
         getEmojiData().catch(function () {});
-        try { await loadAllCharactersFromDB(); } catch (e) {}
+        // 先只查当前角色，首屏不再等待整库 getAll；完整角色库稍后在后台补读
+        let __quickCharLoaded = false;
+        try {
+            const __quickKey = isNanoChat ? (chatId || 'nano_ai') : chatId;
+            const __quickChar = await loadCharacterByIdFromDB(__quickKey);
+            if (__quickChar) {
+                allCharacters = [__quickChar];
+                __quickCharLoaded = true;
+            }
+        } catch (e) {}
+        if (!__quickCharLoaded) {
+            try { await loadAllCharactersFromDB(); } catch (e) {}
+        }
         setupCharacter();
         try { pushPeekPersona(); } catch (e) {}
+        // 后台补读完整角色库，供社交/朋友圈/角色联动等功能使用，不影响首屏打开速度
+        if (__quickCharLoaded) {
+            setTimeout(function () {
+                loadAllCharactersFromDB().catch(function () {});
+            }, 1800);
+        }
 
         // 长期记忆改为后台预读：消息先画出来，第一轮回复前再等它（callApi 会 await）。
         __memHintsPromise = refreshMemoryHints().catch(function () {});
@@ -21120,6 +21670,7 @@ if (data.type === 'NANO_VOICE_CALL_CARD' || data.type === 'NANO_VIDEO_CALL_CARD'
             try { consumeNanoPrefill(); } catch (e) {}
             window.__nanoChatReady = true;
             window.__nanoChatReadyChat = String(chatId || '');
+            try { window.dispatchEvent(new Event('nano-chat-ready')); } catch (e) {}
             // 上次生图还没完成就离开的占位气泡：这次打开继续在后台加载。
             try { resumePendingImages(); } catch (e) {}
             // 消息已经渲染完成就通知外层收起「正在打开…」，

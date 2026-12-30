@@ -271,6 +271,8 @@
     const avatarPlaceholder = document.getElementById('avatarPlaceholder');
     const avatarPreview = document.getElementById('avatarPreview');
     const inputName = document.getElementById('inputName');
+    const inputNickname = document.getElementById('inputNickname');
+    const inputSignature = document.getElementById('inputSignature');
     const inputWechat = document.getElementById('inputWechat');
     const inputGender = document.getElementById('inputGender');
     const inputNationality = document.getElementById('inputNationality');
@@ -315,7 +317,7 @@
             if (!m || !m.id) return;
             const id = String(m.id);
             if (seenId[id]) return;
-            const sig = [m.name || '', m.wechat || '', m.gender || '', m.setting || ''].join('\u0001');
+            const sig = [m.name || '', m.nickname || '', m.signature || '', m.wechat || '', m.gender || '', m.setting || ''].join('\u0001');
             if (seenSig[sig]) {
                 if (id === currentId) {
                     const idx = out.findIndex(function (x) { return String(x.id) === String(seenSig[sig]); });
@@ -509,6 +511,8 @@
             if (useMaskBtn) useMaskBtn.style.display = (String(item.id) === String(data.currentMaskId)) ? 'none' : 'block';
             tempAvatar = '';
             inputName.value = item.name || '';
+            if (inputNickname) inputNickname.value = item.nickname || '';
+            if (inputSignature) inputSignature.value = item.signature || item.caption || '';
             inputWechat.value = item.wechat || '';
             inputGender.value = item.gender || '女';
             if (inputNationality) inputNationality.value = item.nationality || '中国';
@@ -526,6 +530,8 @@
             if (useMaskBtn) useMaskBtn.style.display = 'none';
             tempAvatar = '';
             inputName.value = '';
+            if (inputNickname) inputNickname.value = '';
+            if (inputSignature) inputSignature.value = '';
             inputWechat.value = '';
             inputGender.value = '女';
             if (inputNationality) inputNationality.value = '中国';
@@ -632,6 +638,8 @@
     // ===== 保存人设 =====
     async function saveMask() {
         const name = inputName.value.trim() || '未命名';
+        const nickname = (inputNickname && inputNickname.value.trim()) || '';
+        const signature = (inputSignature && inputSignature.value.trim()) || '';
         const wechat = inputWechat.value.trim() || '未设置';
         const gender = inputGender.value;
         const nationality = (inputNationality && inputNationality.value.trim()) || '中国';
@@ -642,11 +650,11 @@
         if (maskId) {
             const idx = data.masks.findIndex(m => m.id === maskId);
             if (idx > -1) {
-                data.masks[idx] = { ...data.masks[idx], name, wechat, gender, nationality, setting };
+                data.masks[idx] = { ...data.masks[idx], name, nickname, signature, caption: signature, wechat, gender, nationality, setting };
             }
         } else {
             maskId = 'm' + Date.now();
-            data.masks.push({ id: maskId, name, wechat, gender, nationality, setting });
+            data.masks.push({ id: maskId, name, nickname, signature, caption: signature, wechat, gender, nationality, setting });
             if (!data.currentMaskId) data.currentMaskId = maskId;
         }
 
@@ -754,6 +762,9 @@
                 const mask = {
                     id: id,
                     name: nano.name || '未命名',
+                    nickname: nano.nickname || '',
+                    signature: nano.signature || nano.caption || '',
+                    caption: nano.signature || nano.caption || '',
                     wechat: '未设置',
                     gender: nano.gender || '其他',
                     nationality: nano.nationality || '中国',
@@ -889,6 +900,8 @@
             const mask = {
                 id: editingId || ('draft_' + Date.now()),
                 name: inputName.value.trim() || '未命名',
+                nickname: (inputNickname && inputNickname.value.trim()) || '',
+                signature: (inputSignature && inputSignature.value.trim()) || '',
                 gender: inputGender.value || '',
                 nationality: (inputNationality && inputNationality.value.trim()) || '中国',
                 avatar: tempAvatar || '',

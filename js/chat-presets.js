@@ -444,6 +444,10 @@
       frequencyPenalty: numOrBlank(p.frequencyPenalty != null ? p.frequencyPenalty : p.frequency_penalty),
       presencePenalty: numOrBlank(p.presencePenalty != null ? p.presencePenalty : p.presence_penalty),
       stop: Array.isArray(p.stop) ? p.stop.join('\n') : str(p.stop),
+      // Nano 专用预设项（留空则跟随线上/线下设置；填了则预设优先）
+      wordCount: numOrBlank(p.wordCount != null ? p.wordCount : p.nanoWordCount),
+      person: str(p.person != null ? p.person : p.nanoPerson).trim(),
+      cot: str(p.cot != null ? p.cot : p.nanoCot),
       blocks: Array.isArray(p.blocks) ? p.blocks.map(normalizeBlock).filter(Boolean) : [],
       regexEnabled: p.regexEnabled !== false,
       regexScripts: regexScripts
@@ -556,6 +560,19 @@
     return out.join('\n\n');
   }
 
+  // 提取 Nano 专用预设覆盖值：只返回预设里真正填写的项（留空=跟随设置）。
+  function getNanoOverrides(p, ctx) {
+    var out = {};
+    if (!p) return out;
+    var wc = parseInt(p.wordCount, 10);
+    if (isFinite(wc) && wc > 0) out.wordCount = Math.max(100, Math.min(50000, wc));
+    var per = str(p.person).trim();
+    if (per && /^(auto|first|second|third)$/i.test(per)) out.person = per.toLowerCase();
+    var cot = renderText(str(p.cot), ctx || {}).trim();
+    if (cot) out.cot = cot;
+    return out;
+  }
+
   function buildBlock(p, mode, ctx) {
     if (!p) return '';
     var name = p.name || '自定义预设';
@@ -565,6 +582,21 @@
     var compiled = compileBlocks(p, ctx);
     if (compiled) {
       parts.push('【酒馆预设 · ' + name + ' · Prompt 块】\n' + compiled);
+    }
+    var ov = getNanoOverrides(p, ctx);
+    var nanoParts = [];
+    if (ov.wordCount) {
+      nanoParts.push('目标字数（预设优先，覆盖设置）：本次回复正文不少于约 ' + ov.wordCount + ' 字、目标 ' + ov.wordCount + ' 字；必须写满后再收尾，不得只写几百字就停下或省略。');
+    }
+    if (ov.person) {
+      var pm = { auto: '由模型根据上下文自然决定', first: '第一人称（我）', second: '第二人称（你）', third: '第三人称（他/她/角色名）' };
+      nanoParts.push('人称要求（预设优先，覆盖设置）：' + (pm[ov.person] || pm.auto) + '。');
+    }
+    if (ov.cot) {
+      nanoParts.push('思维链：已由本预设覆盖配置（详见系统提示中的思维链预设段落，必须严格按它逐项读取并输出 <think>）。');
+    }
+    if (nanoParts.length) {
+      parts.push('【Nano 专用预设 · ' + name + ' · 覆盖线上/线下设置】\n' + nanoParts.join('\n'));
     }
     return parts.join('\n\n');
   }
@@ -681,7 +713,10 @@
       frequencyPenalty: numOrBlank(src.frequency_penalty != null ? src.frequency_penalty : src.frequencyPenalty),
       presencePenalty: numOrBlank(src.presence_penalty != null ? src.presence_penalty : src.presencePenalty),
       maxTokens: numOrBlank(src.openai_max_tokens != null ? src.openai_max_tokens : (src.max_tokens != null ? src.max_tokens : src.max_completion_tokens)),
-      stop: Array.isArray(src.stop) ? src.stop.join('\n') : str(src.stop)
+      stop: Array.isArray(src.stop) ? src.stop.join('\n') : str(src.stop),
+      wordCount: numOrBlank(src.nanoWordCount != null ? src.nanoWordCount : src.wordCount),
+      person: str(src.nanoPerson != null ? src.nanoPerson : (src.person || '')).trim(),
+      cot: str(src.nanoCot != null ? src.nanoCot : (src.cot || ''))
     };
     return normalize(Object.assign({ name: baseName || '酒馆预设', online: true, offline: true, st: true, blocks: blocks, regexEnabled: true, regexScripts: regexScripts }, params));
   }
@@ -717,7 +752,10 @@
       openai_max_tokens: p.maxTokens === '' ? 300 : Number(p.maxTokens),
       max_tokens: p.maxTokens === '' ? 300 : Number(p.maxTokens),
       prompts: prompts,
-      prompt_order: [{ character_id: 100000, order: order }]
+      prompt_order: [{ character_id: 100000, order: order }],
+      nanoWordCount: p.wordCount === '' ? '' : Number(p.wordCount),
+      nanoPerson: p.person || '',
+      nanoCot: p.cot || ''
     };
     if (str(p.stop).trim()) out.stop = parseStop(p.stop);
     if (p.regexScripts && p.regexScripts.length) {
@@ -1121,6 +1159,7 @@
     buildPost: buildPost,
     parseStop: parseStop,
     getParams: getParams,
+    getNanoOverrides: getNanoOverrides,
     isSillyTavernPreset: isSillyTavernPreset,
     fromSillyTavern: fromSillyTavern,
     toSillyTavern: toSillyTavern,

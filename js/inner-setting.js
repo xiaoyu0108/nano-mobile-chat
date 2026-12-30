@@ -1998,6 +1998,59 @@
         }
     });
 
+    // ===== 拍一拍设置 =====
+    (function setupNudgeSetting() {
+        var nudgeToggle = document.getElementById('nudgeToggle');
+        var nudgeStatus = document.getElementById('nudgeStatus');
+        var userItem = document.getElementById('nudgeUserSuffixItem');
+        var charItem = document.getElementById('nudgeCharSuffixItem');
+        var userPrev = document.getElementById('nudgeUserSuffixPreview');
+        var charPrev = document.getElementById('nudgeCharSuffixPreview');
+        if (!nudgeToggle) return;
+        function suffixVal(key) {
+            var v = getSetting(key, '');
+            return String(v == null ? '' : v).trim();
+        }
+        function refreshNudgeUI() {
+            var on = !!getSetting('nudgeEnabled', false);
+            nudgeToggle.checked = on;
+            if (nudgeStatus) nudgeStatus.textContent = on ? '开启' : '关闭';
+            if (userItem) userItem.style.display = on ? 'flex' : 'none';
+            if (charItem) charItem.style.display = on ? 'flex' : 'none';
+            var us = suffixVal('nudgeUserSuffix'), cs = suffixVal('nudgeCharSuffix');
+            if (userPrev) userPrev.textContent = us || '未设置';
+            if (charPrev) charPrev.textContent = cs || '未设置';
+        }
+        function askSuffix(title, cur) {
+            var v = window.prompt(title + '（留空清除，最多30字）', cur || '');
+            if (v === null) return null;
+            return String(v).trim().slice(0, 30);
+        }
+        nudgeToggle.addEventListener('change', function () {
+            var on = !!this.checked;
+            setSetting('nudgeEnabled', on);
+            refreshNudgeUI();
+            try { if (window.parent !== window) window.parent.postMessage({ type: 'nudgeChanged', chatId: chatId }, '*'); } catch (e) {}
+        });
+        if (userItem) userItem.addEventListener('click', function () {
+            var cur = suffixVal('nudgeUserSuffix');
+            var v = askSuffix('设置我的拍一拍后缀（显示为「TA 拍了拍 你的名字的xxx」）', cur);
+            if (v === null) return;
+            setSetting('nudgeUserSuffix', v);
+            refreshNudgeUI();
+            try { if (window.parent !== window) window.parent.postMessage({ type: 'nudgeChanged', chatId: chatId }, '*'); } catch (e) {}
+        });
+        if (charItem) charItem.addEventListener('click', function () {
+            var cur = suffixVal('nudgeCharSuffix');
+            var v = askSuffix('设置 TA 的拍一拍后缀（显示为「你的名字 拍了拍 TA的xxx」）', cur);
+            if (v === null) return;
+            setSetting('nudgeCharSuffix', v);
+            refreshNudgeUI();
+            try { if (window.parent !== window) window.parent.postMessage({ type: 'nudgeChanged', chatId: chatId }, '*'); } catch (e) {}
+        });
+        refreshNudgeUI();
+    })();
+
     // 译文模式：独立气泡 / 与原文同一气泡
     var transToggle = document.getElementById('transSeparateToggle');
     var transStatus = document.getElementById('transStatus');

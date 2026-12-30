@@ -399,8 +399,8 @@
             });
             if (mask) {
                 currentUser.name = mask.name || currentUser.name;
-                currentUser.nick = mask.name || currentUser.nick;
-                currentUser.initial = currentUser.name.charAt(0);
+                currentUser.nick = mask.nickname || mask.name || currentUser.nick;
+                currentUser.initial = String(currentUser.nick || currentUser.name).charAt(0);
                 if (mask.avatar && mask.avatar.trim() !== '') {
                     currentUser.avatar = mask.avatar;
                     return;
@@ -497,6 +497,50 @@
     window.addEventListener('resize', applyChatInsets);
     window.addEventListener('orientationchange', function(){ setTimeout(applyChatInsets, 300); });
     try { if (window.visualViewport) window.visualViewport.addEventListener('resize', applyChatInsets); } catch (e) {}
+
+    // ===== 拍一拍 =====
+    function nudgeGet(key, def){
+        try {
+            var raw = localStorage.getItem('chat_setting_' + key + '_' + chatId);
+            if (raw === null) return def;
+            try { return JSON.parse(raw); } catch(e){ return raw; }
+        } catch(e){ return def; }
+    }
+    function nudgeSet(key, val){
+        try { localStorage.setItem('chat_setting_' + key + '_' + chatId, JSON.stringify(val)); } catch(e){}
+    }
+    function nudgeEnabled(){ return nudgeGet('nudgeEnabled', false) === true; }
+    function nudgeUserSuffix(){ return String(nudgeGet('nudgeUserSuffix', '') || '').trim().slice(0, 30); }
+    function nudgeCharSuffix(){ return String(nudgeGet('nudgeCharSuffix', '') || '').trim().slice(0, 30); }
+    function groupUserPatName(){
+        var m = currentMaskData;
+        try { var fresh = getCurrentMask(); if (fresh) m = fresh; } catch(e){}
+        var nm = (m && (m.nickname || m.name)) || settings.myNick || (currentUser && (currentUser.nick || currentUser.name)) || '你';
+        return String(nm || '你').trim() || '你';
+    }
+    function groupMemberPatName(who){
+        if (!who) return '成员';
+        if (who.id === 'me') return groupUserPatName();
+        var nm = '';
+        try { if (window.NanoNickname) nm = NanoNickname.get(who.id) || NanoNickname.get(who.name) || ''; } catch(e){}
+        if (!nm) nm = who.nick || who.name || '';
+        return String(nm || '成员').trim() || '成员';
+    }
+    function doGroupNudge(target){
+        if (!nudgeEnabled()) return false;
+        var actor = groupUserPatName();
+        var isSelf = !target || target.id === 'me';
+        var text;
+        if (isSelf) {
+            var us = nudgeUserSuffix();
+            text = actor + ' 拍了拍自己' + (us ? ('的' + us) : '');
+        } else {
+            var name = groupMemberPatName(target);
+            var cs = nudgeCharSuffix();
+            text = actor + ' 拍了拍 ' + name + (cs ? ('的' + cs) : '');
+        }
+        try { pushTip(text); return true; } catch(e){ return false; }
+    }
 
     function getMember(id){
         if (!id) return null;
@@ -624,10 +668,28 @@
         avatar.style.background = who.bg || '#8e8e93';
         if (who.avatar) avatar.innerHTML = '<img src="' + who.avatar + '">';
         else avatar.textContent = who.initial || (who.nick||who.name||'?').charAt(0);
-        if (m.type === 'left' && who.id && who.id !== 'me') {
-            avatar.style.cursor = 'pointer';
-            avatar.addEventListener('click', function(e){ e.stopPropagation(); openMemberProfile(who); });
-        }
+        avatar.style.cursor = 'pointer';
+        (function(){
+            var lastTs = 0, singleTimer = null;
+            avatar.addEventListener('click', function(e){
+                e.stopPropagation();
+                var now = Date.now();
+                if (now - lastTs < 330) {
+                    lastTs = 0;
+                    if (singleTimer) { clearTimeout(singleTimer); singleTimer = null; }
+                    try { doGroupNudge(who); } catch (err) {}
+                    return;
+                }
+                lastTs = now;
+                if (singleTimer) clearTimeout(singleTimer);
+                if (who && who.id && who.id !== 'me') {
+                    singleTimer = setTimeout(function(){
+                        singleTimer = null; lastTs = 0;
+                        try { openMemberProfile(who); } catch (err) {}
+                    }, 260);
+                }
+            });
+        })();
         row.appendChild(avatar);
 
         var content = document.createElement('div');
@@ -1891,7 +1953,14 @@
         return n.indexOf('香港') > -1 || n.indexOf('澳门') > -1 || n.indexOf('澳門') > -1;
     }
     function buildGroupSystemPrompt(){
-        var user = (currentMaskData && currentMaskData.name) ? currentMaskData.name : (settings.myNick || '你');
+        try {
+            var __freshMaskNow = getCurrentMask();
+            if (__freshMaskNow) {
+                currentMaskData = __freshMaskNow;
+                currentUser.nick = __freshMaskNow.nickname || __freshMaskNow.name || currentUser.nick;
+            }
+        } catch (e) {}
+        var user = (currentMaskData && (currentMaskData.nickname || currentMaskData.name)) ? (currentMaskData.nickname || currentMaskData.name) : (settings.myNick || '你');
         var memberIds = group.members.map(function(m){ return m.id; });
         var wb = buildGroupWorldbook(memberIds);
 
@@ -1993,12 +2062,22 @@
 
         prompt += '\n【用户人设 · 必须读取】\n';
         prompt += '用户是「' + user + '」。';
+        var __uReal = currentMaskData && currentMaskData.name ? String(currentMaskData.name).trim() : '';
+        var __uNick = currentMaskData && currentMaskData.nickname ? String(currentMaskData.nickname).trim() : '';
+        var __uSig = currentMaskData ? String(currentMaskData.signature || currentMaskData.caption || '').trim() : '';
+        if (__uReal && __uReal !== user) prompt += '（本名：' + __uReal + '）';
+        prompt += '\n';
+        if (__uNick) prompt += '网名：' + __uNick + '（优先用网名称呼/显示，本名也知道）\n';
+        if (__uSig) prompt += '个签：' + __uSig + '\n';
         if (currentMaskData && currentMaskData.setting && String(currentMaskData.setting).trim()) {
-            prompt += '\n' + String(currentMaskData.setting).trim() + '\n';
+            prompt += String(currentMaskData.setting).trim() + '\n';
         } else {
             prompt += '（暂无详细设定，按其发言自然回应）\n';
         }
         prompt += '称呼用户时用名字或符合关系的自然称呼，不要用泛称。\n';
+        if (nudgeEnabled()) {
+            prompt += '\n【拍一拍（群聊已开启）】你可以单独一行输出 [拍一拍] 来拍一拍用户（系统会显示「你的显示名 拍了拍 ' + user + '的<用户后缀>」）；用户也会双击群成员头像拍一拍。不要每轮都用。\n';
+        }
 
         if (userLeft) {
             prompt += '\n【旁观模式 · 用户已退出本群】\n';
@@ -2950,6 +3029,10 @@
     function processGroupReply(reply){
         var body = cleanGroupReplyText(reply);
         if (!body) return;
+        if (nudgeEnabled()) {
+            body = body.replace(/[\[【]\s*(?:拍一拍我的后缀|我的拍一拍后缀)\s*[:：]\s*([^\]】\n]{0,30})\s*[\]】]/g, function(m, v){ nudgeSet('nudgeCharSuffix', String(v || '').trim().slice(0, 30)); return ''; });
+            body = body.replace(/[\[【]\s*(?:拍一拍后缀|拍一拍对方后缀|对方拍一拍后缀)\s*[:：]\s*([^\]】\n]{0,30})\s*[\]】]/g, function(m, v){ nudgeSet('nudgeUserSuffix', String(v || '').trim().slice(0, 30)); return ''; });
+        }
         var lines = body.split(/\n+/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length > 0; });
         var timeStr = nowTime();
         var lastMember = null;
@@ -2986,6 +3069,21 @@
                 if (tag.kind === 'friendreq') { setTimeout(function(){ requestFriendFromGroup(member); }, i * 450 + ti * 180); return; }
                 setTimeout(function(){ handleGroupTag(member, tag, timeStr); }, i * 450 + ti * 180);
             });
+
+            if (nudgeEnabled() && /[\[【]\s*拍一拍(?:\s*[:：][^\]】\n]*)?\s*[\]】]/.test(text)) {
+                var __patSuffix = '';
+                text = text.replace(/[\[【]\s*拍一拍(?:\s*[:：]\s*([^\]】\n]{0,30}))?\s*[\]】]/g, function(m, v){
+                    if (v != null) __patSuffix = String(v || '').trim().slice(0, 30);
+                    return '';
+                }).trim();
+                var __us = __patSuffix || nudgeUserSuffix();
+                if (__patSuffix) nudgeSet('nudgeUserSuffix', __patSuffix);
+                (function(patText){
+                    setTimeout(function(){
+                        try { pushTip(patText); } catch (e) {}
+                    }, i * 450 + 200);
+                })(groupMemberPatName(member) + ' 拍了拍 ' + groupUserPatName() + (__us ? ('的' + __us) : ''));
+            }
 
             var translation = null;
             var sep = text.indexOf('||');

@@ -7,7 +7,7 @@
 <title>对话预设</title>
 <link rel="icon" href="../icons/icon-bunny-192.png">
 <script>window.__NANO_FONT_ONLY = true;</script>
-<script src="../js/appearance.js?v=20261226b"></script>
+<script src="../js/appearance.js?v=20261230e"></script>
 <link rel="stylesheet" href="../css/settings.css?v=20261222a">
 <link rel="stylesheet" href="../css/account.css?v=20261222a">
 <style>
@@ -176,6 +176,9 @@
           <button class="cp-icon-btn sm" type="button" id="cpTavernTpl" title="套用酒馆标准 Prompt 模板" aria-label="套用酒馆标准 Prompt 模板">
             <svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
           </button>
+          <button class="cp-icon-btn sm" type="button" id="cpNanoTpl" title="套用 Nano 专用 Prompt 模板" aria-label="套用 Nano 专用 Prompt 模板">
+            <svg viewBox="0 0 24 24"><path d="M12 2l2.6 6.4L21 11l-6.4 2.6L12 20l-2.6-6.4L3 11l6.4-2.6z"/></svg>
+          </button>
           <button class="cp-icon-btn sm" type="button" id="cpAddPlaceholder" title="添加占位块" aria-label="添加占位块">
             <svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z"/></svg>
           </button>
@@ -206,6 +209,25 @@
 
       <label class="cp-label mt" for="cpPost">末尾强指令 <span style="font-weight:400;color:#9a8a8c;font-size:11px">· 拼在最后面的强化指令（格式/输出要求/越狱）</span></label>
       <textarea class="cp-textarea" id="cpPost"></textarea>
+
+      <details open style="margin-top:18px;border:1px solid #eeeef0;border-radius:12px;padding:10px 12px;background:#fafafa">
+        <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#333">Nano 专用设置（可选 · 填了优先于线上/线下设置，留空则跟随设置）</summary>
+        <div style="font-size:11px;color:#8a8a90;line-height:1.7;margin:8px 0 10px">
+          酒馆预设仍然兼容；这三项是 Nano 专用覆盖项。比如预设里写了字数 / 人称 / 思维链，就和聊天设置里的不一致时以预设为准；留空则读取线上线下的设置。
+        </div>
+        <label class="cp-label" for="cpWordCount">目标字数（正文硬性要求；留空跟随线下设置）</label>
+        <input class="cp-input" id="cpWordCount" type="number" min="100" max="50000" step="100" placeholder="例如 3000（留空跟随设置）" style="margin-bottom:10px">
+        <label class="cp-label" for="cpPerson">人称（留空跟随设置）</label>
+        <select class="cp-control" id="cpPerson" style="margin-bottom:10px">
+          <option value="">跟随线上/线下设置</option>
+          <option value="auto">自动（由模型决定）</option>
+          <option value="first">第一人称</option>
+          <option value="second">第二人称</option>
+          <option value="third">第三人称</option>
+        </select>
+        <label class="cp-label" for="cpCot">思维链 COT（填了则强制启用并覆盖设置里的思维链；留空跟随设置）</label>
+        <textarea class="cp-textarea" id="cpCot" placeholder="例如：1. 先读内置提示词与预设… 2. 再读人设… 3. 再读记忆… 4. 再读世界书… 5. 最后落笔。可用 {{char}} {{user}}"></textarea>
+      </details>
 
       <details style="margin-top:18px;border:1px solid #eeeef0;border-radius:12px;padding:10px 12px;background:#fafafa">
         <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#333">高级生成参数（一般不用改，留空跟随 API 默认）</summary>
@@ -242,8 +264,8 @@
 </div>
 <div class="cp-toast" id="cpToast"></div>
 
-<script src="../js/chat-presets.js?v=20261223g"></script>
+<script src="../js/chat-presets.js?v=20261230c"></script>
 <script src="../js/nano-export.js?v=20261222a"></script>
-<script src="../js/chat-presets-page.js?v=20261222a"></script>
+<script src="../js/chat-presets-page.js?v=20261230c"></script>
 </body>
 </html>

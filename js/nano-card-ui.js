@@ -202,6 +202,14 @@
         return '<div class="card-hint">' + esc(text) + '</div>';
     }
 
+    // 已接收 / 已退还：卡片底部固定显示一行结果（内联样式确保任何美化主题都不会隐藏）
+    function resultFoot(text) {
+        if (!text) return '';
+        return '<div class="card-footer nano-card-footer card-result-footer" style="display:flex!important;align-items:center;width:100%;">' +
+            '<span class="card-footer-text nano-card-footer-text" style="display:inline-block!important;visibility:visible!important;opacity:1!important;">' +
+            esc(text) + '</span></div>';
+    }
+
     // 物流进度：按「下单时间 + 预计天数」推算，礼物 / 商城订单共用
     function shipState(cd) {
         var eta = Math.max(1, Number(cd && cd.etaDays) || 3);
@@ -300,7 +308,9 @@
             else if (st === 'returned') { headText = side === 'right' ? '对方已退还' : '已退还'; headIcon = 'x'; }
             else if (side === 'right') { headText = '转账已发出'; headIcon = 'clock'; }
             var foot = '';
-            if (!isResponse && st !== 'received' && st !== 'returned') {
+            if (st === 'received') foot = resultFoot('已接收');
+            else if (st === 'returned') foot = resultFoot('已退还');
+            else if (!isResponse) {
                 foot = side === 'right' ? statusFoot('等待对方接收') : actions([['退还', 'return', false], ['接收', 'receive', true]]);
             }
             var transferNote = String(cd.note || (cd.title && cd.title !== '转账' ? cd.title : '')).trim();
@@ -321,7 +331,9 @@
             var gIcon = st === 'pending' ? (side === 'left' ? 'gift' : 'clock') : 'checkCircle';
             if (st === 'returned') gIcon = 'x';
             var gFoot = '';
-            if (st !== 'received' && st !== 'returned') {
+            if (st === 'received') gFoot = resultFoot('已接收');
+            else if (st === 'returned') gFoot = resultFoot('已退还');
+            else {
                 gFoot = side === 'right' ? statusFoot('等待对方收下或拒收') : actions([['拒收', 'return', false], ['收下', 'receive', true]]);
             }
             var giftSub = cd.amount
