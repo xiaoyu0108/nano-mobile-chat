@@ -2051,6 +2051,110 @@
         refreshNudgeUI();
     })();
 
+    // ===== 角色成长设置（随真实生日/周年长大） =====
+    (function setupGrowAgeSetting() {
+        var toggle = document.getElementById('growAgeToggle');
+        if (!toggle) return;
+        var status = document.getElementById('growAgeStatus');
+        var ageItem = document.getElementById('growAgeAgeItem');
+        var bdayItem = document.getElementById('growAgeBirthdayItem');
+        var agePrev = document.getElementById('growAgeAgePreview');
+        var bdayPrev = document.getElementById('growAgeBirthdayPreview');
+        var charSettingText = '';
+        function AG() { return window.NanoAgeGrowth || null; }
+        function refresh() {
+            var g = AG();
+            var cfg = g ? g.getConfig(chatId) : { enabled: !!getSetting('growAgeEnabled', false), baseAge: parseInt(getSetting('growAgeBaseAge', 0), 10) || 0, birthday: String(getSetting('growAgeBirthday', '') || '') };
+            var on = !!cfg.enabled;
+            toggle.checked = on;
+            if (status) status.textContent = on ? '开启' : '关闭';
+            if (ageItem) ageItem.style.display = on ? 'flex' : 'none';
+            if (bdayItem) bdayItem.style.display = on ? 'flex' : 'none';
+            var info = null;
+            if (on && g) { try { info = g.compute(chatId, { settingText: charSettingText }); } catch (e) {} }
+            if (agePrev) {
+                if (info) agePrev.textContent = '当前 ' + info.age + ' 岁（初始 ' + info.baseAge + ' 岁）';
+                else if (cfg.baseAge) agePrev.textContent = cfg.baseAge + ' 岁';
+                else agePrev.textContent = '未设置';
+            }
+            if (bdayPrev) bdayPrev.textContent = (g ? g.formatBirthday(cfg.birthday) : '') || '未设置';
+        }
+        function notifyChanged() {
+            try { if (window.parent !== window) window.parent.postMessage({ type: 'growAgeChanged', chatId: chatId }, '*'); } catch (e) {}
+            try { if (window.parent !== window) window.parent.postMessage({ type: 'currentMaskChanged' }, '*'); } catch (e) {}
+        }
+        if (AG()) {
+            try {
+                AG().loadCharSetting(chatId).then(function (txt) {
+                    charSettingText = String(txt || '');
+                    refresh();
+                }).catch(function () {});
+            } catch (e) {}
+        }
+        toggle.addEventListener('change', async function () {
+            var g = AG();
+            var on = !!this.checked;
+            if (!on) {
+                if (g) g.setConfig(chatId, { enabled: false }); else setSetting('growAgeEnabled', false);
+                refresh(); notifyChanged();
+                return;
+            }
+            var base = parseInt(getSetting('growAgeBaseAge', 0), 10) || 0;
+            if (!base) {
+                if (g && !charSettingText) {
+                    try { charSettingText = await g.loadCharSetting(chatId) || ''; } catch (e) {}
+                }
+                var parsedAge = g ? g.parseAge(charSettingText) : 0;
+                var parsedBday = g ? g.parseBirthday(charSettingText) : '';
+                var def = parsedAge || 18;
+                var ans = window.prompt('开启角色成长：请输入角色初始年龄（周岁）', String(def));
+                if (ans === null) { this.checked = false; refresh(); return; }
+                base = parseInt(ans, 10) || def;
+                if (base < 1) base = 1;
+                if (base > 150) base = 150;
+                if (!getSetting('growAgeBirthday', '') && parsedBday) setSetting('growAgeBirthday', parsedBday);
+            }
+            if (g) {
+                var cur = g.getConfig(chatId);
+                g.setConfig(chatId, {
+                    enabled: true,
+                    baseAge: base,
+                    birthday: cur.birthday || getSetting('growAgeBirthday', ''),
+                    anchor: cur.anchor || g.todayStr()
+                });
+            } else {
+                setSetting('growAgeBaseAge', base);
+                if (!getSetting('growAgeAnchor', '')) setSetting('growAgeAnchor', new Date().toISOString().slice(0, 10));
+                setSetting('growAgeEnabled', true);
+            }
+            refresh(); notifyChanged();
+        });
+        if (ageItem) ageItem.addEventListener('click', function () {
+            var g = AG();
+            var cfg = g ? g.getConfig(chatId) : { baseAge: parseInt(getSetting('growAgeBaseAge', 0), 10) || 0 };
+            var ans = window.prompt('设置角色初始/当前年龄（周岁）\n修改后从今天重新开始成长', String(cfg.baseAge || 18));
+            if (ans === null) return;
+            var n = parseInt(ans, 10);
+            if (!n || n < 1) return;
+            n = Math.min(150, n);
+            if (g) g.setConfig(chatId, { baseAge: n, anchor: g.todayStr() });
+            else { setSetting('growAgeBaseAge', n); setSetting('growAgeAnchor', new Date().toISOString().slice(0, 10)); }
+            refresh(); notifyChanged();
+        });
+        if (bdayItem) bdayItem.addEventListener('click', function () {
+            var g = AG();
+            var cfg = g ? g.getConfig(chatId) : { birthday: String(getSetting('growAgeBirthday', '') || '') };
+            var curTxt = (g && g.formatBirthday(cfg.birthday)) || '';
+            var ans = window.prompt('设置角色生日（例如 3月5日 或 3-5；留空清除）', curTxt);
+            if (ans === null) return;
+            var nb = g ? g.normalizeBirthday(ans) : String(ans || '').replace('月', '-').replace(/[日号]/g, '').trim();
+            if (g) g.setConfig(chatId, { birthday: nb });
+            else setSetting('growAgeBirthday', nb);
+            refresh(); notifyChanged();
+        });
+        refresh();
+    })();
+
     // 译文模式：独立气泡 / 与原文同一气泡
     var transToggle = document.getElementById('transSeparateToggle');
     var transStatus = document.getElementById('transStatus');

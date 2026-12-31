@@ -1849,6 +1849,13 @@
             prompt += '7. 本轮场景：时间、地点、在场的人、刚才发生了什么。\n';
             prompt += '以上信息以【人物设定】原文为准；原文没写的不要自行编造固定设定，但可以按人设合理延伸。回复必须从这 7 项里长出来，不要用通用模板覆盖。\n';
         }
+        // 角色成长：开启后按生日/启用周年自动长大，覆盖角色卡初始年龄
+        try {
+            if (window.NanoAgeGrowth) {
+                var __ageGrowBlock = NanoAgeGrowth.promptBlock(chatId, setting || '', charName || displayName || chatName || '角色');
+                if (__ageGrowBlock) prompt += '\n\n' + __ageGrowBlock + '\n';
+            }
+        } catch (e) {}
 
         // 读取对方（user）的人设信息
         var __freshMask = getFreshUserMask();
@@ -16843,6 +16850,12 @@ ${stateText || '（暂无动态账本记录，请根据聊天内容自行判断�
         replyBody = settleOnlineNameFromReplyText(replyBody);
         // 拍一拍：角色拍用户 / 修改双方拍一拍后缀
         replyBody = settleNudgeFromReplyText(replyBody);
+        // 角色成长：剧情明确推进年龄时，角色用 [年龄:N] 更新当前年龄
+        try {
+            if (window.NanoAgeGrowth) {
+                replyBody = NanoAgeGrowth.processReplyTags(replyBody, chatId, (characterData && characterData.setting) || '');
+            }
+        } catch (e) {}
         // 不再为「一起听」表态单独补一次 API 调用：本轮主回复一次到位，
         // 没表态时让卡片保持 pending，等下一次正常回复再结算，避免一轮多次调用。
         if (replyBody.indexOf('[邀请一起听]') !== -1) {

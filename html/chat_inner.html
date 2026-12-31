@@ -12,15 +12,16 @@
     <link rel="dns-prefetch" href="https://unpkg.com">
     <!-- 聊天页最重的两个脚本提前下载，减少第一次进入时的“正在加载”。 -->
     <link rel="preload" href="../js/localforage.min.js?v=20261106a" as="script">
-    <link rel="preload" href="../js/chat-core.js?v=20261230g" as="script">
+    <link rel="preload" href="../js/chat-core.js?v=20261231c" as="script">
     <!-- 首屏只按顺序加载聊天必需脚本；其余功能脚本在 chat-core 启动后并行注入，不再阻塞「正在打开…」 -->
     <script defer src="../js/nano-char-state.js?v=20261226a"></script>
     <script defer src="../js/nano-character-prefs.js?v=20261226b"></script>
     <script defer src="../js/chat-alts.js?v=20261217f"></script>
     <script defer src="../js/localforage.min.js?v=20261106a"></script>
     <script defer src="../js/appearance.js?v=20261230e"></script>
+    <script defer src="../js/nano-age-growth.js?v=20261231b"></script>
     <script defer src="../js/nano-card-ui.js?v=20261230f"></script>
-    <script defer fetchpriority="high" src="../js/chat-core.js?v=20261230g"></script>
+    <script defer fetchpriority="high" src="../js/chat-core.js?v=20261231c"></script>
     <script defer src="../js/chat-extras-loader.js?v=20261230a"></script>
     <script>
     (function () {
