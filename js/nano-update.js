@@ -4,11 +4,18 @@
 (function () {
     'use strict';
 
-    var CURRENT_VERSION = '2.7.13';
+    var CURRENT_VERSION = '2.7.14';
     var SEEN_KEY = 'nano_update_seen_version';
 
     // 最新版本放最上面；future 更新往上加即可。只写用户能感知到的变化。
     var CHANGELOG = [
+        {
+            version: '2.7.14',
+            date: '2026-12-31',
+            items: [
+                '修复灰粉等旧美化把顶栏用户头像误显示出来的问题：用户头像节点默认保持隐藏，旧美化样式不会再套到它身上；只有在新美化里显式写 .nano-topbar-avatar--user{display:flex!important} 才会显示。'
+            ]
+        },
         {
             version: '2.7.13',
             date: '2026-12-30',

@@ -2565,5 +2565,10 @@ body.chat-scrolling .bottom-bar * {
 .image-bubble.video.live .live-badge{position:absolute;top:6px;left:6px;z-index:2;padding:2px 6px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;font-weight:700;letter-spacing:.5px;pointer-events:none}
 
 /* Nano stable aliases: topbar user avatar (hidden by default; themes can show with .nano-topbar-avatar--user{display:flex!important}) */
-.topbar-user-avatar { display: none; }
+/* 故意不带 .topbar-avatar，避免旧美化把 .topbar-avatar 的样式误套到用户头像上（默认仍隐藏，不影响现有主题） */
+.topbar-user-avatar {
+    display: none;
+    width: 44px; height: 44px; border-radius: 50%; overflow: hidden;
+    align-items: center; justify-content: center; flex-shrink: 0;
+}
 .topbar-user-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }

@@ -26,7 +26,7 @@
             I('返回按钮', '.back-btn / .nano-topbar-back', '顶栏返回按钮。'),
             I('聊天标题', '#chatTitle / .topbar-title / .nano-topbar-title', '显示角色名字的标题。'),
             I('角色头像（char）', '#topbarAvatar / .topbar-avatar / .nano-topbar-avatar--char', '顶栏角色头像，同时带 .nano-topbar-avatar。'),
-            I('我的头像（user）', '#topbarUserAvatar / .topbar-user-avatar / .nano-topbar-avatar--user', '顶栏用户头像，默认 display:none；美化里写 display:flex!important 显示，可和 char 头像并排。'),
+            I('我的头像（user）', '#topbarUserAvatar / .topbar-user-avatar / .nano-topbar-avatar--user', '顶栏用户头像，故意不带 .topbar-avatar，默认 display:none（旧美化不会误显示）；新美化里写 display:flex!important 才显示，可和 char 头像并排。'),
             I('顶栏头像通用', '.nano-topbar-avatar', '同时作用于 char / user 两个顶栏头像。'),
             I('多选模式栏', '.multi-select-bar / .ms-left / .ms-count / .ms-right / .ms-cancel / .ms-delete', '长按多选时的顶部操作栏。'),
             I('顶栏双头像示例', ROOT_ONLINE + ' .nano-topbar-avatar--user { display:flex !important; }', '让顶栏同时显示角色与用户头像；再配合 order / margin / position 调整位置。')
